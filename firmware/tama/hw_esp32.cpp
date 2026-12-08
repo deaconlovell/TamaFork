@@ -2,6 +2,8 @@
 // Everything here was proven on the bring-up sketch (firmware/bringup).
 #include <Arduino.h>
 #include <Wire.h>
+#include <SPI.h>
+#include <SD.h>
 #include <Preferences.h>
 #include <stdarg.h>
 #include "esp_sleep.h"
@@ -38,6 +40,7 @@ Canvas &hal_canvas() { return *canvas; }
 void hal_present() { canvas->flush(); }
 void hal_backlight(uint8_t level) { ledcWrite(PIN_LCD_BL, level * 1023 / 255); }
 uint32_t hal_millis() { return millis(); }
+uint32_t hal_random(uint32_t n) { return n ? esp_random() % n : 0; }  // hardware random numbers
 
 // ---------------------------------------------------------------- encoder
 static volatile int32_t encRaw = 0;
@@ -142,8 +145,81 @@ size_t hal_load(const char *key, void *buf, size_t len) {
 }
 void hal_save(const char *key, const void *buf, size_t len) { prefs.putBytes(key, buf, len); }
 
+// ---------------------------------------------------------------- SD card
+// On the same SPI bus as the LCD. Everything runs on one thread, so the canvas
+// flush and file reads simply take turns.
+static bool sdOk = false;
+bool hal_sd_ok() { return sdOk; }
+bool hal_file_exists(const char *path) { return sdOk && SD.exists(path); }
+void hal_file_free(uint8_t *p) { free(p); }
+
+uint8_t *hal_file_load(const char *path, size_t *size, size_t maxSize) {
+  if (!sdOk) return nullptr;
+  File f = SD.open(path, FILE_READ);
+  if (!f) return nullptr;
+  size_t n = f.size();
+  uint8_t *buf = (n && n <= maxSize) ? (uint8_t *)ps_malloc(n) : nullptr;
+  if (buf && f.read(buf, n) != n) { free(buf); buf = nullptr; }
+  f.close();
+  if (buf && size) *size = n;
+  return buf;
+}
+
+// USB upload, so the card can be filled without taking it out (tools/sd/sd_upload.py):
+//   PUT /animals/<name> <bytes>\n   -> OK, then 4096-byte blocks each answered "#", then DONE
+//   LS\n                            -> "<name> <bytes>" per file in /animals, then DONE
+bool sdSerialCommand(const String &line) {
+  if (line.startsWith("PUT ")) {
+    int sp = line.lastIndexOf(' ');
+    String path = line.substring(4, sp);
+    uint32_t size = line.substring(sp + 1).toInt();
+    if (!sdOk || size == 0 || size > 8UL * 1024 * 1024 || !path.startsWith("/animals/") ||
+        path.indexOf("..") >= 0) {
+      Serial.println("ERR");
+      return true;
+    }
+    if (!SD.exists("/animals")) SD.mkdir("/animals");
+    SD.remove(path);  // a retry replaces a half-sent file
+    File f = SD.open(path, FILE_WRITE);
+    if (!f) { Serial.println("ERR"); return true; }
+    Serial.println("OK");
+    static uint8_t buf[4096];
+    uint32_t left = size;
+    Serial.setTimeout(5000);
+    while (left) {
+      size_t want = left > sizeof buf ? sizeof buf : left;
+      size_t n = Serial.readBytes(buf, want);
+      if (n == 0 || f.write(buf, n) != n) break;
+      left -= n;
+      if (n == want) Serial.println("#");
+    }
+    f.close();
+    if (left) SD.remove(path);  // never leave a cut file behind
+    Serial.setTimeout(1000);
+    Serial.println(left ? "ERR" : "DONE");
+    return true;
+  }
+  if (line == "LS") {
+    File dir = SD.open("/animals");
+    if (dir) {
+      for (File e = dir.openNextFile(); e; e = dir.openNextFile()) {
+        Serial.printf("%s %u\n", e.name(), (unsigned)e.size());
+        e.close();
+      }
+      dir.close();
+    }
+    Serial.println("DONE");
+    return true;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------- sleep
 bool hal_idle_sleep() {
+  // Plugged into a computer: stay awake (screen still off) so USB keeps working
+  // and the board can be flashed without waking it first.
+  if (Serial.isPlugged()) { delay(20); return false; }
+
   // The screen is dark already. Wake on any button, any turn of the knob, or after 60 s.
   const gpio_num_t buttons[] = {(gpio_num_t)PIN_BTN_A, (gpio_num_t)PIN_BTN_B, (gpio_num_t)PIN_ENC_SW};
   const gpio_num_t knob[] = {(gpio_num_t)PIN_ENC_A, (gpio_num_t)PIN_ENC_B};
@@ -182,6 +258,7 @@ void hal_log(const char *fmt, ...) {
 }
 
 void hal_begin() {
+  Serial.setRxBufferSize(16384);  // room for whole upload blocks (before begin)
   Serial.begin(115200);
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 1500) delay(10);
@@ -195,6 +272,10 @@ void hal_begin() {
   ledcAttach(PIN_LCD_BL, 5000, 10);
   ledcWrite(PIN_LCD_BL, 0);       // dark until the first frame is drawn
   if (!canvas->begin(40000000)) Serial.println("[lcd] canvas begin FAILED (out of memory?)");
+
+  SPI.begin(PIN_LCD_SCLK, PIN_LCD_MISO, PIN_LCD_MOSI, -1);  // the SD card's side of the shared bus
+  sdOk = SD.begin(PIN_SD_CS, SPI, 20000000);
+  Serial.printf("[sd] %s\n", sdOk ? "card mounted" : "no card (or not FAT32)");
 
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
   analogSetPinAttenuation(PIN_BAT_ADC, ADC_11db);

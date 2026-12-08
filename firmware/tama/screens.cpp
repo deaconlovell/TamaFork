@@ -1,46 +1,126 @@
 #include "screens.h"
 #include "settings.h"
 #include "ui.h"
+#include "pet.h"
 #include <stdio.h>
 
 // ---------------------------------------------------------------- Home
+static void drawEgg(Canvas &g, int cx, int groundY) {
+  int cy = groundY - 44;
+  g.fillCircle(cx, cy + 8, 34, col::CREAM);
+  g.fillCircle(cx, cy - 12, 26, col::CREAM);
+  g.fillRect(cx - 26, cy - 12, 53, 20, col::CREAM);
+  g.drawLine(cx - 20, cy, cx - 8, cy - 8, col::WARN);
+  g.drawLine(cx - 8, cy - 8, cx + 2, cy + 2, col::WARN);
+  g.drawLine(cx + 2, cy + 2, cx + 14, cy - 6, col::WARN);
+}
+
+static void drawShadow(Canvas &g, int cx, int y, int rx) {
+  for (int dy = -3; dy <= 3; dy++) {
+    int w = rx * (16 - dy * dy) / 16;  // a squashed ellipse
+    g.drawFastHLine(cx - w, y + dy, 2 * w, col::MID);
+  }
+}
+
 struct HomeScreen : Screen {
+  static const int GROUND = 262;      // where the pet's feet are
+  static const int MIN_X = 70, MAX_X = 170;
+  // what the pet is doing right now
+  uint8_t act = ACT_IDLE;
+  uint32_t actStart = 0, actUntil = 0, lastT = 0;
+  float x = SCREEN_W / 2, targetX = SCREEN_W / 2;
+  int lastFrame = -1, lastX = -1;
+
   HomeScreen() : Screen("Home") {}
   bool event(Ev e) override {
     if (e == EV_CLICK) { app_push(scrSettings); return true; }
     return false;
   }
-  void draw(Canvas &g) override {
-    char s[24];
-    if (app_time_ok()) {
-      DateTime t = app_now();
-      dtFormatTime(t, true, s, sizeof s);
-      if (!settings.clock24) {  // big digits without AM/PM; AM/PM goes underneath
-        int h = t.h % 12 == 0 ? 12 : t.h % 12;
-        snprintf(s, sizeof s, "%d:%02d", h, t.mi);
+  void enter() override { lastFrame = -1; actUntil = 0; }
+
+  void start(uint8_t a, uint32_t now, uint32_t ms) {
+    act = a;
+    actStart = now;
+    actUntil = now + ms;
+  }
+  // Pick the next thing to do: mostly stand about, sometimes wander or do a little move.
+  void decide(uint32_t now) {
+    const Sprite &s = petSprite();
+    uint32_t r = hal_random(100);
+    if (r < 55 || !s.has(ACT_WALKL)) {
+      start(ACT_IDLE, now, 2000 + hal_random(3000));
+    } else if (r < 80) {
+      targetX = MIN_X + hal_random(MAX_X - MIN_X);
+      start(targetX < x ? ACT_WALKL : ACT_WALKR, now, 8000);
+    } else {
+      static const uint8_t moves[] = {ACT_POSE, ACT_NOD, ACT_HOP, ACT_BREATH, ACT_SIT};
+      uint8_t a = moves[hal_random(sizeof moves)];
+      if (!s.has(a)) a = ACT_IDLE;
+      start(a, now, s.loopMs(a) * (1 + hal_random(2)));
+    }
+  }
+  uint8_t moodAct() const {
+    static const uint8_t m[] = {ACT_IDLE, ACT_HAPPY, ACT_SAD, ACT_TIRED, ACT_HUNGRY, ACT_DIRTY, ACT_SICK};
+    return m[petMood()];
+  }
+
+  bool animate(uint32_t now) override {
+    const Sprite &s = petSprite();
+    uint32_t dt = lastT ? now - lastT : 0;
+    lastT = now;
+    if (!s.loaded) return false;
+    if (petAsleep()) act = ACT_SLEEP;
+    else if (petMood() != MOOD_FINE) act = moodAct();
+    else {
+      if (act == ACT_SLEEP || act >= ACT_SAD || (int32_t)(now - actUntil) >= 0) decide(now);
+      if (act == ACT_WALKL || act == ACT_WALKR) {
+        float step = dt * 0.04f;  // 40 pixels a second
+        if (act == ACT_WALKL) x = x - step < targetX ? targetX : x - step;
+        else x = x + step > targetX ? targetX : x + step;
+        if (x == targetX) start(ACT_IDLE, now, 1500 + hal_random(2500));
       }
-      textCentre(g, 42, 6, col::WHITE, s);
-      dtFormatDate(t, s, sizeof s);
-      if (!settings.clock24) {
-        char d[32];
-        snprintf(d, sizeof d, "%s  %s", t.h < 12 ? "AM" : "PM", s);
-        textCentre(g, 100, 2, col::GREY, d);
-      } else {
-        textCentre(g, 100, 2, col::GREY, s);
+    }
+    if (!s.has(act)) act = ACT_IDLE;
+    int f = s.frameAt(act, now - actStart) + act * 32;
+    if (f != lastFrame || (int)x != lastX) { lastFrame = f; lastX = (int)x; return true; }
+    return false;
+  }
+
+  void draw(Canvas &g) override {
+    char line[48];
+    // name, stage and the cycle's progress
+    if (petAlive()) {
+      textCentre(g, HUD_H + 6, 2, col::WHITE, petName());
+      snprintf(line, sizeof line, "%s - day %d of %d", STAGE_NAMES[petStage()], petDay(), CYCLE_DAYS);
+      textCentre(g, HUD_H + 26, 1, col::GREY, line);
+      int bx = 20, by = HUD_H + 38, bw = (SCREEN_W - 40) / CYCLE_DAYS;
+      for (int d = 1; d <= CYCLE_DAYS; d++) {
+        uint16_t c = d < petDay() ? col::ACCENT : d == petDay() ? col::WHITE : col::DARK;
+        g.fillRect(bx + (d - 1) * bw, by, bw - 1, 4, c);
+        if (d == 10 || d == 20) g.fillRect(bx + d * bw - 1, by - 2, 1, 8, col::GREY);  // stage marks
       }
     } else {
-      textCentre(g, 42, 6, col::MID, "--:--");
-      textCentre(g, 100, 2, col::WARN, "Set the clock");
+      textCentre(g, HUD_H + 6, 2, col::WHITE, "An egg");
+      textCentre(g, HUD_H + 26, 1, col::WARN, "Set the clock and it will hatch");
     }
-    // where the pet will live (step 3): an egg for now
-    int cx = SCREEN_W / 2, cy = 200;
-    g.fillCircle(cx, cy + 8, 34, col::CREAM);
-    g.fillCircle(cx, cy - 12, 26, col::CREAM);
-    g.fillRect(cx - 26, cy - 12, 53, 20, col::CREAM);
-    g.drawLine(cx - 20, cy, cx - 8, cy - 8, col::WARN);
-    g.drawLine(cx - 8, cy - 8, cx + 2, cy + 2, col::WARN);
-    g.drawLine(cx + 2, cy + 2, cx + 14, cy - 6, col::WARN);
-    textCentre(g, 254, 1, col::GREY, "Your pet hatches in step 3");
+    // the ground
+    g.fillRect(0, GROUND + 2, SCREEN_W, HINT_Y - GROUND - 2, 0x0961);
+    const Sprite &s = petSprite();
+    if (petAlive() && s.loaded) {
+      drawShadow(g, (int)x, GROUND + 1, 34);
+      spriteDraw(g, s, act, s.frameAt(act, lastT - actStart), (int)x, GROUND, 1);
+      if (act == ACT_SLEEP) {
+        textAt(g, (int)x + 30, GROUND - 120, 2, col::GREY, "z");
+        textAt(g, (int)x + 42, GROUND - 140, 3, col::GREY, "Z");
+      }
+    } else {
+      drawEgg(g, SCREEN_W / 2, GROUND);
+      if (petAlive()) {
+        snprintf(line, sizeof line, hal_sd_ok() ? "No picture of #%d on the card" : "No SD card: no pictures",
+                 petSpecies());
+        textCentre(g, GROUND + 12, 1, col::WARN, line);
+      }
+    }
     char hint[48];
     snprintf(hint, sizeof hint, "Click: settings   B: %s", B_ACTION_NAMES[settings.bAction]);
     drawHint(g, hint, "Hold click + turn: zoom");

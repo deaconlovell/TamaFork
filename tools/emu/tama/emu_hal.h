@@ -15,6 +15,8 @@ struct EmuState {
   bool rtcFixed = false;        // tests: the clock reads rtcFixedTime + manualMs/1000
   long long rtcFixedTime = 0;   // seconds since 2000-01-01, local
   std::string storePath;        // where saved records live; empty = memory only
+  std::string sdPath;           // the folder standing in for the SD card; empty = no card
+  uint32_t seed = 12345;        // hal_random
 };
 extern EmuState emu;
 

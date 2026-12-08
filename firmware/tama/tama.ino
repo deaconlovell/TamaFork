@@ -7,6 +7,7 @@
 // Serial (115200): type "help".
 #include "app.h"
 #include "settings.h"
+#include "pet.h"
 
 static String cmd;
 
@@ -16,19 +17,50 @@ static void help() {
       "  cw | ccw | click | a | b | zin | zout   pretend to use the controls\n"
       "  time YYYY-MM-DD HH:MM:SS                set the clock\n"
       "  sleep                                   screen off now\n"
-      "  state                                   what is on screen, settings, battery");
+      "  pet | pet day N | pet new | mood NAME   the pet (mood: fine happy sad tired hungry dirty sick)\n"
+      "  LS                                      list the sprites on the card\n"
+      "  state                                   what is on screen, settings, battery\n"
+      "  SHOT                                    send the screen as raw pixels (tools/remote/screen.py)");
+}
+
+bool sdSerialCommand(const String &line);  // PUT / LS, in hw_esp32.cpp
+
+// Screenshot for remote viewing: "SHOT W H" then W*H RGB565 pixels (little-endian), then "DONE".
+static bool screenshot(const String &s) {
+  if (s != "SHOT") return false;
+  Canvas &g = hal_canvas();
+  int w = g.width(), h = g.height();
+  Serial.printf("SHOT %d %d\n", w, h);
+  Serial.write((const uint8_t *)g.getFramebuffer(), (size_t)w * h * 2);
+  Serial.println("DONE");
+  return true;
 }
 
 static void handle(String s) {
   s.trim();
   if (!s.length()) return;
+  if (sdSerialCommand(s)) return;  // file upload: answered quietly, the host parses it
+  if (screenshot(s)) return;
   Serial.printf("> %s\n", s.c_str());
   static const struct { const char *name; Ev ev; } evs[] = {
       {"cw", EV_CW}, {"ccw", EV_CCW}, {"click", EV_CLICK}, {"a", EV_A},
       {"b", EV_B},   {"zin", EV_ZOOM_IN}, {"zout", EV_ZOOM_OUT}};
   for (auto &e : evs)
     if (s == e.name) { app_inject(e.ev); return; }
-  if (s == "help") help();
+  if (s == "pet") {
+    Serial.printf("[pet] %s (#%d), %s, day %d of %d, mood %s%s, pet number %d, sprite %s\n", petName(),
+                  petSpecies(), STAGE_NAMES[petStage()], petDay(), CYCLE_DAYS, MOOD_NAMES[petMood()],
+                  petAsleep() ? ", asleep" : "", petCycles(), petSprite().loaded ? "loaded" : "MISSING");
+  } else if (s.startsWith("pet day ")) {
+    petJumpToDay(s.substring(8).toInt(), app_now());
+    app_time_changed();
+  } else if (s == "pet new") {
+    petNewCycle(app_now());
+    app_time_changed();
+  } else if (s.startsWith("mood ")) {
+    for (int m = 0; m < MOOD_COUNT; m++)
+      if (s.substring(5) == MOOD_NAMES[m]) petSetMood((PetMood)m);
+  } else if (s == "help") help();
   else if (s == "sleep") app_sleep_now();
   else if (s == "state") {
     char tm[24] = "not set";

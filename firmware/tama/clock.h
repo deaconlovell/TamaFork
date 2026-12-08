@@ -13,6 +13,7 @@ bool dtValid(const DateTime &t);
 bool isLeap(int y);
 int daysInMonth(int y, int m);
 int dayOfWeek(int y, int m, int d);              // 0 = Sunday
+int32_t dayNumber(int y, int m, int d);         // days since 2000-01-01 (that day = 0)
 const char *weekdayName(int wd);                 // "Sun".."Sat"
 const char *monthName(int m);                    // "Jan".."Dec"
 // "14:05" / "2:05 PM" (secs adds ":ss")

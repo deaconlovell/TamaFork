@@ -4,6 +4,7 @@
 //   Enter / Space  the knob's click (hold it and turn to zoom)
 //   Z / Backspace  button A (back)          X          button B (shortcut)
 //   P              save a screenshot to tools/emu/tama/shots/
+//   N              a new pet now       D   next day of the cycle      M   next mood
 //   Esc            quit
 #include <SDL.h>
 #include <cstdio>
@@ -11,6 +12,7 @@
 #include <string>
 #include "app.h"
 #include "emu_hal.h"
+#include "pet.h"
 
 static const int SCALE = 2;
 
@@ -22,6 +24,8 @@ int main(int argc, char **argv) {
     if (p != std::string::npos) dir = self.substr(0, p);
   }
   emu.storePath = dir + "/tama-emu.nvs";
+  emu.sdPath = dir + "/sdcard";  // fill it with: python tools/sd/sd_upload.py --out tools/emu/tama/sdcard
+  emu.seed = (uint32_t)time(nullptr);
 
   if (SDL_Init(SDL_INIT_VIDEO) != 0) { printf("SDL_Init failed: %s\n", SDL_GetError()); return 1; }
   SDL_Window *win = SDL_CreateWindow("Ber's Tama (emulator)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
@@ -29,7 +33,8 @@ int main(int argc, char **argv) {
   SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC);
   SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);
 
-  printf("Keys: arrows = turn, Enter = click (hold + arrows = zoom), Z = A, X = B, P = screenshot, Esc = quit\n");
+  printf("Keys: arrows = turn, Enter = click (hold + arrows = zoom), Z = A, X = B, P = screenshot, Esc = quit\n"
+         "      N = new pet, D = next day, M = next mood\n");
   app_setup();
 
   bool run = true;
@@ -52,6 +57,9 @@ int main(int argc, char **argv) {
       if (k == SDLK_RIGHT || k == SDLK_DOWN) emu.clicks++;
       else if (k == SDLK_LEFT || k == SDLK_UP) emu.clicks--;
       else if (k == SDLK_ESCAPE) run = false;
+      else if (k == SDLK_n) { petNewCycle(app_now()); app_time_changed(); }
+      else if (k == SDLK_d) { petJumpToDay(petDay() + 1, app_now()); app_time_changed(); }
+      else if (k == SDLK_m) { petSetMood((PetMood)((petMood() + 1) % MOOD_COUNT)); printf("mood: %s\n", MOOD_NAMES[petMood()]); }
       else if (k == SDLK_p) {
         char name[256];
         snprintf(name, sizeof name, "%s/shots/shot-%ld.png", dir.c_str(), (long)time(nullptr));

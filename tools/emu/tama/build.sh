@@ -11,12 +11,12 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 SRC="$ROOT/firmware/tama"
 cd "$HERE"
 
-APP="$SRC/app.cpp $SRC/screens.cpp $SRC/ui.cpp $SRC/input.cpp $SRC/clock.cpp $SRC/settings.cpp"
+APP="$SRC/app.cpp $SRC/screens.cpp $SRC/ui.cpp $SRC/input.cpp $SRC/clock.cpp $SRC/settings.cpp $SRC/pet.cpp $SRC/sprite.cpp"
 COMMON="-std=c++17 -O1 -Wall -Wno-unused-function -DTAMA_EMU -I$HERE -I$SRC"
 FONT="$ROOT/tools/emu/font.cpp"
 
 if [ "$1" = "test" ]; then
-  g++ $COMMON -o core_test tests/core_test.cpp emu_hal.cpp $APP "$FONT"
+  g++ $COMMON -DTAMA_NO_SLEEP=0 -o core_test tests/core_test.cpp emu_hal.cpp $APP "$FONT"
   [ -n "$2" ] && mkdir -p "$2"
   ./core_test $2
   exit
@@ -30,6 +30,7 @@ mkdir -p shots
 # On Windows, put the DLLs it needs beside the program so it also starts with a double-click
 if [ -n "$STATIC" ]; then
   BIN="$(dirname "$(which g++)")"
-  for dll in SDL2.dll libwinpthread-1.dll; do [ -f "$BIN/$dll" ] && cp -u "$BIN/$dll" .; done
+  # MSYS2's SDL2.dll is "sdl2-compat": it loads SDL3.dll at run time (and that needs libiconv)
+  for dll in SDL2.dll SDL3.dll libiconv-2.dll libwinpthread-1.dll; do [ -f "$BIN/$dll" ] && cp -u "$BIN/$dll" .; done
 fi
 echo "built: $HERE/tama-emu"

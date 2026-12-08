@@ -5,3 +5,4 @@ core_test.exe
 *.dll
 tama-emu.nvs
 shots/
+sdcard/

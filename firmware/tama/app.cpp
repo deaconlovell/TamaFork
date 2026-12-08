@@ -2,6 +2,7 @@
 #include "screens.h"
 #include "settings.h"
 #include "ui.h"
+#include "pet.h"
 
 static InputDecoder input;
 static Screen *stack[8];
@@ -117,6 +118,9 @@ static void readClock(uint32_t t) {
   if (ok != timeOk || (ok && d.mi != lastMinute)) dirty = true;
   timeOk = ok;
   lastMinute = ok ? d.mi : -1;
+  int before = petAlive() ? petSpecies() * 100 + petDay() : 0;
+  petUpdate(now, timeOk);
+  if ((petAlive() ? petSpecies() * 100 + petDay() : 0) != before) dirty = true;
 }
 
 static void readBattery(uint32_t t) {
@@ -139,6 +143,7 @@ static void render() {
 void app_setup() {
   hal_begin();
   settingsLoad();
+  petBegin();
   zoomLevels[0] = scrFloorPlan;
   zoomLevels[1] = scrHome;
   zoomLevels[2] = scrMood;
@@ -168,7 +173,7 @@ void app_loop() {
     // The button that put it to sleep (B) may still be held: wait for it to be let go.
     if (!sleepQuiet) { if (!raw) sleepQuiet = true; return; }
     if (activity || e != EV_NONE) wake(t);
-    else if (hal_idle_sleep()) wake(hal_millis());
+    else if (!TAMA_NO_SLEEP && hal_idle_sleep()) wake(hal_millis());
     return;
   }
 
@@ -190,9 +195,10 @@ void app_loop() {
   if (activity) lastInput = t;
 
   uint32_t sleepMs = settingsSleepMs();
-  if (sleepMs && !sleepBlocked && t - lastInput >= sleepMs) {
+  if (!TAMA_NO_SLEEP && sleepMs && !sleepBlocked && t - lastInput >= sleepMs) {
     app_sleep_now();
     return;
   }
+  if (app_top()->animate(t)) dirty = true;
   if (dirty) render();
 }

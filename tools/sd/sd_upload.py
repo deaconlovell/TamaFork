@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Put the pet sprites on Tama's SD card, or into a folder for the emulator.
+
+The sprites come from upstream's packs in web/: the HD paintings (web/hd/*.pak.gz)
+first, then the drawn pixel art (web/sprites-*.pak) for any species or stage the
+HD set lacks. Only real animals (dex 1-325) are taken; legends and memes are not.
+
+    python tools/sd/sd_upload.py --out tools/emu/tama/sdcard     # for the emulator
+    python tools/sd/sd_upload.py --port COM3                      # over USB to the board
+
+Over USB it first asks the board what is already on the card and skips files that
+are there at the right size, so an interrupted run picks up where it stopped.
+"""
+import argparse, glob, gzip, os, re, struct, sys, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+MAX_DEX = 325
+NAME_RE = re.compile(r"^animals/([cjp])(s?)(\d{3})\.bin$")
+
+
+def read_pak(path):
+    data = open(path, "rb").read()
+    if path.endswith(".gz"):
+        data = gzip.decompress(data)
+    if data[:4] != b"TPAK":
+        raise SystemExit(f"{path}: not a TPAK file")
+    (count,) = struct.unpack_from("<H", data, 4)
+    p, entries = 6, []
+    for _ in range(count):
+        n = data[p]; p += 1
+        name = data[p:p + n].decode(); p += n
+        (size,) = struct.unpack_from("<I", data, p); p += 4
+        entries.append((name, size))
+    for name, size in entries:
+        yield name, data[p:p + size]
+        p += size
+
+
+def wanted(name):
+    m = NAME_RE.match(name)
+    return bool(m) and not m.group(2) and 1 <= int(m.group(3)) <= MAX_DEX  # no shiny files
+
+
+def collect():
+    files = {}
+    for pak in sorted(glob.glob(os.path.join(ROOT, "web", "hd", "*.pak.gz"))):
+        for name, blob in read_pak(pak):
+            if wanted(name):
+                files[name] = blob
+    hd = len(files)
+    for pak in sorted(glob.glob(os.path.join(ROOT, "web", "sprites-*.pak"))):
+        for name, blob in read_pak(pak):
+            if wanted(name) and name not in files:
+                files[name] = blob
+    print(f"{len(files)} files ({hd} HD, {len(files) - hd} pixel art), "
+          f"{sum(map(len, files.values())) / 1e6:.0f} MB")
+    return files
+
+
+def to_folder(files, out):
+    os.makedirs(os.path.join(out, "animals"), exist_ok=True)
+    for name, blob in files.items():
+        with open(os.path.join(out, name), "wb") as f:
+            f.write(blob)
+    print(f"written to {out}/animals")
+
+
+def to_board(files, port):
+    import serial  # pyserial
+    s = serial.Serial(port, 115200, timeout=10)
+    time.sleep(1.0)
+    s.reset_input_buffer()
+
+    def line():
+        t0 = time.time()
+        while time.time() - t0 < 15:
+            l = s.readline().decode(errors="replace").strip()
+            if l:
+                return l
+        raise SystemExit("the board stopped answering")
+
+    def expect(*ok):  # skip the app's own log lines, wait for a protocol answer
+        while True:
+            l = line()
+            if l in ok or l == "ERR":
+                return l
+
+    s.write(b"LS\n")
+    have = {}
+    while True:
+        l = line()
+        if l == "DONE":
+            break
+        parts = l.split()
+        if len(parts) == 2 and parts[1].isdigit():
+            have["animals/" + parts[0].split("/")[-1]] = int(parts[1])
+    todo = [(n, b) for n, b in sorted(files.items()) if have.get(n) != len(b)]
+    total = sum(len(b) for _, b in todo)
+    print(f"{len(files) - len(todo)} already on the card; sending {len(todo)} files, {total / 1e6:.0f} MB")
+
+    sent, t0 = 0, time.time()
+    for i, (name, blob) in enumerate(todo, 1):
+        for attempt in range(3):
+            s.write(f"PUT /{name} {len(blob)}\n".encode())
+            if expect("OK") != "OK":
+                continue
+            ok = True
+            for k in range(0, len(blob), 4096):
+                s.write(blob[k:k + 4096])
+                if expect("#") != "#":
+                    ok = False
+                    break
+            if ok and expect("DONE") == "DONE":
+                break
+            print(f"  retrying {name}")
+        else:
+            raise SystemExit(f"{name}: failed 3 times")
+        sent += len(blob)
+        rate = sent / max(time.time() - t0, 0.1)
+        left = (total - sent) / rate if rate else 0
+        if i % 10 == 0 or i == len(todo):
+            print(f"  {i}/{len(todo)}  {sent / 1e6:.0f}/{total / 1e6:.0f} MB  "
+                  f"{rate / 1e3:.0f} KB/s  about {left / 60:.0f} min left", flush=True)
+    print("all sprites are on the card")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument("--out", help="write into this folder (it gets an animals/ inside)")
+    g.add_argument("--port", help="send to the board on this serial port, e.g. COM3")
+    a = ap.parse_args()
+    files = collect()
+    to_folder(files, a.out) if a.out else to_board(files, a.port)

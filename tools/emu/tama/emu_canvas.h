@@ -16,6 +16,7 @@ public:
   int width() const { return w_; }
   int height() const { return h_; }
   const uint16_t *buffer() const { return fb.data(); }
+  uint16_t *getFramebuffer() { return fb.data(); }  // as on the real Arduino_Canvas
   uint16_t pixel(int x, int y) const { return fb[(size_t)y * w_ + x]; }
 
   void fillScreen(uint16_t c) { std::fill(fb.begin(), fb.end(), c); }

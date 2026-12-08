@@ -31,6 +31,10 @@ void hal_backlight(uint8_t level) { emu.backlight = level; }
 int hal_enc_take() { int n = emu.clicks; emu.clicks = 0; return n; }
 uint8_t hal_buttons() { return emu.buttons; }
 int hal_battery_pct() { return emu.batteryPct; }
+uint32_t hal_random(uint32_t n) {
+  emu.seed = emu.seed * 1103515245u + 12345u;
+  return n ? (emu.seed >> 8) % n : 0;
+}
 int hal_battery_mv() { return 3300 + emu.batteryPct * 9; }
 bool hal_idle_sleep() { return false; }
 
@@ -85,6 +89,34 @@ void hal_save(const char *key, const void *buf, size_t len) {
   storeWrite();
 }
 void emuClearStore() { store.clear(); storeLoaded = true; storeWrite(); }
+
+// ---------------------------------------------------------------- SD card (a folder)
+bool hal_sd_ok() {
+  if (emu.sdPath.empty()) return false;
+  FILE *f = fopen((emu.sdPath + "/animals/p001.bin").c_str(), "rb");
+  if (f) fclose(f);
+  return f != nullptr;
+}
+bool hal_file_exists(const char *path) {
+  if (emu.sdPath.empty()) return false;
+  FILE *f = fopen((emu.sdPath + path).c_str(), "rb");
+  if (f) fclose(f);
+  return f != nullptr;
+}
+uint8_t *hal_file_load(const char *path, size_t *size, size_t maxSize) {
+  if (emu.sdPath.empty()) return nullptr;
+  FILE *f = fopen((emu.sdPath + path).c_str(), "rb");
+  if (!f) return nullptr;
+  fseek(f, 0, SEEK_END);
+  long n = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  uint8_t *b = (n > 0 && (size_t)n <= maxSize) ? (uint8_t *)malloc(n) : nullptr;
+  if (b && fread(b, 1, n, f) != (size_t)n) { free(b); b = nullptr; }
+  fclose(f);
+  if (b && size) *size = (size_t)n;
+  return b;
+}
+void hal_file_free(uint8_t *p) { free(p); }
 
 // ---------------------------------------------------------------- clock
 // Seconds since 2000-01-01 00:00, so the arithmetic needs no time zones.

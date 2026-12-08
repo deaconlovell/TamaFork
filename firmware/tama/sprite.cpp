@@ -1,0 +1,116 @@
+#include "sprite.h"
+#include "hal.h"
+#include <stdio.h>
+#include <string.h>
+
+static const size_t MAX_FILE = 3UL * 1024 * 1024;
+
+bool Sprite::load(int16_t d, uint8_t st) {
+  unload();
+  if (d < 1 || d > 999 || st > 2) return false;
+  char path[32];
+  snprintf(path, sizeof path, "/animals/%c%03d.bin", "cjp"[st], d);
+  size_t size = 0;
+  uint8_t *b = hal_file_load(path, &size, MAX_FILE);
+  if (!b && st != 2) {  // no file for this stage: show the adult rather than nothing
+    snprintf(path, sizeof path, "/animals/p%03d.bin", d);
+    b = hal_file_load(path, &size, MAX_FILE);
+  }
+  if (!b) { hal_log("[sprite] %s not on the card\n", path); return false; }
+  if (!parse(b, size)) { hal_log("[sprite] %s is damaged\n", path); return false; }
+  dex = d;
+  stage = st;
+  hal_log("[sprite] loaded %s (%u KB)\n", path, (unsigned)(size / 1024));
+  return true;
+}
+
+bool Sprite::parse(uint8_t *b, size_t size) {
+  unload();
+  blob = b;
+  if (size < 7 || memcmp(b, "TPK2", 4) != 0) { unload(); return false; }
+  uint8_t nActs = b[4];
+  memcpy(&palCount, b + 5, 2);
+  if (palCount > 256 || 7UL + palCount * 2UL > size) { unload(); return false; }
+  memcpy(pal, b + 7, palCount * 2);
+  const uint8_t *p = b + 7 + palCount * 2, *end = b + size;
+  for (uint8_t i = 0; i < nActs; i++) {
+    if (p + 4 > end) { unload(); return false; }
+    uint8_t id = p[0], w = p[1], h = p[2], nf = p[3];
+    p += 4;
+    uint32_t bytes = (uint32_t)nf * 2 + (uint32_t)w * h * nf;
+    if (!w || !h || !nf || nf > 24 || bytes > (uint32_t)(end - p)) { unload(); return false; }
+    if (id >= ACT_COUNT) { p += bytes; continue; }  // an action this build doesn't know
+    SpriteAct &a = acts[id];
+    a.w = w; a.h = h; a.frames = nf;
+    for (uint8_t k = 0; k < nf; k++, p += 2) {
+      uint16_t ms = p[0] | (p[1] << 8);
+      a.ms[k] = ms ? ms : 100;  // 0 would freeze the animation
+    }
+    a.data = p;
+    p += (uint32_t)w * h * nf;
+    a.base = 1;  // the lowest painted row in any frame
+    for (uint8_t f = 0; f < nf; f++) {
+      const uint8_t *fr = a.data + (uint32_t)f * w * h;
+      for (int r = h - 1; r >= a.base; r--) {
+        bool any = false;
+        for (int c = 0; c < w && !any; c++) any = fr[r * w + c] != 0xFF;
+        if (any) { a.base = r + 1; break; }
+      }
+    }
+  }
+  loaded = acts[ACT_IDLE].frames > 0;  // a pet needs at least its standing pose
+  if (!loaded) unload();
+  return loaded;
+}
+
+void Sprite::unload() {
+  if (blob) hal_file_free(blob);
+  blob = nullptr;
+  loaded = false;
+  dex = 0;
+  palCount = 0;
+  for (auto &a : acts) a = SpriteAct();
+}
+
+uint32_t Sprite::loopMs(uint8_t a) const {
+  if (!has(a)) return 0;
+  uint32_t t = 0;
+  for (uint8_t k = 0; k < acts[a].frames; k++) t += acts[a].ms[k];
+  return t;
+}
+
+uint8_t Sprite::frameAt(uint8_t a, uint32_t t) const {
+  uint32_t loop = loopMs(a);
+  if (!loop) return 0;
+  t %= loop;
+  for (uint8_t k = 0; k < acts[a].frames; k++) {
+    if (t < acts[a].ms[k]) return k;
+    t -= acts[a].ms[k];
+  }
+  return 0;
+}
+
+void spriteDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, int scale) {
+  if (!s.has(a)) return;
+  const SpriteAct &act = s.acts[a];
+  if (f >= act.frames) f = 0;
+  const uint8_t *src = act.data + (uint32_t)f * act.w * act.h;
+  uint16_t *fb = g.getFramebuffer();  // write straight into the canvas: much faster than fillRect
+  int W = g.width(), H = g.height();
+  int x0 = cx - act.w * scale / 2, y0 = groundY - act.base * scale;
+  for (int r = 0; r < act.h; r++) {
+    for (int c = 0; c < act.w; c++) {
+      uint8_t i = src[r * act.w + c];
+      if (i == 0xFF || i >= s.palCount) continue;
+      uint16_t col = s.pal[i];
+      for (int dy = 0; dy < scale; dy++) {
+        int y = y0 + r * scale + dy;
+        if (y < 0 || y >= H) continue;
+        for (int dx = 0; dx < scale; dx++) {
+          int x = x0 + c * scale + dx;
+          if (x >= 0 && x < W) fb[y * W + x] = col;
+        }
+      }
+    }
+  }
+}

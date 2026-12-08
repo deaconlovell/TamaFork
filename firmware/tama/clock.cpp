@@ -15,6 +15,13 @@ int dayOfWeek(int y, int m, int d) {  // Sakamoto's method
   return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
 }
 
+int32_t dayNumber(int y, int m, int d) {
+  int32_t n = 0;
+  for (int yy = 2000; yy < y; yy++) n += isLeap(yy) ? 366 : 365;
+  for (int mm = 1; mm < m; mm++) n += daysInMonth(y, mm);
+  return n + d - 1;
+}
+
 bool dtValid(const DateTime &t) {
   return t.y >= 2000 && t.y <= 2099 && t.mo >= 1 && t.mo <= 12 && t.d >= 1 &&
          t.d <= daysInMonth(t.y, t.mo) && t.h >= 0 && t.h <= 23 && t.mi >= 0 && t.mi <= 59 &&

@@ -47,6 +47,8 @@ device and returns to the home screen.
   Its emulator and tests are `tools/emu/tama/` (upstream's `tools/emu/` build is POSIX-only and targets their round screen).
   On Windows, run from MSYS2 UCRT64 (`C:\msys64`): `bash tools/emu/tama/build.sh` (window) or `build.sh test` (headless).
 - Then compile and flash with arduino-cli on Windows and read the serial monitor.
+- Ber often works remotely, away from the board. To see its real screen: `python3 tools/remote/screen.py --port COM3 [cw click ...]`
+  (from MSYS2) saves a PNG, optionally after pretend button presses. Firmware has sleep off for development (`TAMA_NO_SLEEP` in app.h).
 - Ber is new to this: explain wiring and flashing steps plainly, and keep changes small and testable.
 
 ## Build order

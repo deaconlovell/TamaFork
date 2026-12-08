@@ -26,12 +26,20 @@ uint8_t hal_buttons();    // BTN_* bits held right now
 bool hal_rtc_read(DateTime &t);
 bool hal_rtc_write(const DateTime &t);
 
+uint32_t hal_random(uint32_t n);  // 0 .. n-1
+
 int hal_battery_pct();    // 0..100, or -1 if unknown
 int hal_battery_mv();     // battery millivolts, or -1
 
 // Small saved records (NVS on the board, a file in the emulator)
 size_t hal_load(const char *key, void *buf, size_t len);  // bytes read, 0 if none
 void hal_save(const char *key, const void *buf, size_t len);
+
+// The SD card (FAT32). Files are loaded whole into PSRAM.
+bool hal_sd_ok();
+uint8_t *hal_file_load(const char *path, size_t *size, size_t maxSize);  // nullptr if missing/too big
+void hal_file_free(uint8_t *p);
+bool hal_file_exists(const char *path);
 
 // Screen is already dark. Sleep until any input or about a minute passes.
 // Returns true if an input woke it. (The emulator returns false at once.)
