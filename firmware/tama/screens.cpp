@@ -1234,33 +1234,29 @@ struct FloorPlanScreen : Screen {
     }
     return false;
   }
-  void cell(Canvas &g, Room r, int x, int y, int w, int h) {
+  // a gold frame round the chosen room, and its due needs in the top right corner (spec 14.2)
+  void cell(Canvas &g, Room r) {
+    Rect16 s = houseSlot(r);
     bool sel = RING[pos] == r;
-    g.fillRect(x + 2, y + 2, w - 4, h - 4, col::DARK);
-    if (sel) for (int i = 0; i < 3; i++) g.drawRect(x + i, y + i, w - 2 * i, h - 2 * i, col::GOLD);
-    else g.drawRect(x + 2, y + 2, w - 4, h - 4, col::MID);
-    int cy = y + h / 2;
-    textAt(g, x + (w - textW(ROOM_NAMES[r], 1)) / 2, cy - 10, 1, sel ? col::GOLD : col::WHITE, ROOM_NAMES[r]);
-    textAt(g, x + (w - textW(ROOM_WHAT[r], 1)) / 2, cy + 4, 1, col::GREY, ROOM_WHAT[r]);
-    // the room's due needs, top right (spec 14.2)
-    int ix = x + w - 14;
+    if (r == R_DOOR) { s.x = SCREEN_W / 2 - 34; s.w = 68; s.y += 4; s.h -= 4; }  // the door, not the whole front
+    if (sel)
+      for (int i = 1; i <= 3; i++) g.drawRect(s.x - i, s.y - i, s.w + 2 * i, s.h + 2 * i, i == 2 ? col::GOLD : col::GOLD_DK);
+    int ix = s.x + s.w - 9;
     for (int i = 2; i >= 0; i--) {
       HabitID hb = ROOM_HABITS[r][i];
       if (hb == HABIT_NONE || !habitDue(hb)) continue;
-      drawHabitIcon(g, hb, ix, y + 14, 6);
-      ix -= 17;
+      g.fillCircle(ix, s.y + 9, 8, col::WHITE);
+      g.drawCircle(ix, s.y + 9, 8, col::MID);
+      drawHabitIcon(g, hb, ix, s.y + 9, 6);
+      ix -= 18;
     }
   }
   void draw(Canvas &g) override {
-    const int top = HUD_H + 4, cw = SCREEN_W / 2, ch = 68;
-    cell(g, R_BEDROOM, 0, top, cw, ch);
-    cell(g, R_BATHROOM, cw, top, cw, ch);
-    cell(g, R_KITCHEN, 0, top + ch, cw, ch);
-    cell(g, R_ATTIC, cw, top + ch, cw, ch);
-    cell(g, R_LIVING, 0, top + 2 * ch, cw, ch);
-    cell(g, R_LIBRARY, cw, top + 2 * ch, cw, ch);
-    cell(g, R_DOOR, 0, top + 3 * ch, SCREEN_W, HINT_Y - top - 3 * ch - 2);
-    drawHint(g, "Turn: room   Click: go in", "A or hold click + turn: home");
+    houseDraw(g, app_time_ok() ? lightAt(app_now()) : LIGHT_DAY);
+    for (int r = 0; r < R_COUNT; r++) cell(g, (Room)r);
+    char line[40];
+    snprintf(line, sizeof line, "%s: %s", ROOM_NAMES[RING[pos]], ROOM_WHAT[RING[pos]]);
+    drawHint(g, line, "Turn: room  Click: go in  A: home");
   }
 } floorPlan;
 

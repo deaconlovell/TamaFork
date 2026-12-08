@@ -8,7 +8,7 @@
 
 enum Light : uint8_t { LIGHT_DAY, LIGHT_GOLDEN, LIGHT_NIGHT, LIGHT_COUNT };
 // Which room: Home (the shop's wallpaper and floor) or the Living Room (fixed, with furniture).
-enum RoomKind : uint8_t { RK_HOME, RK_LIVING };
+enum RoomKind : uint8_t { RK_HOME, RK_LIVING, RK_BEDROOM, RK_BATHROOM, RK_KITCHEN, RK_ATTIC, RK_LIBRARY };
 
 // Dawn 06:00-07:59 and dusk 18:00-19:59 are golden, 08:00-17:59 is day, the rest is night.
 // (Later the weather's sunrise and sunset can move these.)
@@ -31,3 +31,12 @@ int roomFloorTop();   // first floor row, counted from the room's top
 // How a sprite in this light should be tinted: 256 = unchanged per channel. Gentler than the
 // room's own tint, so the pet stays easy to see.
 void lightSpriteTint(Light l, int &r, int &g, int &b);
+
+// ---- The floor plan as a dollhouse: glassy red behind a tan brick house whose openings show
+// live miniatures of each room. Rooms 0..5 in floor-plan order (Bedroom, Bathroom, Kitchen, Attic,
+// Living Room, Library); 6 is the front of the ground floor with the door.
+struct Rect16 { int16_t x, y, w, h; };
+Rect16 houseSlot(int i);     // a room's opening, in screen coordinates
+Rect16 houseCrop();          // the part of a room (room coordinates) its miniature shows
+// Draws screen rows 20..295. Rebuilt only when the light or `shift` (the glass's shine) changes.
+void houseDraw(Canvas &g, Light l, int shift = 0);

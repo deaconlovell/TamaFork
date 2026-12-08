@@ -926,6 +926,16 @@ static void testFilms() {
     static const char *const names[] = {"20a-living-day", "20b-living-dusk", "20c-living-night"};
     for (int l = 0; l < LIGHT_COUNT; l++) { roomDrawFull(hal_canvas(), (Light)l, RK_LIVING); shot(names[l]); }
     app_dirty(); run(20);
+    // the dollhouse floor plan in each light, then turning through the rooms
+    static const char *const fp[] = {"21a-house-day", "21b-house-dusk", "21c-house-night"};
+    DateTime when[3] = {{2026, 12, 7, 13, 0, 0}, {2026, 12, 7, 18, 30, 0}, {2026, 12, 7, 22, 0, 0}};
+    app_inject(EV_ZOOM_OUT); run(50);
+    CHECK(app_top() == scrFloorPlan);
+    for (int l = 0; l < 3; l++) { hal_rtc_write(when[l]); app_time_changed(); run(50); shot(fp[l]); }
+    hal_rtc_write(start); app_time_changed(); run(50);
+    n = 0;
+    for (int k = 0; k < 7; k++) { n = film("house", 700, 100, n); turn(1); }
+    app_inject(EV_A); run(50);
   }
   openRoom("Kitchen");             // log a glass of water, then three coffees to the goal
   press(BTN_PUSH);
