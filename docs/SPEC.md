@@ -1,0 +1,1462 @@
+# Ber's ESP32 Tama — Complete Software Specification
+
+**Version:** 1.1 (Dec 8 2026; see "Changes in v1.1") · **Repo:** github.com/deaconlovell/TamaFork · **Owner:** Ber
+
+This one document is the source of truth for the device firmware. It merges the six original design docs
+(Doc 1–6), every decision made since, the hardware build, and the plan for reusing Tamanimals.
+Where this spec and an original doc disagree, **this spec wins**. Items marked **[CHANGED]** differ
+from the original docs. Items marked **[TBD]** are not decided yet: ask Ber rather than guessing.
+Items marked **[LATER]** are planned but out of scope for the first builds.
+
+---
+
+## Changes in v1.1 (Dec 8 2026, Ber's review against the build). These override the sections below.
+| # | Topic | Decision | Sections affected |
+|---|---|---|---|
+| 1 | Pins | Encoder is on **4 / 2 / 18** (see §2.3). | §2.3 |
+| 2 | Day boundary | The habit day **and** the day of the cycle roll over at **04:00**, not midnight (Ber is often up until 2–3 am). "Midnight rollover" below means the 04:00 rollover. | §6.5, §7.1, §9 |
+| 3 | Moods | Use the **12 moods of §12**. The pet has no needs of its own: its face/actions reflect only the last logged mood and any unmet (active) habit needs. Tamanimals' hungry/sick/dirty states are not moods. | §7.4, §12 |
+| 4 | Pet sleep | The pet sleeps **only when put to bed** (Bedroom). No automatic night sleep. Waking hours are learned from bedroom sleep, smoothed over the last 7 nights. | §6.2, §6.4 |
+| 5 | HUD | As §5.2: coins left, top need centre, `HH:MM MM/DD` right. **Battery shows only when < 20% or charging.** | §5.2 |
+| 6 | Screen timeout | Keep the built options: **15 s / 30 s (default) / 60 s / 2 min / 5 min / Never**. | §6.3, §14.8 |
+| 7 | B button | Decided **per room/function** as each is built; the global B setting stays as built for now. | §4.3, §14.8 |
+| 8 | Settings | Settings live in the **Attic**. **Click on Home opens a status card** (today's habit progress, pet, day). | §14.1, §14.8 |
+| 9 | Species | **Fantasy creatures are in the pool** too (Tamanimals legends), not only real animals. | §7.2, §27.4 |
+| 10 | Egg | Egg + **hatch animation** at the start of each pet, then naming, then the cub. Evolution animations as §7.3. | §5.3, §7.3 |
+| 11 | Undo / edit logs | After each habit log show a short **Undo** prompt; each logging screen also has a way to **edit today's count**. | §9.7 |
+| 12 | Need alerts | A new need **does not wake the screen**. A board LED blink is a possible later indicator (**[TBD]**: check whether the board has a programmable LED). | §6.3 |
+| 13 | Floor plan icons | **Every room cell shows need icons** when its habits are due. Placeholder graphics now; full art later from a separate art tool. | §14.2, §25 |
+| 14 | Focus timer | Purpose: logging Focus minutes. **[TBD]** whether both stopwatch and countdown modes are needed (ask when building the Library). | §14.7 |
+| 15 | Transitions | Built as the **last part of phase 4**, once every room screen exists. | §5.5, §26 |
+| 16 | Sprites | HD Fauna Pals packs (112 px native, personal non-commercial licence) at `/animals/{c,j,p}NNN.bin` on the SD card; same on-screen size as 56 px × 2. | §3.2, §5.3, §23.2 |
+| 17 | Long click | Hold ≥ 600 ms without turning = LONG_CLICK; used to finish a name. | §4.2 |
+| 18 | Shared UI parts | Toasts and pickers (§14.19) are built when the first feature needs them, not as a separate step. | §26 |
+
+## Table of contents
+0. How to use this spec
+1. Product overview and principles
+2. Hardware, pins and buses
+3. Software stack, repo and Tamanimals reuse
+4. Input system
+5. Display, HUD and rendering
+6. Time, sleep and power
+7. Creature lifecycle (hatch → 30 days → Bestiary)
+8. Onboarding
+9. Habits (all definitions and need logic)
+10. Need bubbles, priority and screen effects
+11. Scoring, overlays and the end-of-cycle sequence
+12. Mood system
+13. Cycle (period) tracking
+14. Screens: full inventory and behaviour
+15. Navigation map and transitions
+16. Currency, highscores and leaderboards
+17. Carnival and games
+18. Market, items, wardrobe and room decoration
+19. Bestiary
+20. Wi-Fi, weather, music player and music sync
+21. E-reader [LATER]
+22. Data model (structs)
+23. Storage layout (NVS + SD)
+24. CycleRecord JSON (schema v2)
+25. Asset list
+26. Build phases
+27. Open questions and known issues
+
+---
+
+## 0. How to use this spec
+
+- Build in the order in §26. Each phase should leave the device working.
+- Prove UI in the desktop emulator first, then flash.
+- Never invent a rule that isn't here. If behaviour is missing or ambiguous, ask Ber.
+- The original docs live in `docs/original/` for background only. **Do not implement the phone
+  app (Doc 6).** Its statistics screens become the on-device **Bestiary** (§19).
+
+### Glossary
+| Term | Meaning |
+|---|---|
+| Pet / creature | The animal currently living on the device |
+| Cycle | One pet's life: 30 days from hatch. Replaces the original "month" **[CHANGED]** |
+| Day of cycle | 1–30, counted in calendar days since hatch (midnight boundaries, local time) |
+| Need | A habit that is currently due, shown as a bubble above the pet |
+| Waking hours | The period between learned wake time and sleep time (default 07:00–23:00) |
+| Overlay | A cosmetic layer earned at the end of a cycle for good or bad habit performance |
+| Bestiary | The on-device archive of every past pet and its stats |
+| A / B | The two face buttons. A = back, B = shortcut |
+
+---
+
+## 1. Product overview and principles
+
+A pocket virtual pet that lives in an apple-shaped case. Its needs **mirror Ber's real habits**. When
+Ber drinks water, brushes teeth, showers, tidies, focuses or has coffee, Ber logs it on the device and
+the pet's need goes away. The pet has **no needs of its own**: no hunger, sickness, poop or boredom drain.
+**[CHANGED]** Tamanimals' virtual-care needs are not used (decision 24).
+
+Each pet is a random real animal (from the Tamanimals sprite set, preferring species not raised before).
+It hatches, grows from cub to juvenile to adult over **30 days**, is scored on how well Ber kept the habits,
+gets positive and negative "overlays" reflecting that performance plus eyes showing the dominant mood,
+then "moves out" into the **Bestiary**. A new egg hatches.
+
+Around the pet there is:
+- A **house** with rooms to log habits.
+- **Mood and cycle logging.**
+- A **carnival** with minigames that earn coins.
+- A **market** for clothes and room decor.
+- A **music player** synced nightly from Ber's home server.
+- **Wi-Fi time and weather.**
+- Later, an **e-reader**.
+
+Principles:
+1. **Autonomous.** The device works fully on its own, with no phone app. **[CHANGED]**
+2. **Honest mirror.** The pet only reflects Ber's real logged behaviour.
+3. **Every habit is optional.** Each one can be turned off in onboarding and in settings. A disabled habit
+   produces no needs and is left out of scoring. **[CHANGED]**
+4. **Kind, not punishing.** Evolution timing never depends on performance. Performance only changes
+   how the final adult looks.
+5. **Battery-aware.** Heavy work (Wi-Fi, SD writes) is batched and happens while charging or above a
+   battery threshold.
+
+---
+
+## 2. Hardware, pins and buses
+
+### 2.1 Parts
+| Part | Model | Notes |
+|---|---|---|
+| Main board | Waveshare **ESP32-S3-LCD-2** (non-touch) | ESP32-S3R8: dual-core LX7 at 240 MHz, **8 MB PSRAM (OPI)**, **16 MB flash**, Wi-Fi 2.4 GHz, BLE 5. Onboard QMI8658 IMU, microSD slot, USB-C, LiPo charger with MX1.25 header. The camera connector is unused (no camera fitted). |
+| Display | Built in: 2.0" IPS, **240×320**, ST7789T3, SPI | Used in **portrait**. Touch: none |
+| Audio | **PCM5102** I2S DAC (purple board) with a 3.5 mm jack | Headphones/line out only. No speaker |
+| Clock | **DS3231 "for Pi" mini module** with soldered coin cell | Added because the board has no RTC chip |
+| Knob | **EC11 rotary encoder** with push switch | Its shaft is the apple's stem |
+| Buttons | 2× 12×12 mm tactile switches | Left and right of the screen ("seeds") |
+| Battery | 803040 LiPo, 1000 mAh | MX1.25. Check polarity before connecting |
+| Storage | microSD, **128 GB recommended** (64 GB minimum), FAT32 | Name-brand A1/U1. Speed class doesn't matter (SPI mode) |
+
+### 2.2 Onboard pin usage (fixed by the board)
+| Function | GPIO |
+|---|---|
+| LCD + SD shared SPI: MOSI / SCLK / MISO | 38 / 39 / 40 |
+| LCD CS / DC / RST / backlight (PWM) | 45 / 42 / – (none) / 1 |
+| microSD CS (**same SPI bus as the LCD**) | 41 |
+| I2C SDA / SCL (QMI8658 IMU; DS3231 shares the bus) | 48 / 47 |
+| Battery ADC | 5. Voltage = raw × 3.3 / 4096 × 3 (1:3 divider; median of ~9 samples) |
+| BOOT button | 0 |
+| USB D− / D+ | 19 / 20 |
+| PSRAM (internal) | 33–37 |
+
+### 2.3 Ber's wiring (final, confirmed against the header photo)
+Header, viewed from the back. Left column, top to bottom: 2, 4, 6, 16, 17, 18, 21, 8, 7, 10, 20, 19, G, 5V.
+Right column: 3V3, G, TX, RX, 47, 48, 15, 13, 11, 12, 14, 9, G, VBAT.
+
+| Function | GPIO | Notes |
+|---|---|---|
+| Encoder A / B / push | **4 / 2 / 18** | Encoder common and push pins go to GND; internal pull-ups. **[CHANGED v1.1]** moved off 16/17 because GPIO 17 read stuck to GND |
+| Button A, back (left seed) | **14** | To GND, internal pull-up |
+| Button B, shortcut (right seed) | **21** | To GND, internal pull-up |
+| PCM5102 BCK / LCK / DIN | **13 / 11 / 12** | VCC→3V3, GND→G, SCK(labelled "SCL")→GND, FLT/DMP/FMT→GND, XMT→3V3 (unless set by back-side solder jumpers) |
+| DS3231 + / D / C / − | 3V3 / **48** / **47** / G | I2C address 0x68; the IMU is at 0x6B/0x6A, so no clash |
+| Free | 6, 7, 8, 9, 10, 15, 16 | (17 is free but seemed stuck to GND: avoid) |
+
+Avoid strapping pins 0, 3, 45 and 46. Button sides can be swapped in software (a settings constant).
+
+### 2.4 Bus and hardware constraints the firmware must respect
+- **The LCD and the SD card share one SPI bus.** All access goes through a single bus owner or mutex. Music
+  streaming must read the SD in chunks (for example, 8–32 KB into a PSRAM ring buffer) between display flushes.
+  Never hold the bus for long transfers during animation.
+- **SD is SPI mode, roughly 1–2 MB/s read** and less for writes. MP3 at 128 kbps needs about 16 KB/s, so it's fine.
+- **The I2C bus is shared** by the IMU and the DS3231.
+- **No PMU.** Battery level comes from the ADC. Charging state is inferred from the voltage rising or from
+  USB power being present (the detection method is **[TBD]** and needs a hardware check). There is no
+  software power-off: the device is always on or sleeping.
+- **Audio is headphones only.** The "Volume" setting controls the DAC's output gain in software.
+  Plugging in headphones can't be detected.
+
+---
+
+## 3. Software stack, repo and Tamanimals reuse
+
+### 3.1 Toolchain
+- **Arduino core for ESP32 3.x**, built with **arduino-cli** on Windows (Claude Code in the desktop app's Code tab).
+- Board: `esp32:esp32:esp32s3`, Flash 16 MB, **PSRAM: OPI**, **USB CDC On Boot: Enabled**, and a partition
+  scheme with a large app partition (for example, 16M Flash, 3 MB app with OTA, or a custom one).
+- Libraries: **GFX Library for Arduino** (Arduino_GFX: `Arduino_ESP32SPI` + `Arduino_ST7789`, IPS, 240×320),
+  **SensorLib** (QMI8658), SD (`SD.h` over SPI), Preferences (NVS), WiFi/HTTPClient, an MP3 decoder for I2S
+  (for example, ESP32-audioI2S, or Tamanimals' own I2S path plus a decoder, **[TBD]**), and ArduinoJson.
+- The original Doc 1 named LVGL. **[CHANGED]** We follow Tamanimals and draw directly with Arduino_GFX
+  into a PSRAM framebuffer canvas. LVGL isn't required.
+
+### 3.2 Repo strategy
+- TamaFork is a fork of **Tamanimals** (botero50/TamaAnimal, MIT). Keep `LICENSE` and `CREDITS.md`.
+- Upstream targets a round 466×466 touch AMOLED. **We do not convert its UI** (a 16.5k-line `.ino`
+  that's touch-only). We write a **new main sketch** for our board and bring in modules one at a time, each
+  with an emulator or headless test.
+
+| Upstream piece | Plan |
+|---|---|
+| `tools/emu/` SDL2 emulator + headless tests | **Keep and retarget** to 240×320 portrait. Keyboard: ←/→ = rotate, Enter = click, Shift+←/→ = hold-click + rotate (zoom), Z = A, X = B |
+| `sdmon.*` SD sprite packs, PSRAM cache, RGB565, mood faces | **Keep and adapt** (SPI SD instead of SD_MMC, shared-bus lock) |
+| `tools/gen/` procedural sprite generator, `animals.json`, `legends.json` | **Keep.** Sprites are 56 px, drawn at integer scale (**2× = 112 px** on our screen) |
+| `save.*` (NVS Preferences) | Keep the pattern; new schema |
+| `steps.*`, `imu.*` | **Keep** (same QMI8658) |
+| `gbsynth.*`, `music.h` chiptune synth | Keep for UI sounds and jingles through I2S → PCM5102 |
+| `audio.*` | Rewrite: drop the ES8311 codec init; plain I2S to the PCM5102 |
+| `rtcbat.*` | Rewrite for the DS3231 + ADC battery |
+| `pet.*` needs and growth | **Replace** with the habit model (§9) and the 30-day lifecycle (§7) |
+| Weather (Open-Meteo), Wi-Fi time | **Keep and adapt** |
+| Field guide | Becomes the **Bestiary** (§19) |
+| Minigames | Reuse where they match §17; otherwise write new |
+| Battles, rangers, badges, trainers, sickness, poop, hunger, food | **Drop** |
+| Web installer (ESP Web Tools) | Optional later |
+
+---
+
+## 4. Input system
+
+### 4.1 Physical inputs
+- **Encoder rotate** (detented): CW = next/increment, CCW = previous/decrement.
+- **Encoder click** (push).
+- **Button A** (left seed): back/cancel.
+- **Button B** (right seed): configurable shortcut (default: Home).
+
+### 4.2 Input events (firmware level)
+Debounce in software (around 5 ms for buttons; the encoder uses a quadrature state machine, one event per detent).
+| Event | Definition |
+|---|---|
+| ROTATE_CW / ROTATE_CCW | One detent |
+| CLICK | Press and release < 600 ms with no rotation in between |
+| LONG_CLICK | Press held ≥ 600 ms without rotating (used where noted, for example finishing a name) |
+| HOLD_ROTATE_CW / CCW | Rotation while the encoder button is held = **zoom gesture**. Swallows the CLICK on release |
+| HOLD / RELEASE | Raw press and release (some games: Oh Flip, Flip the Frog) |
+| A_PRESS, B_PRESS | Buttons (short). A long press of A/B isn't used |
+
+### 4.3 Global behaviour
+| Input | Global meaning |
+|---|---|
+| Rotate | Move the highlight / adjust a value. Lists wrap unless noted |
+| Click | Confirm/select |
+| Hold + rotate CW | Zoom **in**: Floor Plan → Home → Zoomed In |
+| Hold + rotate CCW | Zoom **out**: Zoomed In → Home → Floor Plan |
+| A | Back one level / cancel |
+| B | Jump to the configured shortcut (default Home). Options: Home, Kitchen, Bathroom, Library, Living Room, Bedroom, Attic, Carnival, Market |
+
+- Zooming past either end does nothing.
+- **Zoom is disabled in games and during text entry.** **[CHANGED]**
+- **B is overridden** by: Library (Stopwatch/Timer mode switch), Carnival roulette (re-roll), and any screen that says so. (Flip the Frog no longer uses B: slow time is automatic while aiming, §17.)
+- **Wake:** any input wakes the device from screen-off or light sleep, and the device **always returns to Home**.
+  The waking input is consumed and does nothing else.
+- Any input resets the screen-timeout timer.
+
+---
+
+## 5. Display, HUD and rendering
+
+### 5.1 Canvas
+- 240×320 portrait. Draw into a **PSRAM framebuffer** (Arduino_Canvas) and flush to the panel.
+- Aim for about 20–30 fps for animation and idle redraws. The backlight is PWM on GPIO 1, with brightness from settings.
+
+### 5.2 HUD (persistent top bar)
+- **Top 20 px** of every screen, except full-screen games, the end-of-cycle sequence, onboarding and the
+  e-reader page view. The content area below it is **240×300**.
+
+| Zone | x range | Normal | When a need is active |
+|---|---|---|---|
+| Left | 0–80 | 🪙 coin count (updates instantly) | Unchanged |
+| Centre | 80–160 | Empty | Top-priority need icon + one-word label |
+| Right | 160–240 | `HH:MM MM/DD` | Hidden (clock/date make room for the need) |
+
+- The HUD is always drawn on top.
+- **[TBD]** Small indicators that could also fit: battery %, Wi-Fi/sync status, "now playing" note,
+  steps. Doc 3 left a steps indicator TBD. A suggested default is to show a battery icon only when it's < 20%
+  or charging.
+
+### 5.3 Sprites
+- Pets use Tamanimals sprites (56 px base, **2× scale = 112 px**), with stage variants cub, juvenile and adult,
+  plus mood face/eye variants and actions.
+- The "egg" for days 1–10: Doc 1/3 describe an egg or blob that stays still. Tamanimals has cub art.
+  **[TBD]** Show an egg until hatch (day 1 hatch animation), then the cub for days 1–10, or an egg for all of
+  days 1–10. **Suggested:** an egg only during onboarding/hatching, then the cub on days 1–10 (static
+  or sitting, no walk), the juvenile on 11–20 (walks), and the adult on 21–30 (walks, full animation set,
+  clothing visible).
+- Layer order during the cycle (from Doc 5, kept for now; **[TBD]** final order to be reworked once the
+  art is settled, decision 6):
+  0 wallpaper · 1 flooring · 2 background decor (BG_LEFT/CENTER/RIGHT) · 3 foreground decor behind the pet
+  (FG_LEFT, FG_RIGHT) · 4 pet base · 5 pants · 6 shirt · 7 neck · 8 hat/glasses · 9 eyes/mood face ·
+  10 hand item · 11 FG_CENTER decor (in front of the pet) · 12 need bubble · 13 screen effects (messy-room
+  filter, stink lines) · 14 HUD.
+  Known issue: the hat/glasses slot sits under the eyes, so sunglasses would be hidden. Fix it during the art pass.
+
+### 5.4 Screen effects
+| Effect | Trigger | Look |
+|---|---|---|
+| **Messy room** | Tidy need active (≥72 h since the last tidy) | Semi-transparent dirty/grimy filter over the whole **content area** (not the HUD) on Home; dirt icon on the Living Room cell in the Floor Plan; messy overlay in the Living Room **[CHANGED]** |
+| **Stink lines** | Shower need active (≥36 h since the last shower) | **Wavy green vertical lines** rising from the pet **[CHANGED]** |
+| **Mouth stink** | Teeth need active | Small stink lines from the pet's mouth (Doc 3) |
+| Happy celebration | A need is satisfied | About 1.5 s jump or celebrate animation |
+
+### 5.5 Transitions
+| Transition | Style | Duration |
+|---|---|---|
+| Zoom out (Home → Floor Plan) | Scale down and reveal | ~400 ms |
+| Zoom in (Home → Zoomed In) | Scale up with atom/particle motif | ~400 ms |
+| Enter a room from the Floor Plan | Zoom-in fade | ~300 ms |
+| Back to the Floor Plan from a room | Fade out, plan appears | ~200 ms |
+| Enter the Outdoor Area | Slide left ("walking out the door") | ~400 ms |
+| Back from the Outdoor Area | Slide right | ~400 ms |
+| Game start | Fade to black | ~200 ms |
+| Game end → post-game | Fade | ~300 ms |
+| Wake → Home | Fade in from black | ~300 ms |
+| End-of-cycle | Full-screen scripted sequence, no HUD | — |
+
+---
+
+## 6. Time, sleep and power
+
+### 6.1 Clock
+- **The DS3231 is the master clock.** At boot, read the DS3231 and set the ESP32 system time from it.
+- **Setting the time:** (a) automatically via **NTP when Wi-Fi connects** (then write the result to the
+  DS3231), and (b) manually in Settings → Date & Time (encoder picker). The timezone is set in settings;
+  default **America/Chicago** with DST rules.
+- If the DS3231 is missing or its time is invalid (year < 2026), show "Set the time" on boot and fall back to
+  NTP or manual entry.
+
+### 6.2 Waking hours
+- `wakeTime` and `sleepTime` are **learned from bedroom sleep**, not set directly in settings.
+  Defaults: 07:00 and 23:00.
+- When Ber starts bedroom sleep, `sleepTime` = the current time. On waking from bedroom sleep (timer or early button),
+  `wakeTime` = the current time.
+- Smoothing (suggested): keep a rolling average of the last 7 values for each, so one late night doesn't
+  wreck the schedule. **[TBD]**
+- Reminders only fire during waking hours, and never while the pet is asleep.
+
+### 6.3 Screen timeout and light sleep
+- Screen timeout options: **30 s / 60 s (default) / 120 s / Never.**
+- On timeout: the backlight dims, then the display turns off and the device enters **ESP32 light sleep**. Wake sources:
+  any encoder movement, encoder click, A, B (GPIO wake), plus an RTC timer for background ticks.
+- Background ticks while asleep (every ~60 s, or the next due event): need checks, the step counter, midnight
+  rollover, and the scheduled music sync. These run headless without turning the screen on. **[TBD]** decide
+  whether a newly active need should wake the screen or blink a notification. There is no LED or buzzer;
+  silence is the default suggestion.
+- **The library focus timer prevents auto screen-sleep while it is running** **[CHANGED]** (decision 14).
+  Music playback also prevents light sleep that would interrupt audio (the screen may still turn off).
+  **[TBD]** whether audio keeps playing with the screen off. Suggested: yes.
+
+### 6.4 Bedroom sleep (user-initiated)
+- Bedroom → Put to sleep → duration picker (15-minute steps, 15 min to 12 h, default = last used, or 8 h
+  the first time) → click to confirm → about 1 s animation of the pet going to bed → fade to black → sleep.
+- During bedroom sleep, `isSleeping = true`, all reminders are suppressed, and the pet shows as asleep.
+- Wake: an **RTC alarm at the end of the duration, or any button/encoder input (early wake)** **[CHANGED]**
+  (decision 13). Either way, record `wakeTime` and return to Home.
+- Implementation: use **light sleep** with timer + GPIO wake (it keeps RAM and allows button wake), or deep
+  sleep with EXT1 GPIO wake on the encoder/button pins (they're all RTC-capable GPIOs). Background ticks still run
+  during bedroom sleep (midnight rollover and music sync).
+
+### 6.5 Midnight rollover (daily boundary, local time)
+Run at 00:00, or **as a catch-up on the first tick after midnight** if the device was asleep:
+1. For each habit, copy `todayCount` into `cycleLog[dayOfCycle-1]`, then set `todayCount` = 0. If several days were
+   missed while the device was off, fill those days with 0.
+2. Recompute `dayOfCycle` from `hatchDate` and the current date (don't just increment, so drift can't creep in).
+3. If the stage threshold is crossed (day 11 → juvenile, day 21 → adult), set the stage and queue the evolution
+   animation for the next screen-on.
+4. Append the day summary to the SD log (batched write).
+5. If `dayOfCycle` > 30, the cycle is over: run the end-of-cycle calculation (§11.4) and queue the sequence
+   for the next screen-on.
+6. Reset per-day randomness, for example re-roll today's entertainment need times.
+
+### 6.6 Battery and charging
+- Read the battery via the ADC (§2.2) and map voltage → % with a LiPo curve (adapt Tamanimals' `batcurve.h`).
+- **Heavy tasks** (Wi-Fi sync, bulk SD writes) only run if **charging, or battery ≥ threshold** (setting; default
+  50%) **[CHANGED]**.
+- Low battery (< 10%): show a warning and skip optional work.
+
+### 6.7 SD write discipline
+- Batch writes at natural pause points: midnight rollover, end of a game session, mood/cycle form submit,
+  purchase, sleep start. **Never write to SD during an active animation.** Write important state to NVS
+  immediately (small key/values).
+
+---
+
+## 7. Creature lifecycle
+
+### 7.1 Overview **[CHANGED: rolling 30-day cycle, not the calendar month]**
+| Day of cycle | Stage | Look and behaviour |
+|---|---|---|
+| Hatch | — | Egg on screen → hatch animation (part of onboarding) |
+| 1–10 | `STAGE_CUB` (Docs' "STAGE_EGG") | Cub sprite, minimal animation, **no walk cycle**, no clothes shown |
+| 11–20 | `STAGE_JUVENILE` | Walk cycle active, eyes/mood face visible, **no clothes shown** |
+| 21–30 | `STAGE_ADULT` | Full animation set, walk cycle, **equipped clothing and hand items rendered** |
+| After day 30 | End of cycle | Scoring → overlays → goodbye → Bestiary → new egg |
+
+- Stage changes are **calendar-based only**. Habit performance never speeds up or delays evolution.
+- **The mid-month join logic from Doc 1 is removed.** **[CHANGED]** Every pet simply starts at day 1 on the day it hatches.
+- Hatch day = day 1. The pet lives 30 full days; the end sequence plays on the first screen-on after the
+  midnight that ends day 30.
+
+### 7.2 Species selection
+- Pick at random from the Tamanimals species pool, **preferring species not raised before**: choose uniformly
+  from unraised species; if every species has been raised, choose from all of them.
+- **[TBD]** Whether legendary and meme species from Tamanimals are in the pool (suggested: real animals
+  only by default, with a settings toggle).
+
+### 7.3 Evolution animations
+Each plays on the first screen-on after the midnight when the stage changes, and doesn't interrupt sleep:
+- **Cub → Juvenile (day 11):** the cub shakes for about 1 s, a white flash, the juvenile appears, and the text
+  "{NAME} is growing up!" shows. About 3 s total. The walk cycle starts.
+- **Juvenile → Adult (day 21):** the juvenile glows and pulses for about 1 s, a white flash, the adult appears, and the text
+  "{NAME} is almost fully grown!" shows. About 3 s. Equipped items become visible.
+
+### 7.4 Current mood face
+- During the cycle, the **most recently logged mood** sets the pet's eye/face expression in real time
+  (stages juvenile and adult; and cub if the art supports it).
+- Map our 12 moods onto Tamanimals' mood faces. Any of the 12 without a matching face need new or adapted art
+  (**[TBD]** during the art pass).
+
+### 7.5 Naming
+- Every new pet is named during the hatch/onboarding flow: up to 8 characters from A–Z, 0–9 and space.
+- Settings → Creature Name can rename the current pet.
+
+---
+
+## 8. Onboarding
+
+### 8.1 First boot (no pet in NVS)
+The HUD is hidden during onboarding.
+1. **Welcome**: device title or logo.
+2. **Time check**: if the DS3231 time is invalid, offer to set it manually or connect Wi-Fi (§20.1).
+   Otherwise show the date/time for confirmation.
+3. **Choose habits** **[CHANGED]**: a list of all 8 habits with ON/OFF toggles. Defaults: Water, Coffee, Teeth,
+   Shower, Tidy, Entertainment ON; Focus ON; Steps OFF. Rotate to move, click to toggle, then "Next".
+4. **Set goals** for the enabled count-based habits (encoder +/−): Water 9, Coffee 3, Teeth 2, Focus 30 min,
+   Steps 8,000. (Shower and Tidy use fixed 36 h and 72 h intervals; Entertainment has no goal.)
+5. **Optional features**: "Enable cycle tracking?" Yes/No. (The pedometer is the Steps habit toggle.)
+6. **Wake/sleep defaults**: show 07:00 / 23:00 with a note that they'll be learned from bedroom sleep.
+7. **The egg appears** → hatch animation → species revealed.
+8. **Name your pet**: character picker (§8.3).
+9. **Done**: the Home screen.
+
+### 8.2 New pet after the end of a cycle
+Name only: new egg → hatch → species reveal → name → Home. Habits, goals, settings, coins, room items,
+highscores and the Bestiary all carry over.
+
+### 8.3 Character picker (used for names, Wi-Fi password and other text)
+- Rotate to cycle the character set. Click confirms the current character and moves on. **A deletes the last character.**
+  A **long click finishes.** Maximum 8 characters for names (longer for Wi-Fi fields).
+- Name set: A–Z, 0–9, space. The Wi-Fi set adds lowercase and symbols.
+
+---
+
+## 9. Habits
+
+### 9.1 Habit list
+| ID | Habit | Enabled by default | Default goal | Unit | Need timer type | Logged where | Priority |
+|---|---|---|---|---|---|---|---|
+| HABIT_TEETH | Teeth | yes | 2 | brushes/day | Within-day slots | Bathroom → Brush Teeth | 1 |
+| HABIT_SHOWER | Shower | yes | — | — | **Elapsed: 36 h** | Bathroom → Bathe | 2 |
+| HABIT_WATER | Water | yes | 9 | drinks/day | Within-day slots | Kitchen → Water | 3 |
+| HABIT_COFFEE | Coffee | yes | 3 | drinks/day | Within-day slots | Kitchen → Coffee | 4 |
+| HABIT_FOCUS | Focus | yes | 30 | minutes/day | Once/day at the midpoint | Library timer | 5 |
+| HABIT_TIDY | Tidy | yes | — | — | **Elapsed: 72 h** | Living Room → Tidy Up | 6 |
+| HABIT_ENTERTAIN | Entertainment | yes | — | — | 1–2 random/day | Finish any carnival game | 7 |
+| HABIT_STEPS | Steps | **no** | 8,000 | steps/day | Passive, no bubble | IMU pedometer | — |
+
+- **Food is removed** from the Kitchen and from the design. **[CHANGED]** (decision 1)
+- **Every habit can be toggled.** **[CHANGED]** A disabled habit has no need, no bubble, no room action
+  highlight, and no scoring.
+- Goals are editable in Settings → Habit Goals. Reminders can be toggled per habit in Settings → Habit Reminders
+  (when reminders are off, the habit is still logged and scored but never raises a bubble).
+
+### 9.2 Within-day slot scheduler (Water, Coffee, Teeth)
+Runs every 60 s while awake (and on each background tick):
+```
+wakingMins     = minutesBetween(wakeTime, sleepTime)
+slotInterval   = wakingMins / dailyGoal
+minutesAwake   = minutesBetween(wakeTime, now)            // 0 if before wakeTime
+expectedCount  = floor(minutesAwake / slotInterval)        // capped at dailyGoal
+needActive     = enabled && remindersOn && !isSleeping && inWakingHours
+                 && todayCount < expectedCount
+```
+- If Ber logs ahead of pace, upcoming slots are skipped automatically.
+- Teeth with goal 2 works out to roughly mid-day and end of day. **[TBD]** whether teeth should instead be
+  "morning + evening" anchored to the wake and sleep times. The suggestion is to keep the generic formula.
+
+### 9.3 Elapsed-time needs (Shower, Tidy)
+```
+showerNeed = enabled && (now - lastShowerTs) > 36h      // 129,600 s
+tidyNeed   = enabled && (now - lastTidyTs)   > 72h      // 259,200 s
+```
+- These ignore day boundaries. Logging the action resets the timestamp and clears the need and its screen effect immediately.
+- These needs still show during sleep visually (stink lines and mess persist), but no bubble or reminder appears while sleeping.
+- First boot: set `lastShowerTs` and `lastTidyTs` = the hatch time, so nothing is due immediately.
+
+### 9.4 Focus
+- One reminder at the **midpoint of waking hours** if `focusMinutesToday == 0`. Any session of any length
+  satisfies the need for the day. Scoring uses the total minutes.
+
+### 9.5 Entertainment
+- Each waking day, choose 1–2 random times inside waking hours (at midnight rollover, or at wake if
+  waking hours changed). At each time, set `isBored = true` and raise the bubble. **Finishing any carnival
+  game** clears it. Not scored and no overlay. It's a day-to-day happiness mechanic only.
+
+### 9.6 Steps
+- Passive step detection via the QMI8658 (reuse Tamanimals' `steps.cpp`). The count goes to `todayCount`,
+  then to `cycleLog` at midnight. No bubble. **[TBD]** where the progress shows (a HUD slot, the Home screen, or the Bestiary only).
+- If disabled, it's excluded from scoring entirely.
+
+### 9.7 Logging rules
+- Each log adds to `todayCount` (or minutes for Focus), sets `lastLoggedTs`, writes NVS immediately, and
+  triggers a re-evaluation of needs.
+- Counts can go above the goal (no penalty). Coffee is goal-based with no over-consumption penalty in v1.
+- **[TBD]** An undo for an accidental click (Kitchen logs with a single click). Suggested: an "Undo" toast for 3 s
+  (press A to undo).
+- **[TBD]** Logging habits for past days (forgot yesterday's water). Not in the original docs.
+
+---
+
+## 10. Need bubbles, priority and effects
+
+- **Only one bubble shows at a time**, above the pet on Home, for the **highest-priority active need**
+  (Teeth > Shower > Water > Coffee > Focus > Tidy > Entertainment). The HUD centre shows the same need.
+- Bubble art: an icon in a speech bubble, one per habit (💧 water, ☕ coffee, 🦷 teeth, 🚿 shower, 📚 focus,
+  🧹 tidy, 🎮 entertainment).
+- **Dismissal sequence:** Ber logs the top need in its room → the bubble disappears → the pet plays a happy
+  animation (~1.5 s) on the next Home render → the next active need's bubble appears, or the pet returns to idle.
+- Visual extras stay on while the need is active: stink lines (Shower), mouth stink (Teeth), and the messy filter
+  (Tidy, which also marks the Living Room cell). The Floor Plan Bathroom cell shows small indicator icons when the
+  Teeth or Shower need is active.
+
+---
+
+## 11. Scoring, overlays and the end-of-cycle sequence
+
+### 11.1 Scores (computed after day 30)
+All scores are capped at 100%. `daysLived` = 30 (or fewer if the cycle ever ends early). Only enabled habits are scored.
+Habits that were enabled for only part of the cycle are scored over the days they were enabled.
+| Habit | Score |
+|---|---|
+| Water, Coffee, Teeth | sum(cycleLog) / (dailyGoal × daysLived) |
+| Focus | totalMinutes / (dailyGoal × daysLived) |
+| Steps | sum(cycleLog) / (dailyGoal × daysLived) |
+| Shower | showerCount / expectedShowers, where **expectedShowers = daysLived × 24 / 36** (= 20 for 30 days) **[CHANGED: fixes Doc 3's waking-hours formula]** |
+| Tidy | tidyCount / floor(daysLived / 3) (= 10 for 30 days) |
+| Entertainment | not scored |
+
+Use the goal values in effect each day. Simplest option: store each day's goal alongside the count.
+
+### 11.2 Overlay selection
+```
+positive = habits with score >= 80%, sorted by score descending → take up to 2
+negative = habits with score <= 40%, sorted by score ascending  → take up to 2
+appliedOverlays = positive + negative   (0–4 overlays; no filler)
+```
+Thresholds are inclusive. 40% < score < 80% is neutral.
+
+### 11.3 Overlay catalog
+| Habit | Positive overlay | Region | Negative overlay | Region |
+|---|---|---|---|---|
+| Water | Hydration Glow (dewy shimmer) | full body | Dehydration Pallor (desaturated, cracked) | full body |
+| Coffee | Energized Aura (spark lines) | shoulders/head | Drowsy Droop (heavy eyelids) | eyes |
+| Teeth | Dental Shine (sparkle at the mouth) | mouth | Stink Lines (wavy, from the mouth) | mouth |
+| Shower | Fresh Sparkle | full body | Grime Layer (dirt texture) | full body |
+| Steps | Athletic Build (muscle lines) | arms/legs | Sluggish Slump (softened shape) | silhouette |
+| Focus | Scholar Halo (glowing halo) | above head | Fog of Distraction (empty thought cloud) | above head |
+| Tidy | Neat Aura (sparkles at the feet) | feet/floor | Clutter Cloud (dust motes) | around the pet |
+- Overlays are **only shown at the end of the cycle and in the Bestiary**, never during the cycle.
+- The overlay art must be redrawn to fit Tamanimals sprites (56 px base). **[TBD]** art pass: overlays may need
+  to be per-species, generic, or procedural (suggested: procedural effects drawn around the sprite
+  bounds, since there are hundreds of species).
+
+### 11.4 Dominant mood
+- Tally every MoodEntry in the cycle by MoodID. The one with the most entries is dominant. **Tie: the mood logged most recently
+  among the tied leaders.** If there are no moods logged at all, use MOOD_MEH, or the species' default face.
+- The dominant mood's face/eyes are always applied to the final adult (no threshold) and stored in the record.
+
+### 11.5 End-of-cycle calculation (at the midnight ending day 30)
+1. Finalize today's counts into `cycleLog`.
+2. Compute all scores (§11.1).
+3. Select overlays (§11.2).
+4. Compute the dominant mood (§11.4).
+5. Assemble the **CycleRecord** (§24), including the scores, overlays, all logs, moods, cycle entries, games and
+   highscores this cycle, coins earned this cycle, equipped items, and a room snapshot.
+6. Write it to SD: `/bestiary/<nnn>_<name>/record.json` and update `/bestiary/index.json`.
+7. Set `pendingSequence = true` in NVS (the sequence plays at the next screen-on).
+   (Doc 3's `pendingSync` for the phone app is kept as a field but unused for now.)
+
+### 11.6 End-of-cycle sequence (full screen, no HUD; plays at the next screen-on)
+1. Text: "{NAME} has finally grown up!"
+2. Show the adult sprite.
+3. **Fade in each overlay one at a time**, then the dominant-mood eyes.
+4. Optional: a quick summary card (habit score bars), skippable with a click.
+5. Text: "I think it's time for {NAME} to move out..."
+6. The pet walks off screen.
+7. "{NAME} has moved into the Bestiary!"
+8. A new egg appears → name-only onboarding (§8.2).
+9. Reset: all `todayCount`, `cycleLog`, mood log, cycle-tracking log for this cycle, wardrobe (creature items),
+   equipped slots, and the per-pet highscores. **Keep:** the wallet, device highscores, room items (wallpaper, flooring,
+   decor), settings, habit config and the Bestiary.
+
+---
+
+## 12. Mood system
+
+### 12.1 The 12 moods
+| MoodID | Label | Icon |
+|---|---|---|
+| MOOD_HAPPY | Happy | 😊 |
+| MOOD_SAD | Sad | 😢 |
+| MOOD_ANGRY | Angry | 😠 |
+| MOOD_ANXIOUS | Anxious | 😰 |
+| MOOD_CALM | Calm | 😌 |
+| MOOD_EXCITED | Excited | 🤩 |
+| MOOD_TIRED | Tired | 😴 |
+| MOOD_BORED | Bored | 😑 |
+| MOOD_GRATEFUL | Grateful | 🙏 |
+| MOOD_STRESSED | Stressed | 😤 |
+| MOOD_LOVED | Loved | 🥰 |
+| MOOD_MEH | Meh | 😶 |
+The emoji are references only. Draw them as small pixel icons (no emoji font on the device).
+
+### 12.2 Logging
+- Zoom in from Home (hold + rotate CW) to reach the Mood Form (§14.13). There's no limit on entries per day.
+- Each entry stores the mood, the day of the cycle, the calendar date and the minutes since midnight.
+- Logging updates the pet's current face immediately.
+- After logging, if cycle tracking is enabled and **today has no cycle entry**, prompt "Log cycle data too?
+  [Yes / Skip]".
+
+---
+
+## 13. Cycle (period) tracking
+
+- Enabled or disabled in onboarding and settings. When disabled, the cycle form and its prompts are hidden.
+- **One entry per calendar day.** Fields:
+  - **Flow:** None / Spotting / Light / Medium / Heavy
+  - **Symptoms (multi-select):** Cramps, Bloating, Headache, Fatigue, Mood Swings, Back Pain, Nausea, Other
+  - **Pain level:** 0–5 (0 = none, 5 = severe)
+- Saving an entry for a day that already has one **overwrites** it (after an "Update entry for {date}?" confirm).
+- **Retroactive entry is required** **[CHANGED]** (decision 11): Settings → Cycle Tracking → "Log past day"
+  (and/or the zoomed-in view) → pick a date with the encoder (any date in the current cycle; **[TBD]** whether
+  dates before this pet hatched are allowed, suggested up to 60 days back) → the same 3-question form.
+- **Viewing:** cycle data appears in the Bestiary for each pet (§19), plus a simple calendar view
+  in Settings → Cycle Tracking → History (days coloured by flow). **[TBD]** whether to add cycle prediction or
+  statistics (not in the original docs).
+- Privacy: this data stays on the device's SD/NVS. It's never sent anywhere (the phone app is on hold).
+
+---
+
+## 14. Screens: full inventory and behaviour
+
+Every screen except games and full-screen sequences has the HUD (20 px) above a 240×300 content area.
+"A: back" and "B: shortcut" apply unless a screen overrides them.
+
+### 14.1 Home (zoom level: Normal)
+**Entry:** the default after boot and after any wake; B (default); zooming from either side.
+- Room background (current wallpaper and flooring, plus placed decor).
+- The pet, drawn by stage (§7.1): it wanders and walks on juvenile and adult days, and stays put as a cub.
+- The need bubble above the pet (§10) and screen effects (§5.4).
+- When it's asleep (bedroom sleep), the screen is mostly dark: the pet sleeping with "Zzz".
+- Inputs: rotate = nothing; click = nothing (**[TBD]** suggested: show a quick status card with today's habit
+  progress); hold + CW = Zoomed In (Mood); hold + CCW = Floor Plan; A = nothing; B = nothing.
+
+### 14.2 Floor Plan (zoom level: Zoomed Out)
+**Entry:** hold + rotate CCW from Home.
+```
+┌───────────────┬─────────────────┐
+│   Bedroom     │    Bathroom     │
+├───────────────┼─────────────────┤
+│   Kitchen     │     Attic       │
+├───────────────┼─────────────────┤
+│  Living Room  │    Library      │
+├───────────────┴─────────────────┤
+│           Front Door            │
+└─────────────────────────────────┘
+```
+- One room is always highlighted with a **yellow border** (label bold). On entry the last-visited room is highlighted, or Bedroom by default.
+- **Clockwise order:** Bedroom → Bathroom → Attic → Library → Front Door → Living Room → Kitchen → (Bedroom).
+  Rotate CW/CCW moves along this ring.
+- Cell states: normal (label + icon); highlighted; Living Room shows a **dirt icon** when the Tidy need is active;
+  Bathroom shows **teeth/shower icons** when those needs are active. **[TBD]** whether Kitchen and Library should
+  also show need icons (suggested: yes, for consistency).
+- Click = enter the room (~300 ms). Hold + CW = Home. Hold + CCW = nothing. A = Home. B = shortcut.
+- **[TBD]** The music player's location (§20.3). If it gets its own room, the floor plan needs another cell
+  (for example, convert Attic into "Attic: Settings + Music" or add a Music Room).
+
+### 14.3 Bedroom
+Two options: **▶ Open Wardrobe** / **Put to sleep**. Rotate toggles, click selects. **[CHANGED]** (Doc 5)
+- **Sleep sub-screen:** "Sleep duration: [ 8h 00m ]". Rotate = ±15 min (15 min–12 h). Click = start the sleep
+  sequence (§6.4). A = back to Bedroom.
+- **Wardrobe:** see §18.6.
+- A = back to Floor Plan.
+
+### 14.4 Bathroom
+- Options **Bathe** / **Brush Teeth** (only enabled habits are shown; if both are disabled, show "Nothing to do here").
+- Click Bathe: log a shower, set `lastShowerTs`, play a "squeaky clean" animation, clear the stink lines and need, then return to Floor Plan.
+- Click Brush Teeth: log teeth +1, play an animation, then return to Floor Plan.
+- A = Floor Plan.
+
+### 14.5 Kitchen **[CHANGED: Food removed]**
+```
+▶ 💧 Water      Today: 4 / 9
+  ☕ Coffee     Today: 1 / 3
+  [ Click to log +1 ]
+```
+- Rotate moves between the enabled items. **A single click logs +1 immediately** (no confirmation step). The count updates
+  at once. When the goal is reached, the row flashes or celebrates.
+- If the item had an active bubble, it clears (the happy animation plays on the next Home render).
+- A = Floor Plan.
+
+### 14.6 Living Room
+- Background, with the messy overlay if the Tidy need is active.
+- Button text: "Tidy Up! 🧹", or "It's a mess in here! Tidy Up!" when the need is active.
+- "Last tidied: Today / Yesterday / 2 days ago / 3+ days ago".
+- Click: log a tidy, reset the timer, play a ~1 s cleaning animation, clear the mess immediately, then return to Floor Plan.
+- Rotate = nothing. A = Floor Plan.
+
+### 14.7 Library
+**Main menu** **[CHANGED: the Library now hosts more than focus]**: ▶ Focus Timer / Books (e-reader, §21, [LATER])
+/ Music (§20.3, **[TBD]** whether it lives here).
+
+**Focus Timer screen:**
+```
+MODE: STOPWATCH   [B: switch]
+      00 : 24 : 13
+ [ Click to Start/Pause ]
+Today's sessions: 45 min total
+```
+- Two modes: **Stopwatch** (counts up) and **Timer** (counts down). **B toggles the mode only while stopped.**
+- In Timer mode, while stopped, rotate sets the target in **5-minute steps** (5–180 min **[TBD]** range; default 25).
+- Click = Start / Pause / Resume. While running, rotate does nothing.
+- **While running, auto screen-sleep is blocked** (decision 14).
+- Ending a session:
+  - Timer reaching 0 ends it (with a chime through the DAC if headphones are connected).
+  - In Stopwatch mode, a **long click** on a paused stopwatch = "Finish & save" **[TBD]**. Doc 2 said "user stops
+    stopwatch" without defining how; this is the suggestion.
+  - Then: log the minutes (rounded down, ≥1 min to count), show "Session complete: XX minutes" for 2 s, update today's
+    total, and reset.
+- **A while running:** pause and show "Exit without saving?". Click = exit without logging. A = resume.
+- **[TBD]** whether a paused timer that gets left alone should auto-save after N minutes.
+
+### 14.8 Attic: Settings
+Main list (rotate to scroll, click to edit, A = back to Floor Plan / back to the list from sub-screens):
+| Setting | Editor | Values / behaviour |
+|---|---|---|
+| Creature Name | Character picker | Up to 8 chars; renames the current pet |
+| Screen Brightness | Slider | 10–100% in steps of 10 |
+| Screen Timeout | Options | 30 s / 60 s / 120 s / Never |
+| Volume | Slider | 0–10 (0 = mute). Applies to UI sounds and music |
+| UI Sounds | Toggle | ON/OFF **[CHANGED: new]** |
+| Habits | Sub-menu | For each habit: **Enabled ON/OFF**, **Goal** (number picker), **Reminders ON/OFF** **[CHANGED: merges Doc 2's Habit Goals + Habit Reminders, adds Enabled]** |
+| Cycle Tracking | Sub-menu | Enabled toggle · Log past day · History |
+| Button B Shortcut | Options | Home / Kitchen / Bathroom / Library / Living Room / Bedroom / Attic / Carnival / Market |
+| Date & Time | Sub-menu | Set date, set time, timezone, 12/24 h, "Sync now" (NTP) **[CHANGED: new]** |
+| Wi-Fi | Sub-menu | Network (SSID), Password, Connect/test, status **[CHANGED: new]** |
+| Weather | Sub-menu | On/off, location (lat/long or city **[TBD]**), units °F/°C **[CHANGED: new]** |
+| Music Sync | Sub-menu | Server address, sync time (default 00:30), battery threshold (default 50%), "Sync now", last sync result **[CHANGED: replaces BLE Manual Sync]** |
+| Storage | Info | SD used/free, songs, books |
+| Reset to Defaults | Confirm | "Are you sure? This won't reset creature data." Rotate Yes/No, click to confirm. Resets settings only |
+| About | Info | Firmware version, credits (Tamanimals and its chain), battery voltage |
+- The original BLE "Manual Sync" screen (Doc 2 §4.15) is **on hold** along with the phone app.
+
+### 14.9 Outdoor Area (Front Door)
+- A path splits: ◀ 🎪 **Carnival** (left) / 🛒 **Market** ▶ (right). Rotate toggles, click enters. A = Floor Plan.
+- **[TBD]** whether the weather shows here (suggested: show today's weather as part of the sky: sun, clouds, rain).
+
+### 14.10 Carnival: Roulette
+- On entry, a **spin animation plays automatically** (~1.5 s) and lands on a random game from the active pool (§17.2).
+- The result panel shows the game's name and icon. **Click = play** (goes to the pre-game screen).
+- **B = re-roll, once per visit.** The B hint disappears after use. After a re-roll, the player must play or press A.
+- A (before starting) = back to Outdoor Area.
+
+### 14.11 Game screens
+- **Pre-game:** game name; "Personal Best: {score} ({petName}, {Mon})"; a one-line control hint; "Click to Start".
+- **The game runs full-screen** (240×320, no HUD). In every game, **A = pause/exit with the current score**. Zoom is disabled.
+- **Post-game:**
+```
+Quick Maths
+Correct answers:      14
+Base coins:           🪙 28
+⭐ Pet Best!        + 🪙 14  (+50%)
+⭐ Device Best!     + 🪙 28 (+100%)   (if applicable)
+──────────────────────────
+Total earned:         🪙 42
+▶ Play Again
+  Leaderboard
+  Exit to Carnival
+```
+  The coin total animates into the HUD counter. Play Again = the same game, no roulette. Exit to Carnival = back to the roulette
+  (a new spin; **[TBD]** whether re-roll availability resets, suggested yes, since it counts as a new visit).
+  **Finishing any game clears the Entertainment need.**
+- **Leaderboard:** "🏆 {GAME} — All Time": rank, score (with the unit word, such as "correct"), pet name, Mon YYYY.
+  Sorted descending; rotate scrolls; A = back to post-game. Keep the top 20 per game **[TBD]**.
+
+### 14.12 Market
+- **Category list:** 👒 Clothing & Accessories / 🖼 Wallpaper / 🟫 Flooring / 🌱 Plants & Decorations / 🧸 Toys
+  **[CHANGED: Doc 5 categories; handheld items live in Clothing slot 5]**. The coin balance shows at the top right.
+- **Item browse:** a thumbnail (48×48), name and price. Items you can't afford are greyed with a lock 🔒; clicking one shows
+  "Not enough coins 🪙". Already-owned items show "Owned" (permanent room items can't be bought twice; for creature
+  items, **[TBD]** whether you can own duplicates (suggested: no)).
+- **Purchase confirm:** large preview, name and price, "Balance after: X", ▶ Buy / Cancel.
+- **After buying:** the coins deduct immediately, the item goes into inventory, then the **"Equip now? / Save for later"** prompt.
+  - Equip now: a creature item is equipped to its slot; wallpaper/flooring is applied; decor goes into its default render slot.
+  - Save for later: it stays in the wardrobe/inventory.
+- A = back one level (confirm → browse → categories → Outdoor Area).
+- Note: creature items only *render* on adult days (21–30), but they can be bought and equipped at any stage.
+
+### 14.13 Zoomed In: Mood Form
+**Entry:** hold + rotate CW from Home.
+- "How are you feeling right now?" plus a list of 12 moods (icon + label). Rotate scrolls (wraps).
+- Click logs the mood → "Mood logged! 😊" → (cycle prompt if applicable, §12.2) → Home.
+- A = cancel and return to Home. Hold + CCW = Home.
+
+### 14.14 Zoomed In: Cycle Form (typeform style, one question per screen)
+HUD shows "1 of 3" and so on.
+1. **Flow today?** None / Spotting / Light / Medium / Heavy. Rotate, then click to advance.
+2. **Any symptoms? (select all that apply)** 8 checkboxes plus "Next →". Rotate through them; click toggles a box; click
+   on Next advances. A = previous question.
+3. **Pain level today?** 0–5 scale with "None … Severe". Rotate, click to confirm → save → "Entry saved" (1.5 s)
+   → Home (or back to the Settings history when entered retroactively).
+- The retroactive version shows the chosen date at the top ("For Tue Dec 2").
+
+### 14.15 Bestiary
+See §19. **Entry:** **[TBD]** location. Suggested: in the **Library** menu ("Bestiary"), with an optional B shortcut.
+
+### 14.16 Music Player
+See §20.3. **[TBD]** location.
+
+### 14.17 Onboarding screens
+See §8. The HUD is hidden.
+
+### 14.18 Sync status (music)
+- Shown when Ber chooses "Sync now", or on the next screen-on after a nightly sync.
+- States: "Connecting to Wi-Fi…" → "Checking server…" → "Downloading 3/12 songs… 45%" → "Sync complete ✓ (+12
+  songs, 2 playlists updated)" (shown for 2 s) **or** "Sync failed: {reason}. Will retry tonight." A = cancel (or run in the background).
+
+### 14.19 Toasts and dialogs (shared components)
+- **Toast:** a 1.5–2 s message near the bottom ("Mood logged!", "Entry saved", "+5 🪙").
+- **Confirm dialog:** a question with ▶ Yes / No (rotate, then click). A = No.
+- **Number picker:** a big number, rotate to ±step, click to confirm.
+- **Option picker:** a list with a highlight, click to confirm.
+- **Toggle:** click flips it immediately.
+
+---
+
+## 15. Navigation map and transitions
+
+```
+                        [ SLEEP / SCREEN OFF ]
+                               │ any input
+                               ▼
+                          HOME (Normal)
+              ┌────────────────┼────────────────┐
+              │ Hold+CCW                        │ Hold+CW
+              ▼                                 ▼
+       FLOOR PLAN (Zoomed Out)            ZOOMED IN
+        ├─ Bedroom ── Wardrobe / Sleep     Mood Form ──► (prompt) Cycle Form
+        ├─ Bathroom ─ Bathe / Teeth
+        ├─ Attic ──── Settings ─┬─ Habits, Cycle Tracking (log past day, history)
+        │                       ├─ Date & Time, Wi-Fi, Weather, Music Sync ──► Sync status
+        │                       └─ …
+        ├─ Library ── Focus Timer / Books [LATER] / Music [TBD] / Bestiary [TBD]
+        ├─ Front Door ─ Outdoor Area
+        │                ├─ Carnival ─ Roulette → Pre-game → Game → Post-game ─┬─ Play Again
+        │                │                                                     ├─ Leaderboard
+        │                │                                                     └─ Exit to Carnival
+        │                └─ Market ── Categories → Item list → Confirm → Equip prompt
+        ├─ Living Room ─ Tidy
+        └─ Kitchen ───── Water / Coffee
+```
+- The A button goes back one level everywhere. B jumps to the configured shortcut (except where overridden).
+- Waking always lands on Home.
+
+---
+
+## 16. Currency, highscores and leaderboards
+
+### 16.1 Coins
+- Coins are **permanent**: they never reset between cycles or pets. They can only be spent in the Market. They don't decay.
+- Wallet: `totalCoins`, `lifetimeEarned`, `lifetimeSpent`, plus **`coinsEarnedThisCycle`** **[CHANGED: new, for the Bestiary]**.
+- Coins are only earned from games (v1). **[TBD]** whether to give a small daily or habit-completion coin bonus (not in the docs).
+
+### 16.2 Highscore bonuses
+Two tiers per game, applied to the session's **base coins** after any in-game multipliers:
+| Tier | Condition | Bonus |
+|---|---|---|
+| Pet best ("Character highscore") | New best for the **current pet** (resets with each new pet) | +50% of base |
+| Device best | New best ever on this device, across all pets | +100% of base |
+- The two stack additively (both = +150%). Round down.
+- The first game a new pet plays always beats its (empty) pet best, so it gets +50%. **This is intentional** (decision 8).
+- Example: 30 base coins, pet best only → 45. Both bests → 75.
+
+### 16.3 Score vs coins
+The session score is the ranking metric. Coins are the reward. In most games they're equal. Train Turn, Clock Game and
+Get In Shape use coin formulas, and their leaderboards rank the coin total.
+
+### 16.4 Storage
+`/scores/highscores.json`: for each game, a list of `{score, petName, species, cycleStart (YYYY-MM-DD), coinsEarned}`
+sorted descending (top 20 kept). The current pet's best for each game is held in NVS (cleared at end of cycle).
+
+---
+
+## 17. Carnival and games
+
+### 17.1 Common rules
+- Full screen 240×320, no HUD. **A = pause/exit with the current score.** Zoom is disabled.
+- Sprites are about 32–48 px. Backgrounds are 240×320.
+- After the game: post-game screen (§14.11), coins, highscore bonus, and the Entertainment need is cleared.
+- Balance and coin rates are **provisional**. Tune them once the structure is built (decision 7).
+
+### 17.2 Active roulette pool (equal probability)
+Sword Shoot, Oh Flip, Flip the Frog, Train Turn, Shadow Shift, Get In Shape, Quick Maths, Dino Run, Cube Count,
+Clock Game. **Deferred (not in the pool):** Simon Says, Mini Jumps. Tamanimals has 20 minigames
+(including Simon and a flappy-style game), so reuse its logic wherever it fits.
+
+### 17.3 Game specs
+
+**1. Sword Shoot**: a circle spins at a constant speed in the centre with coins evenly spaced around its rim. Swords fire from a
+fixed point at the bottom, aimed at the centre. **Click = fire.** The sword sticks into the rim wherever it is at the moment of
+the click. A placed sword collects the nearest coin. **The game ends when a sword hits an existing sword.**
+Score = swords placed. Coins = 1 per sword. Potential: high. Assets: background, circle, sword, coin.
+
+**2. Oh Flip**: an endless bouncer with one button. The character bounces automatically. **Hold click = rotate in the air;
+release = stop rotating.** It must land upright. A successful landing = +1 coin and another bounce. A failed landing ends the game.
+Speed is constant. Score = landings. Coins = 1 per landing. Assets: background, character rotation strip,
+platform, coin, splat.
+
+**3. Flip the Frog**: a vertical physics ricochet game. **Hold click = charge a power meter that oscillates; rotate
+while holding = aim the angle; release = launch** with the power at the moment of release. The frog ricochets off walls.
+Hazards (spikes, explosive crates, enemies **[TBD]**) kill it. Coins are placed near hazards (risk/reward).
+**Time runs at normal speed except while the player is actively aiming or charging a launch or redirect, when it slows to 1/10**
+**[CHANGED: decision 10; replaces "hold B to slow time"]**. The frog can be re-launched mid-air to redirect or boost
+(**[TBD]** how many mid-air redirects are allowed; suggested: unlimited, but each one costs a meter refill time).
+Score = coins collected. Coins = 1 each. Potential: high.
+
+**4. Train Turn**: a track with 1–3 missing tiles and 3–6 tile options. The highlighted gap is filled by choosing a tile
+(**rotate = choose a tile, click = place**), then it moves to the next gap. When the track is complete, the train runs: if
+it's correct, a success zoom; if it's wrong, the train stops at the break and **the game ends** (that round's coins are lost).
+Each round has a fixed time limit (**[TBD]** value; suggested 6 s). Difficulty: rounds 1–3: 1 tile; 4–6: 2 tiles; 7–9: 3 tiles,
+which may be rotated; 10+: 3 rotated tiles and the whole track may be rotated.
+Coins per round = 1 per correct tile + a time bonus from the time remaining at the last placement:
+≥2.0 s → +10; ≥1.25 s → +5; ≥0.5 s → +1; <0.5 s → 0. Score = total coins.
+
+**5. Shadow Shift**: a silhouette at the top and 3–4 image options. **Rotate + click** to answer. Correct = flash and the next
+question; wrong = flash, then skipped. A **60 s** session. Score = correct answers. Coins = 2 per correct answer (~20–30 typical).
+Silhouettes can be generated from Tamanimals sprites (the animal silhouette vs 3–4 animals).
+
+**6. Get In Shape**: a target shape plus 2–3 correct pieces among 3–4 distractors. **Rotate + click** to pick pieces. A correct
+piece slots in; a wrong one shakes (no penalty except lost time). A shape is complete when all its pieces are found, then the next one loads.
+**A 60 s session: complete as many as possible.** Coins = 2 per completed shape **[CHANGED: Doc 4's
+seconds-remaining bonus is dropped because the session always runs the full 60 s]**. Score = shapes completed.
+
+**7. Quick Maths**: one equation with 3–4 choices. Types: 2-digit addition, 2-digit subtraction, 1-digit multiplication.
+**Rotate + click.** Correct = flash; wrong = shake; either way the next question loads. 60 s. Score = correct answers. Coins = 2 per correct answer.
+Rendered from code (text only).
+
+**8. Dino Run**: an endless side-scroller at a constant speed. Obstacles come from the right, each with a coin above it at jump
+height. **Click = jump**, and clearing an obstacle collects its coin. A collision ends the game. Score = obstacles cleared.
+Coins = 1 each. Assets: background, run frames, jump, dead, small and large obstacles, coin. (A pet-sprite runner could be used.)
+
+**9. Cube Count**: a 3D-ish pile of stacked cubes (count the hidden supporting ones too). **Rotate = adjust the number, click =
+submit.** Correct = flash, wrong = shake, then the next pile. 60 s. Score = correct answers. Coins = 2 per correct answer. Piles can be
+pre-rendered or drawn as isometric cubes in code.
+
+**10. Clock Game**: a digital target time (for example, 3:45). **Rotate moves the minute hand in 5-minute steps** (12
+positions). The hour hand is fixed near the right spot (the player doesn't control it). **Click = confirm.** Each round lasts 10 s;
+if time runs out, the round is wrong. **3 rounds.** For each correct round: 5 + (whole seconds remaining × 2). Wrong = 0.
+Maximum 75. Score = total coins. (Doc 2's "B switches hour/minute hand" is **dropped**.)
+
+**Deferred:** Simon Says (a memory sequence; Tamanimals has one to port later) and Mini Jumps (a stationary-player dodger).
+
+### 17.4 Coin potential (provisional)
+| Game | Potential | Max |
+|---|---|---|
+| Clock Game | High | 75 |
+| Sword Shoot, Flip the Frog | High | Skill-limited |
+| Get In Shape | Medium | ~2 × shapes |
+| Oh Flip, Train Turn, Dino Run | Medium | Skill-limited |
+| Quick Maths, Shadow Shift, Cube Count | Medium | ~30 |
+
+---
+
+## 18. Market, items, wardrobe and room decoration
+
+### 18.1 Ownership model
+- **Creature items** (clothing, accessories, handheld): belong to the **current pet**. They're bought for it, render on it
+  during its adult days, are recorded in its CycleRecord, and **are wiped when a new pet hatches** (they must be bought again).
+- **Room items** (wallpaper, flooring, plants/decor, toys): **permanent**. They belong to the room and persist across all
+  pets. A new pet moves into the current room.
+
+### 18.2 Equipment slots (5)
+| Slot | Label | Region |
+|---|---|---|
+| 1 | Hat / Glasses | head |
+| 2 | Necklace / Scarf | neck |
+| 3 | Shirt | torso |
+| 4 | Pants | legs |
+| 5 | Hand / Watch | held in the hand or on the wrist |
+Shoes and back accessories are [LATER]. Clothing sprites must fit Tamanimals body shapes. **[TBD]** art approach:
+per-archetype anchor points (Tamanimals already draws hats on its species, so reuse its anchor system).
+
+### 18.3 Catalog (`/market/catalog.json`, read-only). IDs are provisional (decision 15).
+| ID | Name | Category | Price | Slot | Permanent |
+|---|---|---|---|---|---|
+| 1 | Party Hat | hat | 50 | 1 | no |
+| 2 | Sunglasses | hat | 75 | 1 | no |
+| 3 | Top Hat | hat | 100 | 1 | no |
+| 4 | Flower Crown | hat | 125 | 1 | no |
+| 5 | Crown | hat | 300 | 1 | no |
+| 6 | Scarf | neck | 75 | 2 | no |
+| 7 | Gold Chain | neck | 150 | 2 | no |
+| 8 | Bow Tie | neck | 100 | 2 | no |
+| 9 | Striped Shirt | shirt | 100 | 3 | no |
+| 10 | Cape | shirt | 200 | 3 | no |
+| 11 | Hoodie | shirt | 150 | 3 | no |
+| 12 | Denim Shorts | pants | 100 | 4 | no |
+| 13 | Overalls | pants | 125 | 4 | no |
+| 14 | Skirt | pants | 100 | 4 | no |
+| 15 | Playing Cards | hand | 75 | 5 | no |
+| 16 | Purse | hand | 100 | 5 | no |
+| 17 | Pocket Watch | hand | 125 | 5 | no |
+| 18 | Cigarette | hand | 150 | 5 | no |
+| 19 | Pocket Knife | hand | 150 | 5 | no |
+| 20 | Phone | hand | 175 | 5 | no |
+| 21 | Cream (default) | wallpaper | 0 | – | yes (owned from the start) |
+| 22 | Sky Blue | wallpaper | 150 | – | yes |
+| 23 | Forest Green | wallpaper | 150 | – | yes |
+| 24 | Dusty Rose | wallpaper | 150 | – | yes |
+| 25 | Charcoal | wallpaper | 150 | – | yes |
+| 26 | Brick Pattern | wallpaper | 225 | – | yes |
+| 27 | Floral Wallpaper | wallpaper | 275 | – | yes |
+| 28 | Starry Night | wallpaper | 300 | – | yes |
+| 29 | Hardwood (default) | flooring | 0 | – | yes (owned from the start) |
+| 30 | Tile (checkerboard) | flooring | 150 | – | yes |
+| 31 | Carpet | flooring | 175 | – | yes |
+| 32 | Grass | flooring | 175 | – | yes |
+| 33 | Stone | flooring | 200 | – | yes |
+| 34 | Cloud | flooring | 250 | – | yes |
+| 35 | Potted Plant | decor | 75 | FG_LEFT | yes |
+| 36 | Cactus | decor | 75 | FG_RIGHT (or FG_LEFT) | yes |
+| 37 | Bookshelf | decor | 150 | BG_LEFT | yes |
+| 38 | Floor Lamp | decor | 250 | BG_RIGHT | yes |
+| 39 | Window | decor | 200 | BG_CENTER | yes |
+| 40 | Painting | decor | 175 | BG_LEFT | yes |
+| 41 | Ball | toy | 75 | FG_CENTER | yes |
+| 42 | Toy Box | toy | 100 | FG_LEFT | yes |
+| 43 | Plush Doll | toy | 125 | FG_CENTER | yes |
+| 44 | Mini Arcade Cabinet | toy | 300 | FG_RIGHT | yes |
+- Add a `renderSlot` field to the catalog (the original catalog used `slot: 0` for every room item; the render slot comes from this table).
+- Tamanimals' shop (hats, toys, decor, furniture, garden) can add more items later.
+
+### 18.4 Room render slots
+```
+[BG_LEFT]   [BG_CENTER]   [BG_RIGHT]      ← wall
+[FG_LEFT]   [FG_CENTER]   [FG_RIGHT]      ← floor
+```
+| Slot | Allowed |
+|---|---|
+| BG_LEFT | Bookshelf, Painting |
+| BG_CENTER | Window |
+| BG_RIGHT | Floor Lamp |
+| FG_LEFT | Potted Plant, Toy Box, Cactus |
+| FG_CENTER | Ball, Plush Doll (drawn **in front of** the pet) |
+| FG_RIGHT | Cactus, Mini Arcade Cabinet |
+- One item per slot. Placing a new item swaps the old one out (it stays owned).
+- **[TBD]** A room-management screen to choose which owned decor goes in each slot (deferred in Doc 5). Suggested: Attic →
+  "Decorate" or Market → "My Room".
+- Wallpaper and flooring are each a single choice. Wallpaper is 240 × (content height minus the floor strip); flooring is 240 × the floor-strip height.
+- The room shown on Home is the "home room". **[TBD]** whether other rooms (Kitchen, Bathroom, …) get their own fixed backgrounds
+  (suggested: yes, fixed art per room; decor and wallpaper apply to Home only).
+
+### 18.5 Purchase flow
+1. Check the balance ≥ price; if not, "Not enough coins 🪙" → back to the list.
+2. Confirm screen (preview, name, price, balance after) → Buy / Cancel.
+3. Buy: deduct the coins (wallet in NVS immediately; `lifetimeSpent` updated), add to `creatureWardrobe` or
+   `roomInventory`, then the "Equip now? / Save for later" prompt.
+4. Cancel: no change.
+
+### 18.6 Wardrobe (Bedroom → Open Wardrobe)
+- **Slot overview:** the 5 slots, each showing the equipped item name or "[ empty ]". Rotate, then click opens that slot.
+- **Slot inventory:** the owned items for that slot (thumbnail + name; the equipped one marked ✓), plus "Remove / unequip".
+  Click an item = equip it (swaps out the current one). Click "Remove" = clear the slot. If nothing is owned: "Nothing owned yet. Visit
+  the Market!"
+- No limit on swaps. Changes show at the next Home render (visible only on adult days).
+
+---
+
+## 19. Bestiary **[CHANGED: replaces Doc 6's Collection, Monthly Overview and Comparison screens]**
+
+An on-device archive of every pet that has completed a cycle, plus a species compendium.
+
+### 19.1 Entry and structure
+- Location: **[TBD]** (suggested: Library → Bestiary).
+- Two tabs (B toggles, or a top-of-list option):
+  1. **My Pets**: a list or grid of past pets, newest first, each showing a thumbnail with overlays, the name, the species, and
+     the cycle dates. The current pet shows as "In progress" (and can open a live, partial overview).
+  2. **Species**: the Tamanimals species list. Raised species show their sprite, name and the pet names raised; unraised ones show
+     as **silhouettes** ("???"). Shows counts like "Raised 7 / 300".
+- Optional filter: by date range (from Doc 6's calendar search). **[TBD]**
+
+### 19.2 Pet overview (scrolls with the encoder)
+1. **Header:** name, species, cycle dates (e.g. "Dec 3 – Jan 1"), the final adult sprite **with overlays and
+   dominant-mood eyes and equipped items**, walking in place.
+2. **Summary:** dominant mood (icon + label); the overlays earned (names, + or −).
+3. **Habit performance:** one row per scored habit: icon, a bar, %, and ✅ (≥80%, positive), ❌ (≤40%, negative)
+   or — (neutral).
+4. **Mood over time:** a chart by week (weeks 1–5 of the cycle). Each point is the most frequent mood that week,
+   colour-coded by mood. A toggle (click) switches to "check-ins per week". Mood colours: happy = yellow,
+   anxious = orange, calm = blue, … (**[TBD]** full palette).
+5. **Habit detail:** a daily mini-bar strip per habit (30 days) **[CHANGED: new, uses cycleLog]**.
+6. **Top moments:** best single game score (and which game), coins earned this cycle, total focus time (h m),
+   best water day (count + date), total steps (if enabled), showers/tidies count.
+7. **Cycle tracking** (if any entries): a 30-day strip coloured by flow, the most common symptoms, average pain.
+8. **Room snapshot:** the wallpaper, flooring and decor at the time the pet moved out.
+9. **"Compare with another pet →"**
+
+### 19.3 Compare
+- Pet A = the one you came from; Pet B defaults to the next most recent (click to change via a picker).
+- Rows: each habit % (A vs B), dominant mood, best game score, coins earned, focus time. The higher numeric value is
+  shown in bold or highlighted.
+
+### 19.4 Data source
+- `/bestiary/index.json` (a list of `{id, name, species, start, end, dominantMood, overlays, thumbnail info}`) plus
+  `/bestiary/<id>/record.json` (the full CycleRecord, §24). Load a record lazily when it's opened.
+
+---
+
+## 20. Wi-Fi, weather, music player and music sync
+
+### 20.1 Wi-Fi
+- 2.4 GHz station mode only. Credentials go in NVS (Settings → Wi-Fi). Entering them uses the character picker (§8.3)
+  with a list of scanned SSIDs to pick from. **[TBD]** an easier provisioning path (for example, a temporary
+  access point with a setup web page, or the Tamanimals installer page). Suggested: scan list + picker for v1.
+- **Wi-Fi is off by default.** It only turns on for an NTP sync, a weather refresh or a music sync, and turns off afterwards
+  (battery).
+- Wi-Fi is also used for firmware updates (OTA) **[LATER]**.
+
+### 20.2 Weather
+- Adapt the Tamanimals Open-Meteo code (~100 lines). Fetch on the nightly sync, plus about every 3 h while Wi-Fi is
+  up or the device is charging (**[TBD]** refresh cadence).
+- Show: the current condition and temperature. **[TBD]** where: suggested as an Outdoor Area sky effect and a small HUD/Home
+  icon. Units °F (default) or °C. Location: lat/long in settings (default: Ber's city **[TBD]**).
+- **[TBD]** whether weather affects the pet (for example, an umbrella or sweater). Not in the docs.
+
+### 20.3 Music player **[CHANGED: new feature]**
+- Plays **MP3s (128 kbps)** from the SD card through I2S → PCM5102 → headphones.
+- **[TBD]** location: Library → Music, or a dedicated room. Ask Ber.
+- **[TBD]** UI. A suggested minimum:
+  - **Playlists** list (from `/music/playlists/*.m3u`) → track list → Now Playing.
+  - **Now Playing:** title, artist, playlist, a progress bar and elapsed/total time. Click = play/pause; rotate = volume
+    (or next/prev, **[TBD]**); a long click = next track; A = back (keeps playing); shuffle/repeat toggles.
+  - A small "now playing" indicator in the HUD while music plays elsewhere in the UI.
+  - Playback continues while navigating, and with the screen off (§6.3).
+- Track metadata comes from the manifest (§20.4). There's no ID3 parsing on the device unless that's easier.
+- Shared-SPI note: stream from the SD in chunks into a PSRAM buffer (§2.4).
+
+### 20.4 Nightly music sync (device side)
+The server side runs on Ber's TrueNAS (spotDL/yt-dlp mirrors **all** Spotify playlists; a song is deleted only when it's on
+no playlist; 128 kbps; a static HTTP server on the LAN). It's built and tested later. The device contract:
+- **Server URL** (Settings → Music Sync), e.g. `http://<nas-ip>:<port>/`, plus an optional token.
+- `GET /manifest.json` returns:
+```json
+{
+  "version": 42,
+  "generated": "2026-12-08T23:10:00-06:00",
+  "tracks": [
+    {"id": "3n3Ppam7vgaVa1iaRUc9Lp", "path": "tracks/3n/3n3Ppam7vgaVa1iaRUc9Lp.mp3",
+     "size": 3456789, "crc32": "9a1b2c3d", "title": "…", "artist": "…", "album": "…", "duration": 215}
+  ],
+  "playlists": [
+    {"name": "Liked Everything", "slug": "liked-everything", "ids": ["3n3Ppam7vgaVa1iaRUc9Lp", "…"]}
+  ]
+}
+```
+- **When:** daily at the sync time (default 00:30) **only if charging, or battery ≥ threshold** (default 50%). Also on "Sync now".
+- **Steps:** Wi-Fi on → GET the manifest → if `version` equals the local one, finish → diff against the local
+  `/music/index.json` → download each missing track to `<path>.part`, check its size (and CRC), rename it →
+  write `/music/playlists/<slug>.m3u` (and the playlist JSON with titles) → delete local tracks that aren't in the manifest →
+  save the new index → Wi-Fi off → on the next screen-on, a toast: "+N new songs".
+- **Resumable:** an interrupted night continues the next night. A partial download is retried from scratch, or resumed with an HTTP
+  Range request.
+- The **first full load (about 20 GB) is copied with a card reader**, not over Wi-Fi.
+- File layout on SD: `/music/tracks/<2-char shard>/<spotifyId>.mp3` (FAT-safe, small directories).
+
+---
+
+## 21. E-reader **[LATER]**
+- Lives in the **Library** (Library → Books).
+- Plan: the server watches an online reading list, gets matching ebooks, and **converts EPUB to a simple pre-paginated
+  format sized for 240×320** (so the ESP doesn't parse EPUB). The device pulls new books nightly in the same sync job.
+- Device: a book list with progress % → reader (full screen; rotate = turn the page; click = menu: font size, go to %, bookmarks;
+  A = back). Reading position is saved per book.
+- **[TBD]** everything else: list source, format, fonts, whether reading counts toward the Focus habit.
+
+---
+
+## 22. Data model (C++ structs, updated)
+
+```cpp
+enum HabitID : uint8_t { HABIT_WATER, HABIT_COFFEE, HABIT_TEETH, HABIT_SHOWER,
+                         HABIT_STEPS, HABIT_TIDY, HABIT_FOCUS, HABIT_ENTERTAIN, HABIT_COUNT };
+
+struct HabitConfig {           // NVS, persists across pets
+  bool     enabled;            // [CHANGED] every habit is optional
+  bool     remindersOn;
+  uint16_t dailyGoal;          // count, minutes (focus) or steps
+};
+
+struct HabitState {            // NVS (today) + SD (cycle log)
+  uint32_t todayCount;         // count, focus minutes, or steps
+  uint32_t lastLoggedTs;       // unix
+  uint32_t cycleLog[30];       // [CHANGED] index 0 = day 1 of the cycle
+  uint16_t goalLog[30];        // goal in effect that day (0 = habit disabled that day)
+};
+// Elapsed-timer habits also keep: lastShowerTs, lastTidyTs (NVS); showerCount/tidyCount via cycleLog.
+
+enum MoodID : uint8_t { MOOD_HAPPY, MOOD_SAD, MOOD_ANGRY, MOOD_ANXIOUS, MOOD_CALM, MOOD_EXCITED,
+                        MOOD_TIRED, MOOD_BORED, MOOD_GRATEFUL, MOOD_STRESSED, MOOD_LOVED, MOOD_MEH, MOOD_COUNT };
+
+struct MoodEntry {             // appended to SD
+  MoodID   mood;
+  uint8_t  dayOfCycle;         // 1–30
+  uint32_t date;               // YYYYMMDD
+  uint16_t minuteOfDay;        // 0–1439
+};
+
+enum FlowLevel : uint8_t { FLOW_NONE, FLOW_SPOTTING, FLOW_LIGHT, FLOW_MEDIUM, FLOW_HEAVY };
+
+struct CycleEntry {            // one per calendar date; SD
+  uint32_t  date;              // YYYYMMDD (allows retroactive entries)
+  FlowLevel flow;
+  uint8_t   symptoms;          // bitmask: 0 cramps,1 bloating,2 headache,3 fatigue,4 mood swings,5 back pain,6 nausea,7 other
+  uint8_t   pain;              // 0–5
+};
+
+enum Stage : uint8_t { STAGE_CUB, STAGE_JUVENILE, STAGE_ADULT };
+
+struct Creature {              // NVS
+  char     name[9];
+  uint16_t speciesId;          // [CHANGED] Tamanimals species index
+  uint32_t hatchTs;            // [CHANGED] replaces monthStartTimestamp
+  uint32_t hatchDate;          // YYYYMMDD
+  uint8_t  dayOfCycle;         // derived from hatchDate + today; cached
+  Stage    stage;
+  MoodID   currentMood;
+  bool     isBored;
+  bool     isSleeping;
+  uint8_t  equipped[5];        // item id per slot (0 = empty)  [CHANGED: 5 slots]
+  bool     pendingEvolutionAnim;
+  bool     pendingEndSequence;
+  uint16_t petBest[GAME_COUNT];// per-pet highscores (reset each pet)
+};
+
+struct Wallet {                // NVS, never reset
+  uint32_t totalCoins;
+  uint32_t lifetimeEarned;
+  uint32_t lifetimeSpent;
+  uint32_t coinsEarnedThisCycle;   // [CHANGED] reset each pet
+};
+
+struct RoomState {             // NVS + SD, permanent
+  uint8_t wallpaperId;         // default 21
+  uint8_t flooringId;          // default 29
+  uint8_t decor[6];            // BG_LEFT, BG_CENTER, BG_RIGHT, FG_LEFT, FG_CENTER, FG_RIGHT (0 = empty)
+  // owned room items: /market/inventory.json → roomInventory[]
+};
+
+struct Settings {              // NVS
+  uint8_t  brightness;         // 10–100
+  uint16_t screenTimeoutS;     // 30/60/120, 0 = never
+  uint8_t  volume;             // 0–10
+  bool     uiSounds;
+  HabitConfig habits[HABIT_COUNT];
+  bool     cycleTrackingEnabled;
+  uint8_t  buttonBTarget;      // 0 Home,1 Kitchen,2 Bathroom,3 Library,4 Living,5 Bedroom,6 Attic,7 Carnival,8 Market
+  bool     swapButtons;        // left/right seed swap
+  char     tz[48];             // POSIX TZ, default "CST6CDT,M3.2.0,M11.1.0"
+  bool     clock24h;
+  char     wifiSsid[33], wifiPass[65];
+  bool     weatherOn; float lat, lon; bool fahrenheit;
+  char     musicServer[96], musicToken[48];
+  uint16_t syncMinuteOfDay;    // default 30 (00:30)
+  uint8_t  syncBatteryMin;     // default 50
+  bool     legendsInPool;      // species pool option
+};
+
+struct Schedule {              // NVS
+  uint16_t wakeMinute;         // default 420 (07:00)
+  uint16_t sleepMinute;        // default 1380 (23:00)
+  uint16_t lastSleepDurationMin; // default 480
+  uint16_t boredTimes[2];      // today's entertainment trigger minutes
+  uint32_t lastShowerTs, lastTidyTs;
+};
+```
+
+---
+
+## 23. Storage layout
+
+### 23.1 NVS (internal flash, Preferences)
+| Data | Notes |
+|---|---|
+| Settings, HabitConfig | Survive everything except "Reset to Defaults" (settings only) |
+| Creature (current pet) | Written on every meaningful change |
+| HabitState.todayCount + timestamps, Schedule | Written on every log |
+| Wallet | Written on every transaction. Never wiped |
+| RoomState (wallpaper, flooring, decor slots) | Permanent |
+| Flags: pendingEndSequence, pendingEvolutionAnim, pendingSync (unused) | |
+
+### 23.2 SD card (FAT32)
+```
+/sprites/            Tamanimals sprite packs (species, faces, actions) + our UI art
+  /species/ …        (as produced by tools/gen)
+  /overlays/         habit overlays (positive/negative) — art TBD
+  /effects/          messy_room, stink_green, mouth_stink
+  /bubbles/          bubble_water, _coffee, _teeth, _shower, _focus, _tidy, _entertain
+  /rooms/            home, bedroom, bathroom, kitchen, living, library, attic, outdoor, carnival, market, floorplan
+  /games/<game>/     per-game assets
+  /market/           clothing/, wallpaper/, flooring/, decor/, thumbnails/ (48×48)
+  /ui/               icons (moods, habits, HUD), fonts if needed
+/current/            the live cycle
+  habits.json        cycleLog + goalLog for all habits (rewritten at midnight)
+  moods.jsonl        one MoodEntry per line (appended)
+  cycle.json         CycleEntry list keyed by date (also holds retroactive entries)
+  games.jsonl        one line per game session (game, score, coins, date)
+/cycletrack/
+  all.json           every CycleEntry ever (for history and retroactive entries across pets)
+/bestiary/
+  index.json         summary list
+  /0001_Gloop/record.json
+/scores/
+  highscores.json    device leaderboards (top 20 per game)
+/market/
+  catalog.json       read-only item catalog (§18.3)
+  inventory.json     { creatureWardrobe:[ids], roomInventory:[ids] }
+/music/
+  index.json         local manifest copy
+  /tracks/<xx>/<id>.mp3
+  /playlists/<slug>.m3u (+ <slug>.json with titles)
+/books/              [LATER]
+/logs/               optional debug logs
+```
+- Writes are batched (§6.7). Write to a temp file then rename, so a power loss can't corrupt JSON.
+
+---
+
+## 24. CycleRecord JSON (schema v2)
+
+Written at the end of a cycle to `/bestiary/<id>/record.json`. It merges the Doc 1 MonthlyRecord, the Doc 5 item fields,
+Doc 3 scores, and the new fields. **[CHANGED: replaces MonthlyRecord]**
+```json
+{
+  "schemaVersion": 2,
+  "id": 7,
+  "pet": {
+    "name": "Gloop",
+    "speciesId": 123,
+    "speciesName": "Red Panda",
+    "hatchDate": "2026-12-08",
+    "endDate": "2027-01-06",
+    "daysLived": 30,
+    "finalStage": "ADULT",
+    "dominantMood": "MOOD_HAPPY",
+    "appliedOverlays": ["WATER_POSITIVE", "FOCUS_POSITIVE", "SHOWER_NEGATIVE"]
+  },
+  "habitConfig": {
+    "HABIT_WATER": {"enabled": true, "goal": 9},
+    "HABIT_STEPS": {"enabled": false, "goal": 8000}
+  },
+  "habits": {
+    "HABIT_WATER":     {"daily": [6, 9, 7], "goals": [9, 9, 9]},
+    "HABIT_COFFEE":    {"daily": [], "goals": []},
+    "HABIT_TEETH":     {"daily": [], "goals": []},
+    "HABIT_SHOWER":    {"daily": [1, 0, 1]},
+    "HABIT_TIDY":      {"daily": [0, 0, 1]},
+    "HABIT_FOCUS":     {"daily": [0, 45, 30], "goals": [30, 30, 30]},
+    "HABIT_STEPS":     {"daily": []},
+    "HABIT_ENTERTAIN": {"daily": [1, 2, 1]}
+  },
+  "scores": {"HABIT_WATER": 88, "HABIT_COFFEE": 64, "HABIT_TEETH": 45,
+             "HABIT_SHOWER": 38, "HABIT_FOCUS": 82, "HABIT_TIDY": 55},
+  "moods": [{"mood": "MOOD_HAPPY", "day": 1, "date": "2026-12-08", "min": 540}],
+  "cycle": [{"date": "2026-12-12", "flow": "FLOW_MEDIUM",
+             "symptoms": ["cramps", "bloating", "fatigue"], "pain": 3}],
+  "games": {
+    "sessions": 41,
+    "best": {"GAME_DINO_RUN": {"score": 84, "date": "2026-12-20"}},
+    "petBests": {"GAME_QUICK_MATHS": 22}
+  },
+  "coins": {"earnedThisCycle": 1240, "spentThisCycle": 800, "balanceAtEnd": 2310},
+  "topMoments": {"bestGame": {"game": "GAME_DINO_RUN", "score": 84},
+                 "focusMinutes": 495, "bestWaterDay": {"count": 12, "date": "2026-12-15"},
+                 "steps": 0, "showers": 18, "tidies": 9},
+  "equipped": {"slot1": 3, "slot2": 0, "slot3": 11, "slot4": 0, "slot5": 20},
+  "wardrobeOwned": [3, 11, 20],
+  "room": {"wallpaper": 24, "flooring": 30,
+           "decor": {"BG_LEFT": 37, "BG_CENTER": 0, "BG_RIGHT": 0, "FG_LEFT": 35, "FG_CENTER": 41, "FG_RIGHT": 0}},
+  "firmware": "0.1.0"
+}
+```
+
+---
+
+## 25. Asset list (to produce or adapt)
+
+| Group | Items |
+|---|---|
+| Pets | Tamanimals species sprites for cub, juvenile and adult (56 px); mood faces mapped to the 12 moods; walk and happy/celebrate frames; sleep pose; evolution effect (shake, flash, glow) |
+| Egg | Egg sprite and hatch animation |
+| Overlays | 7 habits × positive/negative (**[TBD]** procedural vs per-species) |
+| Effects | Messy-room filter (240×300), green wavy stink lines, mouth stink, Zzz, sparkle |
+| Bubbles | 7 need bubbles (water, coffee, teeth, shower, focus, tidy, entertain) |
+| Icons | 12 moods, 8 habits, HUD (coin, battery, Wi-Fi, music note, weather), the 8 symptoms |
+| Rooms | Floor plan cells; backgrounds for Home, Bedroom, Bathroom, Kitchen, Living Room (+ messy variant), Library, Attic, Outdoor (+ weather variants), Carnival, Market |
+| Market | 20 clothing/hand sprites (anchored per archetype), 8 wallpapers, 6 floors, 10 decor/toys, 48×48 thumbnails |
+| Games | Per §17.3 (backgrounds 240×320; objects 32–48 px) |
+| Fonts | Small pixel font (HUD), medium (menus), large (timers and numbers) |
+| Sounds | gbsynth jingles: click, log, need-satisfied, evolution, coin, game over, end-of-cycle theme |
+
+---
+
+## 26. Build phases
+
+0. **Repo and tools:** clone TamaFork, add CLAUDE.md and this spec, install arduino-cli + the esp32 core + libraries; retarget the
+   emulator to 240×320 portrait with keyboard input.
+1. **Hardware bring-up sketch:** a test menu for the display, encoder, both buttons, SD (shared SPI), IMU, DS3231 (read and set),
+   a 1 kHz tone through the PCM5102, the battery ADC, and light sleep with button wake.
+2. **Core framework:** screen manager, input events (§4.2), HUD, NVS settings, the clock (DS3231 + TZ), screen timeout and
+   light sleep, toasts and pickers.
+3. **Pet on screen:** SD sprite loader (shared-bus safe), Home, the 30-day cycle and stages, species selection, hatch and
+   naming, evolution animations, midnight rollover with catch-up.
+4. **Habits and rooms:** Floor Plan, Bathroom, Kitchen, Living Room, Bedroom (sleep), Library focus timer, need
+   logic, bubbles, effects, settings for habits (in the Attic), undo/edit logs, then **transition animations** (§5.5).
+5. **Mood and cycle forms:** zoom in, mood log and face, cycle form, retroactive entry, history.
+6. **Economy:** coins, carnival roulette, the post-game screen and leaderboards, games one at a time (start with Quick Maths, Dino
+   Run, Clock Game), then the Market and Wardrobe, then room decor.
+7. **End of cycle:** scoring, overlays, dominant mood, CycleRecord, the end sequence, and the Bestiary (pets, species, compare).
+8. **Audio and network:** I2S + gbsynth UI sounds, the MP3 player, Wi-Fi setup, NTP, weather, the nightly music sync (server side
+   built at this point).
+9. **E-reader.**
+
+---
+
+## 27. Open questions and known issues
+Ask Ber about these when the build reaches them. Suggested defaults are given in the sections above.
+1. Where the **music player** lives, and its control scheme (§20.3).
+2. Where the **Bestiary** lives (§19.1).
+3. Egg vs cub art for days 1–10 (§5.3).
+4. Whether legendary and meme species are in the pool (§7.2).
+5. The final layer order and **overlay art approach** for many species (§5.3, §11.3). Fix the sunglasses-under-eyes issue.
+6. Clothing anchoring on different animal body shapes (§18.2).
+7. Charging detection method (§2.4).
+8. Whether a newly active need should wake the screen (§6.3).
+9. Smoothing of the learned wake/sleep times (§6.2).
+10. Undo for accidental logs, and logging habits for past days (§9.7).
+11. How to finish a stopwatch session (long click?) and the timer range (§14.7).
+12. Where the steps display goes (§9.6). HUD extras: battery, Wi-Fi, music (§5.2).
+13. Wi-Fi provisioning method (§20.1); weather location, display and cadence (§20.2).
+14. Train Turn round timer, Flip the Frog redirect rules, and Flip the Frog hazards (§17.3).
+15. Leaderboard length (§14.11/§16.4); whether re-roll resets on "Exit to Carnival" (§14.11).
+16. A room-management (decor placement) screen (§18.4); fixed art per room vs decor on Home only.
+17. Extra coin sources beyond games (§16.1).
+18. The range of dates for retroactive cycle entries; cycle predictions/stats (§13).
+19. E-reader details (§21).
+20. Game balance (decision 7): tune after the structure exists.
+
+*End of spec.*
