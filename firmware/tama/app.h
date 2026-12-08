@@ -19,6 +19,7 @@ struct Screen {
   virtual bool animate(uint32_t now) { (void)now; return false; }  // true = redraw now
   virtual bool showHud() const { return true; }
   virtual bool zoomable() const { return true; }        // false in games
+  virtual int houseRoom() const { return -1; }          // its room's opening on the dollhouse, if any
 };
 
 void app_setup();

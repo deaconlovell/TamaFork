@@ -24,5 +24,8 @@ void zoomTransition(bool in);              // the whole way, gliding
 void zoomShow(float t);                    // held at t (a step of the knob)
 void zoomGlide(float from, float to);      // glide, then leave
 void zoomHide();
+void zoomRoom(int slot, bool in);         // fly into (or out of) a room's opening on the dollhouse
+bool zoomInRoom();                        // that is on screen now
+void drawBackdrop(Canvas &g, int slot);   // a room, dimmed, behind its menus
 bool zoomBusy();                           // on screen now
 bool zoomGliding();

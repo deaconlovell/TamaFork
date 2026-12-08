@@ -10,6 +10,7 @@ static Screen *stack[8];
 static int depth = 0;
 static int zoomIdx = 1;                 // index into zoomLevels; 1 = Home
 static Screen *zoomLevels[3];
+static bool homing = false;  // going straight home: no flying out of rooms on the way
 static bool dirty = true;
 static bool asleep = false;
 static bool sleepBlocked = false;
@@ -51,6 +52,8 @@ void app_pop() {
   s->leave();
   hal_log("[ui] back to %s\n", app_top()->title);
   dirty = true;
+  // left a room for the dollhouse: fly back out of it
+  if (!homing && depth == 1 && stack[0] == scrFloorPlan && s->houseRoom() >= 0) zoomRoom(s->houseRoom(), false);
 }
 
 // animate: fly between the dollhouse and Home (not when waking up)
@@ -69,7 +72,9 @@ static void setZoom(int z, bool animate = false) {
 static int zoomP;
 void app_home() {
   zoomP = 0;
+  homing = true;
   while (depth > 1) app_pop();
+  homing = false;
   setZoom(1);
 }
 
@@ -111,6 +116,7 @@ static float zoomPos(int from, int p) {  // 0 = the dollhouse, 1 = Home
 }
 
 static void zoomInput(Ev e) {
+  if (zoomInRoom()) return;  // flying into or out of a room: let it finish
   if (!zoomBusy() && !(depth == 1 && app_top()->zoomable())) { zoomP = 0; return; }
   if (e == EV_ZOOM_END) {
     if (zoomP && zoomPictured(zoomIdx, zoomP)) {
@@ -183,6 +189,9 @@ static void render() {
   Canvas &g = hal_canvas();
   g.fillScreen(col::BLACK);
   Screen *top = app_top();
+  // inside a room opened from the dollhouse, its menus sit over the room, dimmed
+  if (depth > 1 && stack[0] == scrFloorPlan && stack[1]->houseRoom() >= 0 && !zoomBusy())
+    drawBackdrop(g, stack[1]->houseRoom());
   top->draw(g);
   if (top->showHud()) drawHud(g);
   hal_present();

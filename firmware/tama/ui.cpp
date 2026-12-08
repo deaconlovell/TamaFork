@@ -107,9 +107,8 @@ void drawHud(Canvas &g) {
 }
 
 void drawRow(Canvas &g, int y, bool selected, bool editing, const char *label, const char *value) {
-  uint16_t bg = editing ? col::WARN : selected ? col::ACCENT : col::BLACK;
   uint16_t fg = (selected || editing) ? col::BLACK : col::WHITE;
-  g.fillRect(0, y, SCREEN_W, ROW_H - 2, bg);
+  if (selected || editing) g.fillRect(0, y, SCREEN_W, ROW_H - 2, editing ? col::WARN : col::ACCENT);  // else see-through
   textAt(g, 8, y + 6, 2, fg, label);
   if (value) {
     char v[24];

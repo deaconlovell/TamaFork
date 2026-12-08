@@ -46,9 +46,11 @@ void houseDraw(Canvas &g, Light l, int shift = 0);
 // first zoom out doesn't stall). True when it is up to date.
 bool housePrepare(Light l);
 
-// ---- The zoom between the dollhouse (t = 0) and Home (t = 1): the camera flies into the Living
-// Room's window while the window opens out to the whole screen. Draws screen rows 20..295.
-void zoomDraw(Canvas &g, Light l, float t);
-// Where a point of Home (room coordinates) lands at zoom t, how big it is there, and the window
-// it must stay inside (for drawing the pet).
-void zoomPlace(float t, int rx, int ry, int &sx, int &sy, float &scale, Rect16 &clip);
+// ---- The zoom between the dollhouse (t = 0) and a room (t = 1): the camera flies into the room's
+// opening while it opens out to the whole screen. Draws screen rows 20..295. `slot` is the
+// opening (0..5 as above); the Living Room's is Home's.
+const int HOME_SLOT = 4;
+void zoomDraw(Canvas &g, Light l, float t, int slot = HOME_SLOT);
+// Where a point of the room (room coordinates) lands at zoom t, how big it is there, and the
+// window it must stay inside (for drawing the pet).
+void zoomPlace(float t, int rx, int ry, int &sx, int &sy, float &scale, Rect16 &clip, int slot = HOME_SLOT);

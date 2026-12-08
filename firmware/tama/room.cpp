@@ -98,8 +98,10 @@ static inline bool glassAt(int u, int v) {
 
 static const int EXTRA = 24;               // floor rows below the room, for the full-screen view
 static const int CACHE_H = ROOM_H + EXTRA;
-static uint16_t *cache = nullptr;
-static int cacheKey = -1;
+// Each room is composed once into its own buffer and reused until its style or light changes.
+static uint16_t *caches[ROOM_KINDS];
+static int cacheKeys[ROOM_KINDS] = {-1, -1, -1, -1, -1, -1};
+static int partKeys[ROOM_KINDS] = {-1, -1, -1, -1, -1, -1}, partRows[ROOM_KINDS];  // composed ahead, part-way
 
 // The furniture's colour at (x, y), or ROOM_WIN_KEY if there is none. `glowing` = part of a
 // lamp's shade, which shines rather than taking the room's light.
@@ -183,12 +185,43 @@ static void compose(Light l, RoomKind kind, int y0, int y1, uint16_t *dst, int d
   }
 }
 
+static int roomKey(RoomKind kind, Light l) { return ((kind * 16 + wallpaper) * 16 + flooring) * 4 + l; }
+
+// A room's buffer, up to date (what is left of it composed now); null if out of memory.
+static uint16_t *roomBuf(RoomKind kind, Light l) {
+  if (kind >= ROOM_KINDS) kind = RK_HOME;
+  if (!caches[kind]) caches[kind] = (uint16_t *)hal_big_alloc(ROOM_W * CACHE_H * sizeof(uint16_t));
+  if (!caches[kind]) return nullptr;
+  int key = roomKey(kind, l);
+  if (cacheKeys[kind] != key) {
+    int from = partKeys[kind] == key ? partRows[kind] : 0;
+    compose(l, kind, from, CACHE_H, caches[kind], 0);
+    cacheKeys[kind] = key;
+    partKeys[kind] = -1;
+  }
+  return caches[kind];
+}
+
+// A slice of composing a room ahead of time (so flying into it doesn't stall); true when ready.
+static bool roomStep(RoomKind kind, Light l) {
+  if (!caches[kind]) caches[kind] = (uint16_t *)hal_big_alloc(ROOM_W * CACHE_H * sizeof(uint16_t));
+  if (!caches[kind]) return true;  // no memory: it is composed when needed, if ever
+  int key = roomKey(kind, l);
+  if (cacheKeys[kind] == key) return true;
+  if (partKeys[kind] != key) { partKeys[kind] = key; partRows[kind] = 0; }
+  int y1 = partRows[kind] + 60 < CACHE_H ? partRows[kind] + 60 : CACHE_H;
+  compose(l, kind, partRows[kind], y1, caches[kind], 0);
+  partRows[kind] = y1;
+  if (y1 < CACHE_H) return false;
+  cacheKeys[kind] = key;
+  partKeys[kind] = -1;
+  return true;
+}
+
 static void drawRows(Canvas &g, int y0, Light l, RoomKind kind, int rows) {
   if (l >= LIGHT_COUNT) l = LIGHT_DAY;
-  if (!cache) cache = (uint16_t *)hal_big_alloc(ROOM_W * CACHE_H * sizeof(uint16_t));
+  const uint16_t *cache = roomBuf(kind, l);
   if (!cache) { g.fillRect(0, y0, ROOM_W, rows, 0); return; }
-  int key = ((kind * 16 + wallpaper) * 16 + flooring) * 4 + l;
-  if (key != cacheKey) { compose(l, kind, 0, CACHE_H, cache, 0); cacheKey = key; }
   uint16_t *fb = g.getFramebuffer();
   int H = g.height();
   for (int y = 0; y < rows; y++) {
@@ -335,8 +368,7 @@ static int houseKeyFor(Light l, int shift) {
 static bool houseBuffers() {
   if (!house) house = (uint16_t *)hal_big_alloc(SCREEN_W * (HINT_ROW - HUD_ROW) * sizeof(uint16_t));
   if (!scratch) scratch = (uint16_t *)hal_big_alloc(ROOM_W * SLOT_H * 2 * sizeof(uint16_t));
-  if (!cache) cache = (uint16_t *)hal_big_alloc(ROOM_W * CACHE_H * sizeof(uint16_t));
-  return house && scratch && cache;
+  return house && scratch;
 }
 
 // One step of bringing the house up to date; true when it is.
@@ -357,7 +389,10 @@ static bool readyHouse(Light l, int shift) {
 
 bool housePrepare(Light l) {
   if (l >= LIGHT_COUNT) l = LIGHT_DAY;
-  return houseBuffers() && houseStep(l, 0);
+  if (!houseBuffers() || !houseStep(l, 0)) return false;
+  for (int k = 0; k < ROOM_KINDS; k++)  // then the rooms, to fly into
+    if (!roomStep((RoomKind)k, l)) return false;
+  return true;
 }
 
 void houseDraw(Canvas &g, Light l, int shift) {
@@ -367,14 +402,14 @@ void houseDraw(Canvas &g, Light l, int shift) {
 }
 
 // ---------------------------------------------------------------- the zoom
-// At t the house is magnified z = 1 + t, anchored so the Living Room's opening slides from its
-// place in the house to where its part of the room sits on Home. The room shows through a window
+// At t the house is magnified z = 1 + t, anchored so the room's opening slides from its place in
+// the house to where its part of the room sits when the room fills the screen. The room shows through a window
 // that starts as that opening and opens out to the whole screen as t nears 1.
 struct ZoomGeo { float z, px, py; float wx0, wy0, wx1, wy1; };
-static ZoomGeo zoomGeo(float t) {
+static ZoomGeo zoomGeo(float t, int slot) {
   if (t < 0) t = 0;
   if (t > 1) t = 1;
-  Rect16 s = houseSlot(4), c = houseCrop();  // 4 = the Living Room's opening
+  Rect16 s = houseSlot(slot), c = houseCrop();
   ZoomGeo k;
   k.z = 1 + t;
   k.px = s.x + (c.x - s.x) * t;
@@ -388,8 +423,8 @@ static ZoomGeo zoomGeo(float t) {
   return k;
 }
 
-void zoomPlace(float t, int rx, int ry, int &sx, int &sy, float &scale, Rect16 &clip) {
-  ZoomGeo k = zoomGeo(t);
+void zoomPlace(float t, int rx, int ry, int &sx, int &sy, float &scale, Rect16 &clip, int slot) {
+  ZoomGeo k = zoomGeo(t, slot);
   Rect16 c = houseCrop();
   scale = k.z / 2;
   sx = (int)(k.px + (rx - c.x) * scale);
@@ -397,13 +432,14 @@ void zoomPlace(float t, int rx, int ry, int &sx, int &sy, float &scale, Rect16 &
   clip = {(int16_t)k.wx0, (int16_t)k.wy0, (int16_t)(k.wx1 - k.wx0), (int16_t)(k.wy1 - k.wy0)};
 }
 
-void zoomDraw(Canvas &g, Light l, float t) {
+void zoomDraw(Canvas &g, Light l, float t, int slot) {
   if (l >= LIGHT_COUNT) l = LIGHT_DAY;
+  if (slot < 0 || slot >= 6) slot = HOME_SLOT;
   if (!readyHouse(l, 0)) return;
-  int key = ((RK_HOME * 16 + wallpaper) * 16 + flooring) * 4 + l;  // Home's room in the room buffer
-  if (key != cacheKey) { compose(l, RK_HOME, 0, CACHE_H, cache, 0); cacheKey = key; }
-  ZoomGeo k = zoomGeo(t);
-  Rect16 s = houseSlot(4), c = houseCrop();
+  const uint16_t *cache = roomBuf(SLOT_KIND[slot], l);
+  if (!cache) return;
+  ZoomGeo k = zoomGeo(t, slot);
+  Rect16 s = houseSlot(slot), c = houseCrop();
   // per row and per column: where to read in the house and in the room (-1 = outside)
   static int16_t hx[SCREEN_W], rx[SCREEN_W], hy[SCREEN_H], ry[SCREEN_H];
   for (int x = 0; x < SCREEN_W; x++) {

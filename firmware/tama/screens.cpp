@@ -67,6 +67,10 @@ static void drawEgg(Canvas &g, int cx, int groundY, float deg, int cracks) {
 
 // Blend the whole screen toward white: a = 0 (as is) .. 256 (all white).
 // Blends the whole screen toward colour c (a = 0..256).
+// How a room is dimmed behind its menus, and when the zoom starts dimming it (t).
+static const uint16_t BACKDROP_COL = 0x0844;
+static const int BACKDROP_A = 165;
+static const float DIM_FROM = 0.7f;
 static void washColor(Canvas &g, uint16_t c, int a) {
   if (a <= 0) return;
   if (a >= 256) { g.fillScreen(c); return; }
@@ -754,6 +758,7 @@ struct HabitRoomScreen : Screen {
   int editVal = 0;
 
   HabitRoomScreen() : Screen("Room") {}
+  int houseRoom() const override { return room; }
   void enter() override {
     n = 0;
     for (HabitID h : ROOM_HABITS[room])
@@ -1053,6 +1058,7 @@ struct SleepPickScreen : Screen {
 struct BedroomScreen : Screen {
   int sel = 0;
   BedroomScreen() : Screen("Bedroom") {}
+  int houseRoom() const override { return R_BEDROOM; }
   void enter() override { sel = 0; }
   bool event(Ev e) override {
     if (e == EV_CW || e == EV_CCW) { sel ^= 1; return true; }
@@ -1209,6 +1215,7 @@ struct LibraryScreen : Screen {
   bool editing = false;
   int editVal = 0;
   LibraryScreen() : Screen("Library") {}
+  int houseRoom() const override { return R_LIBRARY; }
   void enter() override { sel = 0; editing = false; }
   bool event(Ev e) override {
     if (editing) {
@@ -1244,11 +1251,12 @@ struct FloorPlanScreen : Screen {
     if (e == EV_CW || e == EV_CCW) { pos = (pos + R_COUNT + (e == EV_CW ? 1 : -1)) % R_COUNT; return true; }
     if (e == EV_CLICK) {
       Room r = RING[pos];
+      if (r == R_DOOR) { roomScreen.room = r; app_push(&roomScreen); return true; }
       if (r == R_ATTIC) app_push(scrSettings);
       else if (r == R_KITCHEN || r == R_BATHROOM || r == R_LIVING) { habitRoomScreen.room = r; app_push(&habitRoomScreen); }
       else if (r == R_BEDROOM) app_push(&bedroomScreen);
       else if (r == R_LIBRARY) app_push(&libraryScreen);
-      else { roomScreen.room = r; app_push(&roomScreen); }
+      zoomRoom(r, true);  // fly in over it
       return true;
     }
     return false;
@@ -1271,7 +1279,10 @@ struct FloorPlanScreen : Screen {
     }
   }
   int lastFrame = -1;
+  uint32_t lastPrep = 0;
   bool animate(uint32_t now) override {  // the pet breathes in its window
+    // get the rooms ready to fly into, a slice at a time
+    if (now - lastPrep > 300) { lastPrep = now; housePrepare(app_time_ok() ? lightAt(app_now()) : LIGHT_DAY); }
     const Sprite &s = petSprite();
     int f = s.loaded ? s.frameAt(petAsleep() ? ACT_SLEEP : ACT_IDLE, now) : -1;
     if (f == lastFrame) return false;
@@ -1295,6 +1306,8 @@ struct FloorPlanScreen : Screen {
 // leaving itself. It sits on top of the zoom level; other input waits.
 struct ZoomScreen : Screen {
   static const uint32_t FULL_MS = 650;  // the whole way
+  int slot = HOME_SLOT;  // which room's opening
+  bool dim = false;      // into a room's menu: the room dims at the end, as behind the menu
   bool gliding = false;
   float t = 0, from = 0, to = 0;
   uint32_t t0 = 0, ms = 0;
@@ -1331,8 +1344,9 @@ struct ZoomScreen : Screen {
     Light light = app_time_ok() ? lightAt(app_now()) : LIGHT_DAY;
     frames++;
     uint32_t d0 = hal_millis();
-    zoomDraw(g, light, t);
-    drawHomePet(g, light, t);
+    zoomDraw(g, light, t, slot);
+    if (slot == HOME_SLOT) drawHomePet(g, light, t);
+    if (dim && t > DIM_FROM) washColor(g, BACKDROP_COL, (int)(BACKDROP_A * (t - DIM_FROM) / (1 - DIM_FROM)));
     drawMs += hal_millis() - d0;
     drawHint(g, "");
   }
@@ -1343,6 +1357,8 @@ bool zoomGliding() { return zoomBusy() && zoomScreen.gliding; }
 
 void zoomShow(float t) {
   if (!zoomBusy()) app_push(&zoomScreen);
+  zoomScreen.slot = HOME_SLOT;
+  zoomScreen.dim = false;
   zoomScreen.gliding = false;
   zoomScreen.t = t;
   app_dirty();
@@ -1350,7 +1366,30 @@ void zoomShow(float t) {
 
 void zoomGlide(float from, float to) {
   if (!zoomBusy()) { app_push(&zoomScreen); zoomScreen.t = from; }
+  zoomScreen.slot = HOME_SLOT;
+  zoomScreen.dim = false;
   zoomScreen.glideTo(to);
+}
+
+void zoomRoom(int slot, bool in) {
+  if (slot < 0 || slot >= 6) return;  // the front door has no room to fly into (yet)
+  if (zoomBusy()) zoomHide();
+  app_push(&zoomScreen);
+  zoomScreen.slot = slot;
+  zoomScreen.dim = true;
+  zoomScreen.t = in ? 0 : 1;
+  zoomScreen.glideTo(in ? 1 : 0);
+}
+bool zoomInRoom() { return zoomBusy() && zoomScreen.dim; }
+
+// Behind a room's menus: the room itself, dimmed (the Living Room with the pet in it).
+void drawBackdrop(Canvas &g, int slot) {
+  static const RoomKind KIND[6] = {RK_BEDROOM, RK_BATHROOM, RK_KITCHEN, RK_ATTIC, RK_LIVING, RK_LIBRARY};
+  if (slot < 0 || slot >= 6) return;
+  Light light = app_time_ok() ? lightAt(app_now()) : LIGHT_DAY;
+  roomDrawFull(g, light, KIND[slot]);
+  if (slot == HOME_SLOT) drawHomePet(g, light, 1);
+  washColor(g, BACKDROP_COL, BACKDROP_A);
 }
 
 void zoomHide() {
@@ -1467,6 +1506,7 @@ struct SettingsScreen : Screen {
   int sel = 0;
   bool editing = false;
   SettingsScreen() : Screen("Attic: Settings") {}
+  int houseRoom() const override { return R_ATTIC; }
   void enter() override { sel = 0; editing = false; }
   void leave() override { settingsSave(); }
 

@@ -878,6 +878,33 @@ static void testHabits() {
   CHECK(habitState().log[0][HABIT_WATER] == 0 && habitSmelly());
 }
 
+// Clicking a room on the floor plan flies into it, and its menu sits over the room, dimmed;
+// leaving flies back out. Stills of each room's menu for the reel.
+static void testRoomZoom() {
+  openScreen(scrBedroom);                                          // press() waits out the fly-in
+  CHECK(app_top() == scrBedroom && app_depth() == 2);
+  shot("22a-bedroom-menu");
+  emu.buttons |= BTN_A; run(60); emu.buttons &= ~BTN_A; run(60);
+  CHECK(!strcmp(app_top()->title, "Zoom") && app_depth() == 2);   // flying back out
+  run(700);
+  CHECK(app_top() == scrFloorPlan && app_depth() == 1);
+  openScreen(scrSettings);
+  CHECK(app_top() == scrSettings);
+  shot("22b-attic-menu");
+  press(BTN_A);
+  openScreen(scrLibrary);
+  shot("22c-library-menu");
+  press(BTN_A);
+  openRoom("Living Room");
+  shot("22d-living-menu");
+  press(BTN_A);
+  openRoom("Kitchen");
+  shot("22e-kitchen-menu");
+  // going straight home from inside a room doesn't fly out first
+  app_home(); run(20);
+  CHECK(app_top() == scrHome && app_depth() == 1);
+}
+
 // Frames of an animation for tools/emu/tama/make_gifs.py: shots/film-<name>/NNN.png every `every` ms.
 // `first` numbers the frames on from an earlier call, to join several scenes into one film.
 static uint32_t film(const char *name, uint32_t ms, uint32_t every = 80, uint32_t first = 0) {
@@ -968,6 +995,14 @@ static void testFilms() {
     for (int k = 0; k < 2; k++) { emu.clicks += 1; n = film("zoom-steps", 400, 50, n); }
     emu.buttons &= ~BTN_PUSH; n = film("zoom-steps", 500, 50, n);
     CHECK(app_top() == scrHome);
+    // into the Kitchen and back out
+    openRoom("Kitchen"); press(BTN_A);
+    CHECK(app_top() == scrFloorPlan);
+    emu.buttons |= BTN_PUSH; run(60); emu.buttons &= ~BTN_PUSH;
+    n = film("room-zoom", 1100, 50);
+    emu.buttons |= BTN_A; run(60); emu.buttons &= ~BTN_A;
+    n = film("room-zoom", 1000, 50, n);
+    app_home(); run(20);
   }
   openRoom("Kitchen");             // log a glass of water, then three coffees to the goal
   press(BTN_PUSH);
@@ -999,6 +1034,7 @@ int main(int argc, char **argv) {
   testRoom();
   testHomeWithPet();
   testZoomSteps();
+  testRoomZoom();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;
