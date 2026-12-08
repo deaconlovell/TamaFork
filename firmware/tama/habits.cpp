@@ -212,6 +212,11 @@ int habitDueCount() {
   for (int h = 0; h < HABIT_COUNT; h++) n += due[h];
   return n;
 }
+HabitID habitFaceNeed() {
+  for (HabitID h : HABIT_PRIORITY)
+    if (due[h] && (h == HABIT_SHOWER || h == HABIT_WATER || h == HABIT_FOOD || h == HABIT_COFFEE)) return h;
+  return HABIT_NONE;
+}
 uint8_t habitFaceAction() {
   for (HabitID h : HABIT_PRIORITY) {
     if (!due[h]) continue;

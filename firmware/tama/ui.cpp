@@ -30,8 +30,8 @@ void drawTitle(Canvas &g, const char *title) {
 
 void drawHint(Canvas &g, const char *line1, const char *line2) {
   g.fillRect(0, HINT_Y, SCREEN_W, SCREEN_H - HINT_Y, col::DARK);
-  textAt(g, 4, HINT_Y + 3, 1, col::GREY, line1);
-  if (line2) textAt(g, 4, HINT_Y + 13, 1, col::GREY, line2);
+  textAt(g, CORNER, HINT_Y + 3, 1, col::GREY, line1);
+  if (line2) textAt(g, CORNER, HINT_Y + 13, 1, col::GREY, line2);
 }
 
 // A battery outline, 22x11 with a nub, filled to the level; a "+" over it while charging.
@@ -71,11 +71,11 @@ void drawHabitIcon(Canvas &g, uint8_t h, int cx, int cy, int r) {
 void drawHud(Canvas &g) {
   g.fillRect(0, 0, SCREEN_W, HUD_H, col::HUD);
   char s[24];
-  drawCoin(g, 9, 10, 5);
+  drawCoin(g, CORNER + 5, 10, 5);
   snprintf(s, sizeof s, "%lu", (unsigned long)app_coins());
-  textAt(g, 18, 6, 1, col::WHITE, s);
+  textAt(g, CORNER + 14, 6, 1, col::WHITE, s);
   int pct = hal_battery_pct();
-  if (hal_charging() || (pct >= 0 && pct < 20)) drawBattery(g, 50, 4);
+  if (hal_charging() || (pct >= 0 && pct < 20)) drawBattery(g, CORNER + 44, 4);
   // centre: the most pressing need (then the date makes room, spec 5.2)
   HabitID need = habitTopNeed();
   if (need != HABIT_NONE) {
@@ -90,9 +90,9 @@ void drawHud(Canvas &g) {
     if (!settings.clock24) h = h % 12 ? h % 12 : 12;
     if (need != HABIT_NONE) snprintf(s, sizeof s, settings.clock24 ? "%02d:%02d" : "%d:%02d", h, t.mi);
     else snprintf(s, sizeof s, settings.clock24 ? "%02d:%02d %02d/%02d" : "%d:%02d %02d/%02d", h, t.mi, t.mo, t.d);
-    textRight(g, SCREEN_W - 5, 6, 1, col::WHITE, s);
+    textRight(g, SCREEN_W - CORNER, 6, 1, col::WHITE, s);
   } else {
-    textRight(g, SCREEN_W - 5, 6, 1, col::WARN, "set clock");
+    textRight(g, SCREEN_W - CORNER, 6, 1, col::WARN, "set clock");
   }
 }
 

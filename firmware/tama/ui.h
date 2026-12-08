@@ -26,3 +26,4 @@ void drawRow(Canvas &g, int y, bool selected, bool editing, const char *label, c
 const int TITLE_H = 26;
 const int BODY_Y = 20 + TITLE_H;   // first free line below HUD and title
 const int HINT_Y = 296;            // the hint area runs from here to the bottom
+const int CORNER = 10;             // the glass has rounded corners: keep text this far in at the top and bottom

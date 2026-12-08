@@ -143,6 +143,16 @@ static void drawShadow(Canvas &g, int cx, int y, int rx) {
   }
 }
 
+// A shadow fitted to the frame's feet: as wide as what touches the ground, under it, and
+// smaller and fainter while the pet is in the air. Falls back to a plain oval.
+static void drawPetShadow(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY) {
+  int l, r, lift;
+  if (!spriteFootprint(s, a, f, l, r, lift)) { drawShadow(g, cx, groundY + 1, 30); return; }
+  int rx = (r - l) / 2 + 4 - lift / 2;
+  if (rx < 8) rx = 8;
+  drawShadow(g, cx + (l + r) / 2, groundY + 1, rx);
+}
+
 static void drawGround(Canvas &g, int groundY, int bottom) {
   g.fillRect(0, groundY + 2, SCREEN_W, bottom - groundY - 2, GROUND_COL);
 }
@@ -283,15 +293,17 @@ struct HomeScreen : Screen {
     drawGround(g, GROUND, HINT_Y);
     const Sprite &s = petSprite();
     if (petAlive() && !petNeedsHatch() && s.loaded) {
-      drawShadow(g, (int)x, GROUND + 1, 34);
-      spriteDraw(g, s, act, s.frameAt(act, lastT - actStart), (int)x, GROUND, 1);
+      uint8_t fr = s.frameAt(act, lastT - actStart);
+      drawPetShadow(g, s, act, fr, (int)x, GROUND);
+      spriteDraw(g, s, act, fr, (int)x, GROUND, 1);
       if (act == ACT_SLEEP) {
         textAt(g, (int)x + 30, GROUND - 120, 2, col::GREY, "z");
         textAt(g, (int)x + 42, GROUND - 140, 3, col::GREY, "Z");
       }
       if (habitSmelly()) drawStink(g, (int)x);
       if (habitMessy()) drawMess(g);
-      HabitID need = habitTopNeed();
+      // while it pulls a need face, the cloud shows the need behind that face
+      HabitID need = act == habitFaceAction() ? habitFaceNeed() : habitTopNeed();
       if (need != HABIT_NONE && act != ACT_SLEEP) drawBubble(g, (int)x, need);
     } else {
       drawEgg(g, SCREEN_W / 2, GROUND, 0, 0);
@@ -430,7 +442,7 @@ struct HatchScreen : Screen {
     const Sprite &s = petSprite();
     uint32_t rt = t - REVEAL_MS;
     uint8_t a = s.has(ACT_HAPPY) ? ACT_HAPPY : ACT_IDLE;
-    drawShadow(g, cx, GROUND + 1, 34);
+    drawPetShadow(g, s, a, s.frameAt(a, rt), cx, GROUND);
     if (s.loaded) spriteDraw(g, s, a, s.frameAt(a, rt), cx, GROUND, 1);
     else drawEgg(g, cx, GROUND, 0, 3);
     if (rt < 1300) drawShellBits(g, cx, EGG_CY, rt, GROUND);
@@ -566,13 +578,13 @@ struct EvolveScreen : Screen {
       drawRings(g, cx, MID_Y, t, t > BURST_MS / 2);
       int x = cx;
       if (toStage == 1 && t > 800) x += (int)((t / 50) % 2 ? 2 : -2) * (int)(1 + (t - 800) / 400);  // the cub trembles
-      drawShadow(g, cx, GROUND + 1, 34);
+      drawPetShadow(g, before, ACT_IDLE, before.frameAt(ACT_IDLE, t), cx, GROUND);
       if (before.loaded) spriteDraw(g, before, ACT_IDLE, before.frameAt(ACT_IDLE, t), x, GROUND, 1);
       textCentre(g, 50, 2, col::WHITE, t < 900 ? "Hm?" : "What's happening?");
       return;
     }
     if (t < WHITE_MS) {
-      drawShadow(g, cx, GROUND + 1, 34);
+      drawPetShadow(g, before, ACT_IDLE, 0, cx, GROUND);
       if (before.loaded) spriteDraw(g, before, ACT_IDLE, 0, cx, GROUND, 1);
       drawBurst(g, cx, MID_Y, (t - BURST_MS) / (float)(WHITE_MS - BURST_MS), t);
       return;
@@ -581,12 +593,12 @@ struct EvolveScreen : Screen {
     const Sprite &s = petSprite();
     uint32_t rt = t - REVEAL_MS;
     uint8_t a = s.has(ACT_HAPPY) ? ACT_HAPPY : ACT_IDLE;
-    drawShadow(g, cx, GROUND + 1, 34);
+    drawPetShadow(g, s, a, s.frameAt(a, rt), cx, GROUND);
     if (s.loaded) spriteDraw(g, s, a, s.frameAt(a, rt), cx, GROUND, 1);
     if (t < CLEAR_MS) { washWhite(g, 256 - (int)(rt * 256 / (CLEAR_MS - REVEAL_MS))); return; }
     drawSparkles(g, cx, GROUND - 40, t);
     textCentre(g, 40, 2, col::GOLD, petName());
-    textCentre(g, 62, 2, col::WHITE, toStage == 1 ? "is growing up!" : "is almost fully grown!");
+    textCentre(g, 62, 2, col::WHITE, toStage == 1 ? "is growing up!" : "is nearly grown!");
     if (t > CLEAR_MS + 600) textCentre(g, 290, 1, col::GREY, "Click: continue");
   }
 } evolveScreen;

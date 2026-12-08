@@ -90,6 +90,26 @@ uint8_t Sprite::frameAt(uint8_t a, uint32_t t) const {
   return 0;
 }
 
+bool spriteFootprint(const Sprite &s, uint8_t a, uint8_t f, int &left, int &right, int &lift) {
+  if (!s.has(a)) return false;
+  const SpriteAct &act = s.acts[a];
+  if (f >= act.frames) f = 0;
+  const uint8_t *src = act.data + (uint32_t)f * act.w * act.h;
+  int low = -1;  // this frame's lowest painted row
+  for (int r = act.base - 1; r >= 0 && low < 0; r--)
+    for (int c = 0; c < act.w; c++)
+      if (src[r * act.w + c] != 0xFF) { low = r; break; }
+  if (low < 0) return false;
+  int l = act.w, rt = -1;
+  for (int r = low; r > low - 8 && r >= 0; r--)  // the feet and belly: the bottom 8 rows
+    for (int c = 0; c < act.w; c++)
+      if (src[r * act.w + c] != 0xFF) { if (c < l) l = c; if (c > rt) rt = c; }
+  left = l - act.w / 2;
+  right = rt + 1 - act.w / 2;
+  lift = act.base - 1 - low;
+  return true;
+}
+
 void spriteDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, int scale) {
   if (!s.has(a)) return;
   const SpriteAct &act = s.acts[a];

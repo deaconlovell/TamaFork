@@ -42,5 +42,10 @@ private:
   uint8_t *blob = nullptr;
 };
 
+// Where frame f of action a touches the ground: the left and right edge of its lowest
+// few painted rows (relative to cx), and how far its lowest row is lifted above the
+// action's ground line (a hop). False when the frame is empty.
+bool spriteFootprint(const Sprite &s, uint8_t a, uint8_t f, int &left, int &right, int &lift);
+
 // Draws frame f of action a, centred on cx with its feet on groundY, at an integer scale.
 void spriteDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, int scale);

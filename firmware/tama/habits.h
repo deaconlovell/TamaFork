@@ -68,6 +68,7 @@ bool habitDue(HabitID h);                  // needs doing now (reminders on, awa
 HabitID habitTopNeed();                    // the most pressing due habit, or HABIT_NONE
 int habitDueCount();
 uint8_t habitFaceAction();                 // the pet's face for a due need (ACT_*), or 0xFF for none
+HabitID habitFaceNeed();                  // the need behind that face, or HABIT_NONE
 bool habitMessy();                         // tidy is overdue (the room looks messy even at night)
 bool habitSmelly();                        // shower is overdue (stink lines even at night)
 
