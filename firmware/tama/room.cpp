@@ -95,32 +95,56 @@ static inline bool glassAt(int u, int v) {
   return ROOM_WIN[v * ROOM_WIN_W + u] == ROOM_WIN_GLASS;
 }
 
+static const int EXTRA = 24;               // floor rows below the room, for the full-screen view
+static const int CACHE_H = ROOM_H + EXTRA;
 static uint16_t *cache = nullptr;
 static int cacheKey = -1;
 
-static void compose(Light l) {
+// The furniture's colour at (x, y), or ROOM_WIN_KEY if there is none. `glowing` = part of a
+// lamp's shade, which shines rather than taking the room's light.
+static uint16_t decorAt(RoomKind kind, int x, int y, bool &glowing) {
+  glowing = false;
+  if (kind != RK_LIVING) return ROOM_WIN_KEY;
+  for (int i = ROOM_LIVING_DECORS - 1; i >= 0; i--) {  // the front-most first
+    const RoomDecor &d = ROOM_LIVING_DECOR[i];
+    int u = x - d.x, v = y - d.y;
+    if (u < 0 || v < 0 || u >= d.w || v >= d.h) continue;
+    uint16_t c = d.px[v * d.w + u];
+    if (c == ROOM_WIN_KEY) continue;
+    glowing = d.gx >= 0 && v < d.gy + 14;
+    return c;
+  }
+  return ROOM_WIN_KEY;
+}
+
+static void compose(Light l, RoomKind kind) {
   const LightLook &k = LOOK[l];
-  const uint16_t *wpal = ROOM_TILE_PALS[wallpaper], *fpal = ROOM_FLOOR_PALS[flooring];
+  int wi = kind == RK_LIVING ? ROOM_LIVING_WALL : wallpaper, fi = kind == RK_LIVING ? ROOM_LIVING_FLOOR : flooring;
+  const uint16_t *wpal = ROOM_TILE_PALS[wi], *fpal = ROOM_FLOOR_PALS[fi];
   // the glass's rows, so the light patch can be the window's shape squashed onto the floor
   int gTop = ROOM_WIN_H, gBot = 0;
   for (int v = 0; v < ROOM_WIN_H; v++)
     for (int u = 0; u < ROOM_WIN_W; u++)
       if (glassAt(u, v)) { if (v < gTop) gTop = v; if (v > gBot) gBot = v; }
   const int patchTop = ROOM_FLOOR_Y + 4, patchH = 34;
-  for (int y = 0; y < ROOM_H; y++) {
+  const int floorH = ROOM_H - ROOM_FLOOR_Y;
+  for (int y = 0; y < CACHE_H; y++) {
     for (int x = 0; x < ROOM_W; x++) {
       uint16_t c;
       bool lit = true;  // false: the sky, which keeps its own colours
       int wu = x - WIN_X, wv = y - WIN_Y;
       uint16_t w = (wu >= 0 && wv >= 0 && wu < ROOM_WIN_W && wv < ROOM_WIN_H) ? ROOM_WIN[wv * ROOM_WIN_W + wu] : ROOM_WIN_KEY;
-      if (w == ROOM_WIN_GLASS) { c = sky(l, wu, wv); lit = false; }
+      bool glowing;
+      uint16_t d = decorAt(kind, x, y, glowing);
+      if (d != ROOM_WIN_KEY) { c = d; lit = !(glowing && l == LIGHT_NIGHT); }
+      else if (w == ROOM_WIN_GLASS) { c = sky(l, wu, wv); lit = false; }
       else if (w != ROOM_WIN_KEY) c = w;
       else if (y < ROOM_WALL_Y) c = ROOM_CROWN[y * ROOM_CROWN_W + x % ROOM_CROWN_W];
       else if (y < ROOM_WAINS_Y)
         c = wpal[ROOM_TILE[((y - ROOM_WALL_Y) % ROOM_TILE_H) * ROOM_TILE_W + x % ROOM_TILE_W]];
       else if (y < ROOM_FLOOR_Y)
         c = ROOM_WAINS[(y - ROOM_WAINS_Y) * ROOM_WAINS_W + (x + PANEL_X0) % ROOM_WAINS_W];
-      else c = fpal[ROOM_FLOOR[(y - ROOM_FLOOR_Y) * ROOM_W + x]];
+      else c = fpal[ROOM_FLOOR[((y - ROOM_FLOOR_Y) % floorH) * ROOM_W + x]];  // repeats below the room
       if (lit) {
         int r, g, b;
         unpack(c, r, g, b);
@@ -135,6 +159,18 @@ static void compose(Light l) {
             r += k.pr * a / 256; g += k.pg * a / 256; b += k.pb * a / 256;
           }
         }
+        // a lit lamp warms the room around it at night (and a little at dusk)
+        if (kind == RK_LIVING && l != LIGHT_DAY)
+          for (int i = 0; i < ROOM_LIVING_DECORS; i++) {
+            const RoomDecor &dc = ROOM_LIVING_DECOR[i];
+            if (dc.gx < 0) continue;
+            int dx = x - (dc.x + dc.gx), dy = (y - (dc.y + dc.gy)) * 3 / 2, R = 92;
+            int dd = dx * dx + dy * dy;
+            if (dd >= R * R) continue;
+            int f = 256 - dd * 256 / (R * R);           // 256 at the lamp, 0 at the edge
+            int a = f * f / 256 * (l == LIGHT_NIGHT ? 170 : 60) / 256;
+            r += 255 * a / 256; g += 180 * a / 256; b += 90 * a / 256;
+          }
         c = pack(r, g, b);
       }
       cache[y * ROOM_W + x] = c;
@@ -142,16 +178,26 @@ static void compose(Light l) {
   }
 }
 
-void roomDraw(Canvas &g, int y0, Light l) {
+static void drawRows(Canvas &g, int y0, Light l, RoomKind kind, int rows) {
   if (l >= LIGHT_COUNT) l = LIGHT_DAY;
-  if (!cache) cache = (uint16_t *)hal_big_alloc(ROOM_W * ROOM_H * sizeof(uint16_t));
-  if (!cache) { g.fillRect(0, y0, ROOM_W, ROOM_H, 0); return; }
-  int key = (wallpaper * 16 + flooring) * 4 + l;
-  if (key != cacheKey) { compose(l); cacheKey = key; }
+  if (!cache) cache = (uint16_t *)hal_big_alloc(ROOM_W * CACHE_H * sizeof(uint16_t));
+  if (!cache) { g.fillRect(0, y0, ROOM_W, rows, 0); return; }
+  int key = ((kind * 16 + wallpaper) * 16 + flooring) * 4 + l;
+  if (key != cacheKey) { compose(l, kind); cacheKey = key; }
   uint16_t *fb = g.getFramebuffer();
   int H = g.height();
-  for (int y = 0; y < ROOM_H; y++) {
+  for (int y = 0; y < rows; y++) {
     int sy = y0 + y;
     if (sy >= 0 && sy < H) memcpy(fb + sy * g.width(), cache + y * ROOM_W, ROOM_W * sizeof(uint16_t));
   }
+}
+
+void roomDraw(Canvas &g, int y0, Light l, RoomKind kind) { drawRows(g, y0, l, kind, ROOM_H); }
+
+void roomDrawFull(Canvas &g, Light l, RoomKind kind) {
+  const int top = SCREEN_H - CACHE_H;  // the same place as on Home, with more floor below
+  drawRows(g, top, l, kind, CACHE_H);
+  uint16_t *fb = g.getFramebuffer();
+  // above: the crown's top row again, the ceiling's edge
+  for (int y = 0; y < top; y++) memcpy(fb + y * SCREEN_W, fb + top * SCREEN_W, SCREEN_W * 2);
 }

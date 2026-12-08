@@ -378,6 +378,17 @@ static void testSprite() {
   CHECK(!s.parse(make(cut), cut.size()) && !s.loaded);
   auto bad = v; bad[3] = '1';
   CHECK(!s.parse(make(bad), bad.size()));
+  // the pale rim outside the outline is peeled off; pale inside the outline stays
+  std::vector<uint8_t> rim = {'T', 'P', 'K', '2', 1, 2, 0, 0xFF, 0xFF, 0x00, 0x00,
+                              ACT_IDLE, 3, 3, 1, 100, 0,
+                              0, 1, 0,
+                              1, 0, 1,
+                              1, 1, 1};
+  CHECK(s.parse(make(rim), rim.size()));
+  {
+    const uint8_t *d = s.acts[ACT_IDLE].data;
+    CHECK(d[0] == 0xFF && d[2] == 0xFF && d[4] == 0 && d[1] == 1);
+  }
   // the real card, if this computer has the sprites unpacked
   emu.sdPath = "sdcard";
   if (hal_sd_ok()) {
@@ -911,6 +922,10 @@ static void testFilms() {
     }
     roomStyle(0, 0);
     hal_rtc_write(start); app_time_changed();
+    // the Living Room, where evolutions happen, in each light
+    static const char *const names[] = {"20a-living-day", "20b-living-dusk", "20c-living-night"};
+    for (int l = 0; l < LIGHT_COUNT; l++) { roomDrawFull(hal_canvas(), (Light)l, RK_LIVING); shot(names[l]); }
+    app_dirty(); run(20);
   }
   openRoom("Kitchen");             // log a glass of water, then three coffees to the goal
   press(BTN_PUSH);

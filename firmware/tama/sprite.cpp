@@ -24,6 +24,36 @@ bool Sprite::load(int16_t d, uint8_t st) {
   return true;
 }
 
+// The creature art has a thin white rim outside its dark outline. It vanished on the old black
+// background but shows on the room's wallpaper, so it is peeled off when a sprite loads.
+static bool isPale(uint16_t c) {
+  int r = (c >> 11) << 3, g = ((c >> 5) & 63) << 2, b = (c & 31) << 3;
+  int lo = r < g ? (r < b ? r : b) : (g < b ? g : b), hi = r > g ? (r > b ? r : b) : (g > b ? g : b);
+  return lo >= 176 && hi - lo <= 64;  // light and nearly grey
+}
+
+// Up to three layers of pale pixels that touch the see-through background become see-through.
+// Pale fur inside an outline is never reached, because the outline stops the peeling.
+static void trimFringe(uint8_t *data, int w, int h, int frames, const bool *pale) {
+  for (int f = 0; f < frames; f++) {
+    uint8_t *px = data + (uint32_t)f * w * h;
+    for (int pass = 0; pass < 3; pass++) {
+      bool any = false;
+      for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+          uint8_t i = px[y * w + x];
+          if (i == 0xFF || i == 0xFE || !pale[i]) continue;
+          bool edge = x == 0 || y == 0 || x == w - 1 || y == h - 1 ||
+                      px[y * w + x - 1] == 0xFF || px[y * w + x + 1] == 0xFF ||
+                      px[(y - 1) * w + x] == 0xFF || px[(y + 1) * w + x] == 0xFF;
+          if (edge) { px[y * w + x] = 0xFE; any = true; }  // marked; cleared after the pass
+        }
+      for (int k = 0; k < w * h; k++) if (px[k] == 0xFE) px[k] = 0xFF;
+      if (!any) break;
+    }
+  }
+}
+
 bool Sprite::parse(uint8_t *b, size_t size) {
   unload();
   blob = b;
@@ -33,6 +63,8 @@ bool Sprite::parse(uint8_t *b, size_t size) {
   if (palCount > 256 || 7UL + palCount * 2UL > size) { unload(); return false; }
   memcpy(pal, b + 7, palCount * 2);
   const uint8_t *p = b + 7 + palCount * 2, *end = b + size;
+  bool pale[256];
+  for (int i = 0; i < 256; i++) pale[i] = i < palCount && isPale(pal[i]);
   for (uint8_t i = 0; i < nActs; i++) {
     if (p + 4 > end) { unload(); return false; }
     uint8_t id = p[0], w = p[1], h = p[2], nf = p[3];
@@ -47,6 +79,7 @@ bool Sprite::parse(uint8_t *b, size_t size) {
       a.ms[k] = ms ? ms : 100;  // 0 would freeze the animation
     }
     a.data = p;
+    if (palCount < 0xFE) trimFringe(b + (p - b), w, h, nf, pale);  // 0xFE marks pixels while peeling
     p += (uint32_t)w * h * nf;
     a.base = 1;  // the lowest painted row in any frame
     for (uint8_t f = 0; f < nf; f++) {

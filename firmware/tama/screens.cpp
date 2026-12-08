@@ -584,7 +584,9 @@ struct NameScreen : Screen {
 // Gold rings pulse out of the pet (faster and faster; a baby also trembles), light bursts
 // out of it, the screen goes white, and the white fades to show the new stage with sparkles.
 struct EvolveScreen : Screen {
-  static const int GROUND = 230, MID_Y = GROUND - 45;
+  static const int GROUND = 262, MID_Y = GROUND - 45;  // in the Living Room, feet where Home has them
+  static const uint16_t OUTLINE = 0x28A4;
+  Light light = LIGHT_DAY;
   static const uint32_t BURST_MS = 1800, WHITE_MS = 2200, REVEAL_MS = 2350, CLEAR_MS = 3150;
   Sprite before;  // the stage it grew out of
   uint8_t toStage = 1;
@@ -595,6 +597,7 @@ struct EvolveScreen : Screen {
   bool zoomable() const override { return false; }
   void enter() override {
     toStage = petStage();
+    light = app_time_ok() ? lightAt(app_now()) : LIGHT_DAY;
     before.load(petSpecies(), toStage - 1);
     t0 = 0;
     lastKey = -1;
@@ -615,21 +618,29 @@ struct EvolveScreen : Screen {
     lastKey = key;
     return true;
   }
+  // the pet in the room's light, with a see-through shadow
+  void pet(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int x, int cx) {
+    drawPetShadow(g, s, a, f, cx, GROUND, true);
+    if (!s.loaded) return;
+    int tr, tg, tb;
+    lightSpriteTint(light, tr, tg, tb);
+    spriteTint(tr, tg, tb);
+    spriteDraw(g, s, a, f, x, GROUND, 1);
+    spriteTint(256, 256, 256);
+  }
   void draw(Canvas &g) override {
-    drawGround(g, GROUND, SCREEN_H);
+    roomDrawFull(g, light, RK_LIVING);
     int cx = SCREEN_W / 2;
     if (t < BURST_MS) {
       drawRings(g, cx, MID_Y, t, t > BURST_MS / 2);
       int x = cx;
       if (toStage == 1 && t > 800) x += (int)((t / 50) % 2 ? 2 : -2) * (int)(1 + (t - 800) / 400);  // the baby trembles
-      drawPetShadow(g, before, ACT_IDLE, before.frameAt(ACT_IDLE, t), cx, GROUND);
-      if (before.loaded) spriteDraw(g, before, ACT_IDLE, before.frameAt(ACT_IDLE, t), x, GROUND, 1);
-      textCentre(g, 50, 2, col::WHITE, t < 900 ? "Hm?" : "What's happening?");
+      pet(g, before, ACT_IDLE, before.frameAt(ACT_IDLE, t), x, cx);
+      textCentreOutlined(g, 50, 2, col::WHITE, OUTLINE, t < 900 ? "Hm?" : "What's happening?");
       return;
     }
     if (t < WHITE_MS) {
-      drawPetShadow(g, before, ACT_IDLE, 0, cx, GROUND);
-      if (before.loaded) spriteDraw(g, before, ACT_IDLE, 0, cx, GROUND, 1);
+      pet(g, before, ACT_IDLE, 0, cx, cx);
       drawBurst(g, cx, MID_Y, (t - BURST_MS) / (float)(WHITE_MS - BURST_MS), t);
       return;
     }
@@ -637,13 +648,12 @@ struct EvolveScreen : Screen {
     const Sprite &s = petSprite();
     uint32_t rt = t - REVEAL_MS;
     uint8_t a = s.has(ACT_HAPPY) ? ACT_HAPPY : ACT_IDLE;
-    drawPetShadow(g, s, a, s.frameAt(a, rt), cx, GROUND);
-    if (s.loaded) spriteDraw(g, s, a, s.frameAt(a, rt), cx, GROUND, 1);
+    pet(g, s, a, s.frameAt(a, rt), cx, cx);
     if (t < CLEAR_MS) { washWhite(g, 256 - (int)(rt * 256 / (CLEAR_MS - REVEAL_MS))); return; }
     drawSparkles(g, cx, GROUND - 40, t);
-    textCentre(g, 40, 2, col::GOLD, petName());
-    textCentre(g, 62, 2, col::WHITE, toStage == 1 ? "is growing up!" : "is nearly grown!");
-    if (t > CLEAR_MS + 600) textCentre(g, 290, 1, col::GREY, "Click: continue");
+    textCentreOutlined(g, 40, 2, col::GOLD, OUTLINE, petName());
+    textCentreOutlined(g, 62, 2, col::WHITE, OUTLINE, toStage == 1 ? "is growing up!" : "is nearly grown!");
+    if (t > CLEAR_MS + 600) textCentreOutlined(g, 300, 1, col::WHITE, OUTLINE, "Click: continue");
   }
 } evolveScreen;
 
