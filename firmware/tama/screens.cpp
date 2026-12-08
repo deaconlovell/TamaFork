@@ -324,7 +324,7 @@ struct HomeScreen : Screen {
       textCentreOutlined(g, HUD_H + 6, 2, col::WHITE, OUTLINE, petName());
       snprintf(line, sizeof line, "%s - day %d of %d", STAGE_NAMES[petStage()], petDay(), CYCLE_DAYS);
       textCentreOutlined(g, HUD_H + 26, 1, col::WHITE, OUTLINE, line);
-      int bx = 20, by = HUD_H + 38, bw = (SCREEN_W - 40) / CYCLE_DAYS;
+      int bx = 20, by = HUD_H + 42, bw = (SCREEN_W - 40) / CYCLE_DAYS;
       g.fillRect(bx - 1, by - 3, bw * CYCLE_DAYS + 1, 10, OUTLINE);
       for (int d = 1; d <= CYCLE_DAYS; d++) {
         uint16_t c = d < petDay() ? col::ACCENT : d == petDay() ? col::WHITE : col::DARK;
@@ -362,7 +362,7 @@ struct HomeScreen : Screen {
       }
     }
     if (petAsleep()) drawHint(g, "Asleep. Any button wakes it");
-    else drawHint(g, "Click: status", "Hold click + turn: zoom");
+    else drawKeys(g, "click", "status", "click", "hold + turn: zoom");
   }
 } homeScreen;
 
@@ -386,9 +386,8 @@ struct StatusScreen : Screen {
       if (petMood() != MOOD_NONE) snprintf(s, sizeof s, "Mood: %s", MOOD_LABELS[petMood()]);
       else snprintf(s, sizeof s, "Mood: none logged yet");
       line(col::WHITE, s);
-      y += 4;
+      y += 5;
       line(col::GREY, "Today");
-      y -= 4;
       for (int i = 0; i < HABIT_COUNT; i++) {
         HabitID h = (HabitID)i;
         const HabitConfig &c = habitConfig(h);
@@ -406,7 +405,7 @@ struct StatusScreen : Screen {
         drawHabitIcon(g, h, 18, y + 4, 5);
         textAt(g, 30, y, 1, d ? col::WARN : col::WHITE, HABIT_NAMES[h]);
         textRight(g, SCREEN_W - 10, y, 1, d ? col::WARN : col::GREY, v);
-        y += 15;
+        y += 14;
       }
       y += 6;
       uint16_t w = petWakeMinute(), sl = petSleepMinute();
@@ -581,7 +580,7 @@ struct NameScreen : Screen {
       textCentre(g, y + 48, 1, col::GREY, "That's the most letters a name can have");
     }
     if (warnEmpty) textCentre(g, y + 76, 1, col::WARN, "Add at least one letter first");
-    drawHint(g, "Turn: letter  Click: add  A: delete", "B: done");
+    drawKeys(g, "turn", "letter", "click", "add", "A", "delete", "B", "done");
   }
 } nameScreen;
 
@@ -815,9 +814,9 @@ static void drawCaption(Canvas &g, const char *name, const char *tag, uint16_t t
                         int done = 0) {
   candyBox(g, 6, CAP_Y, SCREEN_W - 12, CAP_H, 10, CAPTION, CAPTION_HI);
   textOutlined(g, 16, CAP_Y + 6, 2, col::WHITE, INK, name);
-  if (tag) textOutlined(g, SCREEN_W - 16 - textW(tag, 1), CAP_Y + 10, 1, tagCol, INK, tag);
+  if (tag) textOutlined(g, SCREEN_W - 17 - textW(tag, 1), CAP_Y + 25, 1, tagCol, INK, tag);
   if (goal > 0 && goal <= 12) drawPips(g, 20, CAP_Y + 30, goal, done, done >= goal ? 0x87F0 : 0x7E5F);
-  else if (line) textOutlined(g, 16, CAP_Y + 26, 1, 0xCE7F, INK, line);
+  else if (line) textOutlined(g, 16, CAP_Y + 25, 1, 0xCE7F, INK, line);
 }
 
 // Redraws for the bobbing bubble, the pet breathing and the bubbles popping in.
@@ -1063,7 +1062,7 @@ struct HabitRoomScreen : Screen {
   void drawToast(Canvas &g) {
     if (undone) { drawCaption(g, "Undone", nullptr, 0, "Nothing was logged"); return; }
     drawCaption(g, goalHit ? "Goal reached!" : LOG_DONE[toastH], "A: undo", col::GOLD, nullptr);
-    int w = (SCREEN_W - 40) * (int)(TOAST_MS - (nowMs - toastAt)) / (int)TOAST_MS;  // time left
+    int w = (SCREEN_W - 100) * (int)(TOAST_MS - (nowMs - toastAt)) / (int)TOAST_MS;  // time left
     if (w > 0) g.fillRect(20, CAP_Y + 29, w, 3, 0x87F0);
   }
 
@@ -1212,7 +1211,7 @@ struct SleepPickScreen : Screen {
       textCentre(g, 156, 2, col::GOLD, v);
     }
     textCentre(g, 200, 1, col::GREY, "Any button wakes it early");
-    drawHint(g, "Turn: 15 min   Click: good night", "A: back");
+    drawKeys(g, "turn", "15 min", "click", "good night", "A", "back");
   }
 } sleepPickScreen;
 
@@ -1338,7 +1337,7 @@ struct FocusScreen : Screen {
     snprintf(v, sizeof v, "%02lu:%02lu:%02lu", (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60),
              (unsigned long)(s % 60));
     bool blink = !running && acc > 0 && (hal_millis() / 500) % 2;  // paused: the time blinks
-    textCentre(g, 100, 4, blink ? col::MID : col::WHITE, v);
+    textCentre(g, 100, 3, blink ? col::MID : col::WHITE, v);
     // progress: the timer drains a bar; the stopwatch fills one each minute
     float k = timerMode ? (target ? el / (target * 60000.0f) : 0) : (el % 60000) / 60000.0f;
     if (k > 1) k = 1;
@@ -1364,10 +1363,11 @@ struct FocusScreen : Screen {
       textCentre(g, 110, 2, col::WHITE, "Exit without");
       textCentre(g, 130, 2, col::WHITE, "saving?");
       textCentre(g, 162, 1, col::GREY, "Click: exit   A: keep going");
-      drawHint(g, "Click: exit without saving", "A: keep going");
-    } else if (running) drawHint(g, "Click: pause", "A: stop");
-    else if (acc) drawHint(g, "Click: resume  Hold click: save", "A: stop");
-    else drawHint(g, timerMode ? "Click: start   Turn: minutes" : "Click: start", "B: stopwatch / timer   A: back");
+      drawKeys(g, "click", "exit, don't save", "A", "keep going");
+    } else if (running) drawKeys(g, "click", "pause", "A", "stop");
+    else if (acc) drawKeys(g, "click", "resume", "click", "hold: save", "A", "stop");
+    else if (timerMode) drawKeys(g, "click", "start", "turn", "minutes", "B", "mode", "A", "back");
+    else drawKeys(g, "click", "start", "B", "timer", "A", "back");
   }
 } focusScreen;
 
@@ -1466,9 +1466,9 @@ struct FloorPlanScreen : Screen {
     houseDraw(g, light);
     drawHomePet(g, light, 0);
     for (int r = 0; r < R_COUNT; r++) cell(g, (Room)r);
-    char line[40];
-    snprintf(line, sizeof line, "%s: %s", ROOM_NAMES[RING[pos]], ROOM_WHAT[RING[pos]]);
-    drawHint(g, line, "Turn: room  Click: go in  A: home");
+    drawRoomTag(g, ROOM_NAMES[RING[pos]]);  // over the roof: the chosen room, and what it's for
+    textCentreOutlined(g, HUD_H + 38, 1, col::WHITE, INK, ROOM_WHAT[RING[pos]]);
+    drawKeys(g, "turn", "room", "click", "go in", "A", "home");
   }
 } floorPlan;
 
@@ -1521,7 +1521,7 @@ struct ZoomScreen : Screen {
     drawRoomPet(g, light, slot, t, gliding && to < from);  // walks in, or back out
     if (dim && t > DIM_FROM) washColor(g, BACKDROP_COL, (int)(dimTo * (t - DIM_FROM) / (1 - DIM_FROM)));
     drawMs += hal_millis() - d0;
-    drawHint(g, "");
+    drawKeys(g, nullptr, nullptr);
   }
 } zoomScreen;
 
@@ -1580,7 +1580,7 @@ struct PlaceholderScreen : Screen {
     drawTitle(g, title);
     textCentre(g, 120, 2, col::WHITE, what);
     textCentre(g, 150, 2, col::GREY, when);
-    drawHint(g, "Hold click + turn: zoom", "A: home");
+    drawKeys(g, "click", "hold + turn: zoom", "A", "home");
   }
 };
 static PlaceholderScreen mood("Mood & cycle", "Forms go here", "(step 5)");
@@ -1636,8 +1636,8 @@ struct HabitEditScreen : Screen {
     textCentre(g, y, 1, col::GREY, HABIT_ABOUT[h]);
     if (!c.enabled) textCentre(g, y + 14, 1, col::MID, "Off: no reminders, not scored");
     else if (!c.reminders) textCentre(g, y + 14, 1, col::MID, "Still logged and scored, never nags");
-    if (editing) drawHint(g, "Turn: change", "Click or A: done");
-    else drawHint(g, "Turn: move   Click: change", "A: back");
+    if (editing) drawKeys(g, "turn", "change", "click", "done");
+    else drawKeys(g, "turn", "move", "click", "change", "A", "back");
   }
 } habitEditScreen;
 
@@ -1660,17 +1660,17 @@ struct HabitListScreen : Screen {
       g.fillRect(0, y, SCREEN_W, RH - 2, s ? col::ACCENT : col::BLACK);
       drawHabitIcon(g, h, 12, y + RH / 2 - 1, 7);
       uint16_t fg = s ? col::BLACK : c.enabled ? col::WHITE : col::MID;
-      textAt(g, 26, y + 5, 2, fg, HABIT_NAMES[h]);
+      textAt(g, 26, y + 8, 1, fg, HABIT_NAMES[h]);
       char v[24];
       if (!c.enabled) snprintf(v, sizeof v, "off");
       else habitGoalText(h, c.goal, v, sizeof v);
-      if (textW(HABIT_NAMES[h], 2) + 30 + textW(v, 1) > SCREEN_W - 6) {  // too tight: "up to 2 a day" -> "up to 2"
+      if (textW(HABIT_NAMES[h], 1) + 30 + textW(v, 1) > SCREEN_W - 6) {  // too tight: "up to 2 a day" -> "up to 2"
         char *d = strstr(v, " a day");
         if (d) *d = 0;
       }
       textRight(g, SCREEN_W - 6, y + 8, 1, fg, v);
     }
-    drawHint(g, "Turn: move   Click: change", "A: back");
+    drawKeys(g, "turn", "move", "click", "change", "A", "back");
   }
 } habitListScreen;
 
@@ -1757,12 +1757,11 @@ struct SettingsScreen : Screen {
     bool s = i == sel, ed = s && editing && canEdit;
     plank(g, y, ROW, i, s);
     const uint16_t WOOD_INK = rgb565(70, 34, 10);
-    textOutlined(g, BX + 16, y + 9, 2, s ? col::WHITE : col::CREAM, WOOD_INK, label);
-    if (value) {
-      char v[28];
-      snprintf(v, sizeof v, ed ? "< %s >" : "%s", value);
-      textOutlined(g, BX + BW - 16 - textW(v, 1), y + 13, 1, ed ? col::GOLD : col::WHITE, WOOD_INK, v);
-    }
+    char v[28] = "";
+    if (value) snprintf(v, sizeof v, ed ? "< %s >" : "%s", value);
+    int vw = value ? textW(v, 1) : 0;
+    textOutlined(g, BX + 14, y + 13, 1, s ? col::WHITE : col::CREAM, WOOD_INK, label);
+    if (value) textOutlined(g, BX + BW - 13 - vw, y + 13, 1, ed ? col::GOLD : col::WHITE, WOOD_INK, v);
     if (s) {  // the pointer
       int px = 3, py = y + ROW / 2;
       g.fillTriangle(px - 1, py - 9, px - 1, py + 9, px + 11, py, INK);
@@ -1867,7 +1866,7 @@ struct SetClockScreen : Screen {
     char d[24];
     dtFormatDate(t, d, sizeof d);
     textCentre(g, y + 6, 2, col::GREY, d);
-    drawHint(g, "Turn: change   Click: next (last saves)", "A: cancel");
+    drawKeys(g, "turn", "change", "click", "next", "A", "cancel");
   }
 } setClockScreen;
 
@@ -1981,13 +1980,13 @@ struct SetupScreen : Screen {
         textCentre(g, 146, 2, col::GREY, v);
         textCentre(g, 190, 1, col::WHITE, "Is this right?");
         dots(g);
-        drawHint(g, "B: yes, next   Click: change it", "A: back");
+        drawKeys(g, "B", "yes, next", "click", "change", "A", "back");
       } else {
         textCentre(g, 110, 2, col::WARN, "Not set yet");
         textCentre(g, 140, 1, col::GREY, "The egg hatches once it knows");
         textCentre(g, 154, 1, col::GREY, "the date and time.");
         dots(g);
-        drawHint(g, "Click: set the clock", "A: back");
+        drawKeys(g, "click", "set the clock", "A", "back");
       }
       return;
     }
@@ -2000,13 +1999,13 @@ struct SetupScreen : Screen {
         bool on = habitConfig(h).enabled, s = i == sel;
         g.fillRect(0, y, SCREEN_W, RH - 2, s ? col::ACCENT : col::BLACK);
         drawHabitIcon(g, h, 14, y + RH / 2 - 1, 7);
-        textAt(g, 28, y + 4, 2, s ? col::BLACK : on ? col::WHITE : col::MID, HABIT_NAMES[h]);
+        textAt(g, 28, y + 7, 1, s ? col::BLACK : on ? col::WHITE : col::MID, HABIT_NAMES[h]);
         // a switch: on = green, knob right
         int sx = SCREEN_W - 40, sy = y + 4;
         g.fillRoundRect(sx, sy, 30, 14, 7, on ? col::GOOD : col::MID);
         g.fillCircle(on ? sx + 22 : sx + 7, sy + 7, 5, col::WHITE);
       }
-      drawHint(g, "Click: on/off   B: next", "A: back");
+      drawKeys(g, "click", "on/off", "B", "next", "A", "back");
       return;
     }
     if (page == GOALS) {
@@ -2024,23 +2023,24 @@ struct SetupScreen : Screen {
         uint16_t fg = s ? col::BLACK : col::WHITE;
         drawHabitIcon(g, h, 14, y + RH / 2 - 1, 7);
         habitGoalText(h, habitConfig(h).goal, v, sizeof v);
-        bool tight = textW(HABIT_NAMES[h], 2) + 34 + textW(v, 1) > SCREEN_W - 8;
+        bool tight = textW(HABIT_NAMES[h], 1) + 34 + textW(v, 1) > SCREEN_W - 8;
         if (tight) { char *d = strstr(v, " a day"); if (d) *d = 0; }
-        textAt(g, 28, y + 5, 2, fg, HABIT_NAMES[h]);
+        textAt(g, 28, y + 8, 1, fg, HABIT_NAMES[h]);
         textRight(g, SCREEN_W - 8, y + 9, 1, fg, v);
       }
-      drawHint(g, editing ? "Turn: change   Click: done" : "Click: change   B: next", "A: back");
+      if (editing) drawKeys(g, "turn", "change", "click", "done");
+      else drawKeys(g, "click", "change", "B", "next", "A", "back");
       return;
     }
     // HOURS
     drawTitle(g, "Waking hours");
-    textCentre(g, 90, 3, col::WHITE, "07:00-23:00");
+    textCentre(g, 90, 2, col::WHITE, "07:00-23:00");
     textCentre(g, 136, 1, col::GREY, "Reminders only come while you're up.");
     textCentre(g, 156, 1, col::GREY, "When you put the pet to bed in the");
     textCentre(g, 170, 1, col::GREY, "Bedroom, it learns your real hours.");
     textCentre(g, 210, 2, col::GOLD, "Ready for an egg?");
     dots(g);
-    drawHint(g, "B: let's go!", "A: back");
+    drawKeys(g, "B", "let's go!", "A", "back");
   }
 } setupScreen;
 

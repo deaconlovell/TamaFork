@@ -8,6 +8,17 @@ const uint16_t BLACK = 0x0000, WHITE = 0xFFFF, GREY = 0x8410, DARK = 0x2124, MID
                BAD = 0xF800, CREAM = 0xFF9A, GOLD = 0xFEA0, GOLD_DK = 0xC460;
 }
 
+// A pixel font: ASCII 32..126, each glyph `rows` tall and widths[i] wide (its advance), 1 bit a
+// pixel, row by row from bits + offsets[i]. `base`: rows above the baseline; `cap`: how tall
+// the capitals are.
+struct UiFont { uint8_t rows, base, cap; const uint8_t *widths; const uint16_t *offsets; const uint8_t *bits; };
+// Text of size 1 uses `small` at smallScale; size 2 uses `big` at bigScale (3 and 4 grow from
+// it). Null: the classic 5x7 font. By default: m6x11 small, Pixel Operator 8 Bold doubled big.
+// Text drawn at (x, y) centres its capitals on where the classic font's (7 * size tall) were.
+void uiSetFonts(const UiFont *small, int smallScale, const UiFont *big, int bigScale);
+int textCapH(int size);                                    // how tall capitals of this size are
+// Text centred on (cx, cy), both ways: for a letter in a button, a number in a badge.
+void textMid(Canvas &g, int cx, int cy, int size, uint16_t c, const char *s);
 int textW(const char *s, int size);                       // width in pixels
 void textAt(Canvas &g, int x, int y, int size, uint16_t c, const char *s);
 void textCentre(Canvas &g, int y, int size, uint16_t c, const char *s);

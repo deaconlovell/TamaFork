@@ -42,6 +42,8 @@ The "place" tunes are traditional, public-domain melodies: *Twinkle, Twinkle*, *
 |---|---|---|
 | [Nunito](https://fonts.google.com/specimen/Nunito), [Fredoka](https://fonts.google.com/specimen/Fredoka) | `uifont.h`, `tools/fonts/` | SIL OFL 1.1 |
 | [Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font) | `cjkfont.h` (Chinese and Korean glyph subset) | SIL OFL 1.1 |
+| [m6x11](https://managore.itch.io/m6x11) by Daniel Linssen | Ber's Tama small text, `firmware/tama/fonts_data.h` | Free to use with credit |
+| [Pixel Operator](https://www.dafont.com/pixel-operator.font) (8 Bold) by Jayvee Enaguas | Ber's Tama headings, `firmware/tama/fonts_data.h` | CC0 1.0 |
 
 ## Libraries and tools
 

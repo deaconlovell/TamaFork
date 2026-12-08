@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "fonts_data.h"
 #include "icons_data.h"
 #include "app.h"
 #include "settings.h"
@@ -6,16 +7,66 @@
 #include <string.h>
 #include <stdio.h>
 
-int textW(const char *s, int size) { return (int)strlen(s) * 6 * size; }
-
-void textAt(Canvas &g, int x, int y, int size, uint16_t c, const char *s) {
-  g.setTextSize(size);
-  g.setTextColor(c);
-  g.setCursor(x, y);
-  g.print(s);
+// ---- text: the classic 5x7 font, or pixel fonts (UiFont) for small (size 1) and big (size 2+) text
+static const UiFont *fontSmall = &FONT_SMALL, *fontBig = &FONT_BIG;
+static int scaleSmall = 1, scaleBig = 2;
+void uiSetFonts(const UiFont *small, int smallScale, const UiFont *big, int bigScale) {
+  fontSmall = small; scaleSmall = smallScale;
+  fontBig = big; scaleBig = bigScale;
+}
+// The font and scale that text of this size uses (null: the classic font).
+static const UiFont *fontFor(int size, int &scale) {
+  if (size <= 1) { scale = scaleSmall; return fontSmall; }
+  scale = (scaleBig * size + 1) / 2;  // size 2 is the big font as set; 3 and 4 grow from there
+  return fontBig;
 }
 
+int textW(const char *s, int size) {
+  int sc;
+  const UiFont *f = fontFor(size, sc);
+  if (!f) return (int)strlen(s) * 6 * size;
+  int w = 0;
+  for (; *s; s++) w += (*s >= 32 && *s < 127 ? f->widths[*s - 32] : f->widths[0]) * sc;
+  return w;
+}
+
+void textAt(Canvas &g, int x, int y, int size, uint16_t c, const char *s) {
+  int sc;
+  const UiFont *f = fontFor(size, sc);
+  if (!f) {
+    g.setTextSize(size);
+    g.setTextColor(c);
+    g.setCursor(x, y);
+    g.print(s);
+    return;
+  }
+  // the capitals centred on the classic font's (7 rows per size, from y)
+  int top = y + (7 * size - f->cap * sc) / 2 - (f->base - f->cap) * sc;
+  for (; *s; s++) {
+    int i = *s >= 32 && *s < 127 ? *s - 32 : 0, w = f->widths[i];
+    const uint8_t *b = f->bits + f->offsets[i];
+    int bit = 0;
+    for (int r = 0; r < f->rows; r++)
+      for (int k = 0; k < w; k++, bit++)
+        if (b[bit >> 3] & (0x80 >> (bit & 7))) g.fillRect(x + k * sc, top + r * sc, sc, sc, c);
+    x += w * sc;
+  }
+}
+
+int textCapH(int size) {
+  int sc;
+  const UiFont *f = fontFor(size, sc);
+  return f ? f->cap * sc : 7 * size;
+}
+
+void textMid(Canvas &g, int cx, int cy, int size, uint16_t c, const char *s) {
+  // y such that the capitals' middle lands on cy (they're centred on 7 * size rows from y)
+  textAt(g, cx - (textW(s, size) - 1) / 2, cy - 7 * size / 2, size, c, s);
+}
+
+static int fitSize(const char *s, int size, int &y);
 void textCentre(Canvas &g, int y, int size, uint16_t c, const char *s) {
+  size = fitSize(s, size, y);
   // the last column of the last character is blank, so leave it out when centring
   textAt(g, (SCREEN_W - textW(s, size) + size) / 2, y, size, c, s);
 }
@@ -31,8 +82,9 @@ void drawTitle(Canvas &g, const char *title) {
 
 void drawHint(Canvas &g, const char *line1, const char *line2) {
   g.fillRect(0, HINT_Y, SCREEN_W, SCREEN_H - HINT_Y, col::DARK);
+  if (!line2) { textAt(g, CORNER, HINT_Y + 9, 1, col::GREY, line1); return; }  // one line, in the middle
   textAt(g, CORNER, HINT_Y + 3, 1, col::GREY, line1);
-  if (line2) textAt(g, CORNER, HINT_Y + 13, 1, col::GREY, line2);
+  textAt(g, CORNER, HINT_Y + 13, 1, col::GREY, line2);
 }
 
 // A battery outline, 22x11 with a nub, filled to the level; a "+" over it while charging.
@@ -109,12 +161,10 @@ void drawHud(Canvas &g) {
 void drawRow(Canvas &g, int y, bool selected, bool editing, const char *label, const char *value) {
   uint16_t fg = (selected || editing) ? col::BLACK : col::WHITE;
   if (selected || editing) g.fillRect(0, y, SCREEN_W, ROW_H - 2, editing ? col::WARN : col::ACCENT);  // else see-through
-  textAt(g, 8, y + 6, 2, fg, label);
-  if (value) {
-    char v[24];
-    snprintf(v, sizeof v, editing ? "<%s>" : "%s", value);
-    textRight(g, SCREEN_W - 8, y + 10, 1, fg, v);
-  }
+  char v[24] = "";
+  if (value) snprintf(v, sizeof v, editing ? "<%s>" : "%s", value);
+  textAt(g, 8, y + 9, 1, fg, label);
+  if (value) textRight(g, SCREEN_W - 8, y + 9, 1, fg, v);
 }
 
 void textOutlined(Canvas &g, int x, int y, int size, uint16_t c, uint16_t outline, const char *s) {
@@ -124,7 +174,14 @@ void textOutlined(Canvas &g, int x, int y, int size, uint16_t c, uint16_t outlin
   textAt(g, x, y, size, c, s);
 }
 
+// Centred text a size smaller (and kept on the same middle) when it wouldn't fit across the screen.
+static int fitSize(const char *s, int size, int &y) {
+  while (size > 1 && textW(s, size) > SCREEN_W - 6) { size--; y += 2; }
+  return size;
+}
+
 void textCentreOutlined(Canvas &g, int y, int size, uint16_t c, uint16_t outline, const char *s) {
+  size = fitSize(s, size, y);
   textOutlined(g, (SCREEN_W - textW(s, size)) / 2, y, size, c, outline, s);
 }
 
@@ -140,7 +197,7 @@ static void keyChip(Canvas &g, int &x, int y, const char *key, const char *label
   } else {
     g.fillCircle(cx, cy, 6, key[0] == 'A' ? 0xFB6F : 0x7E5F);
     g.drawCircle(cx, cy, 6, col::WHITE);
-    textAt(g, cx - 2, cy - 3, 1, col::BLACK, key);
+    textMid(g, cx + 1, cy, 1, col::BLACK, key);
   }
   x += 16;
   textAt(g, x, y + 3, 1, col::WHITE, label);
