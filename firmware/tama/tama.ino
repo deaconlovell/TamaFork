@@ -8,6 +8,7 @@
 #include "app.h"
 #include "settings.h"
 #include "pet.h"
+#include "habits.h"
 
 static String cmd;
 
@@ -21,6 +22,8 @@ static void help() {
       "  mood NAME | mood none                   happy sad angry anxious calm excited tired bored\n"
       "                                          grateful stressed loved meh\n"
       "  bed MINUTES | wake                      put the pet to bed / wake it\n"
+      "  habits | log HABIT | undo               today's habits; log one (water food coffee teeth\n"
+      "                                          shower tidy focus entertainment); undo the last\n"
       "  long                                    pretend to long-click the knob\n"
       "  LS                                      list the sprites on the card\n"
       "  state                                   what is on screen, settings, battery\n"
@@ -75,6 +78,26 @@ static void handle(String s) {
   } else if (s.startsWith("bed ")) {
     petPutToBed(app_now(), s.substring(4).toInt());
     app_dirty();
+  } else if (s == "habits") {
+    for (int i = 0; i < HABIT_COUNT; i++) {
+      const HabitConfig &c = habitConfig((HabitID)i);
+      Serial.printf("[habit] %-13s %s today %u / %u%s\n", HABIT_NAMES[i], c.enabled ? "on " : "off",
+                    habitToday((HabitID)i), c.goal, habitDue((HabitID)i) ? "  DUE" : "");
+    }
+    HabitID top = habitTopNeed();
+    Serial.printf("[habit] top need: %s%s%s\n", top == HABIT_NONE ? "none" : HABIT_NAMES[top],
+                  habitSmelly() ? ", smelly" : "", habitMessy() ? ", messy" : "");
+  } else if (s.startsWith("log ")) {
+    String w = s.substring(4);
+    for (int i = 0; i < HABIT_COUNT; i++) {
+      String n = HABIT_NAMES[i];
+      n.toLowerCase();
+      if (w == n) habitLog((HabitID)i, app_now());
+    }
+    app_time_changed();
+  } else if (s == "undo") {
+    Serial.println(habitUndo() ? "[habit] undone" : "[habit] nothing to undo");
+    app_time_changed();
   } else if (s == "wake") {
     petWake(app_now());
     app_dirty();

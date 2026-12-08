@@ -2,6 +2,7 @@
 #include "settings.h"
 #include "ui.h"
 #include "pet.h"
+#include "habits.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -47,7 +48,7 @@ struct HomeScreen : Screen {
   uint8_t act = ACT_IDLE;
   uint32_t actStart = 0, actUntil = 0, lastT = 0;
   float x = SCREEN_W / 2, targetX = SCREEN_W / 2;
-  int lastFrame = -1, lastX = -1;
+  int lastFrame = -1, lastX = -1, lastWave = -1;
 
   HomeScreen() : Screen("Home") {}
   bool event(Ev e) override {
@@ -66,9 +67,13 @@ struct HomeScreen : Screen {
   void decide(uint32_t now) {
     const Sprite &s = petSprite();
     bool canWalk = petStage() > 0 && s.has(ACT_WALKL);
-    uint8_t moodAct = petMood() != MOOD_NONE ? moodAction(petMood()) : ACT_IDLE;
+    // a due habit shows first (dirty / hungry / tired); the logged mood only when nothing is due
+    uint8_t needAct = habitFaceAction();
+    uint8_t moodAct = petMood() != MOOD_NONE && !habitDueCount() ? moodAction(petMood()) : ACT_IDLE;
     uint32_t r = hal_random(100);
-    if (moodAct != ACT_IDLE && r < 35 && s.has(moodAct)) {
+    if (needAct != 0xFF && r < 50 && s.has(needAct)) {
+      start(needAct, now, s.loopMs(needAct) * 2);
+    } else if (moodAct != ACT_IDLE && r < 35 && s.has(moodAct)) {
       start(moodAct, now, s.loopMs(moodAct) * 2);
     } else if (r < 60) {
       start(ACT_IDLE, now, 2000 + hal_random(3000));
@@ -107,7 +112,38 @@ struct HomeScreen : Screen {
     if (!s.has(act)) act = ACT_IDLE;
     int f = s.frameAt(act, now - actStart) + act * 32;
     if (f != lastFrame || (int)x != lastX) { lastFrame = f; lastX = (int)x; return true; }
+    if (habitSmelly() && (int)(now / 120) != lastWave) { lastWave = (int)(now / 120); return true; }  // stink lines move
     return false;
+  }
+
+  // Wavy green lines rising from the pet: the shower is overdue (spec 5.4).
+  void drawStink(Canvas &g, int cx) {
+    int phase = (int)(lastT / 120);
+    for (int k = -1; k <= 1; k++) {
+      int bx = cx + k * 26;
+      for (int y = 0; y < 46; y++) {
+        int wob = ((y + phase * 2 + k * 5) / 4) % 4;
+        int dx = wob == 0 ? 0 : wob == 1 ? 2 : wob == 2 ? 0 : -2;
+        g.drawPixel(bx + dx, GROUND - 70 - y, 0x47E8);
+        g.drawPixel(bx + dx + 1, GROUND - 70 - y, 0x2585);
+      }
+    }
+  }
+  // A grimy speckle over the room: tidying is overdue (spec 5.4).
+  void drawMess(Canvas &g) {
+    for (int y = HUD_H + 50; y < HINT_Y; y += 7)
+      for (int x = (y * 3) % 11; x < SCREEN_W; x += 11) {
+        g.drawPixel(x, y, 0x6A20);
+        if ((x + y) % 5 == 0) g.fillRect(x, y, 3, 2, 0x4180);
+      }
+  }
+  // A speech bubble with the most pressing need (spec 10).
+  void drawBubble(Canvas &g, int cx, HabitID h) {
+    int bx = cx + 22, by = GROUND - 150;
+    if (bx + 34 > SCREEN_W) bx = SCREEN_W - 36;
+    g.fillRoundRect(bx, by, 34, 28, 6, col::WHITE);
+    g.fillTriangle(bx + 4, by + 22, bx + 14, by + 26, bx - 2, by + 36, col::WHITE);
+    drawHabitIcon(g, h, bx + 17, by + 14, 10);
   }
 
   void draw(Canvas &g) override {
@@ -136,6 +172,10 @@ struct HomeScreen : Screen {
         textAt(g, (int)x + 30, GROUND - 120, 2, col::GREY, "z");
         textAt(g, (int)x + 42, GROUND - 140, 3, col::GREY, "Z");
       }
+      if (habitSmelly()) drawStink(g, (int)x);
+      if (habitMessy()) drawMess(g);
+      HabitID need = habitTopNeed();
+      if (need != HABIT_NONE && act != ACT_SLEEP) drawBubble(g, (int)x, need);
     } else {
       drawEgg(g, SCREEN_W / 2, GROUND, 0, 0);
       if (petAlive() && !petNeedsHatch()) {
@@ -159,7 +199,7 @@ struct StatusScreen : Screen {
     drawTitle(g, petAlive() ? petName() : "No pet yet");
     char s[48];
     int y = BODY_Y + 10;
-    auto line = [&](uint16_t c, const char *t) { textAt(g, 10, y, 1, c, t); y += 16; };
+    auto line = [&](uint16_t c, const char *t) { textAt(g, 10, y, 1, c, t); y += 14; };
     if (petAlive()) {
       snprintf(s, sizeof s, "%s, %s", petSpeciesName(), STAGE_NAMES[petStage()]);
       line(col::WHITE, s);
@@ -168,10 +208,29 @@ struct StatusScreen : Screen {
       if (petMood() != MOOD_NONE) snprintf(s, sizeof s, "Mood: %s", MOOD_LABELS[petMood()]);
       else snprintf(s, sizeof s, "Mood: none logged yet");
       line(col::WHITE, s);
-      y += 8;
-      line(col::GREY, "Today's habits");
-      line(col::MID, "  (they arrive in step 4)");
-      y += 8;
+      y += 4;
+      line(col::GREY, "Today");
+      y -= 4;
+      for (int i = 0; i < HABIT_COUNT; i++) {
+        HabitID h = (HabitID)i;
+        const HabitConfig &c = habitConfig(h);
+        if (!c.enabled) continue;
+        char v[24];
+        if (h == HABIT_SHOWER || h == HABIT_TIDY) {
+          uint32_t ago = app_time_ok() ? (dtSecs(app_now()) - habitLastTs(h)) / 3600 : 0;
+          if (ago < 1) snprintf(v, sizeof v, "just now");
+          else if (ago < 48) snprintf(v, sizeof v, "%lu h ago", (unsigned long)ago);
+          else snprintf(v, sizeof v, "%lu days ago", (unsigned long)(ago / 24));
+        } else if (h == HABIT_ENTERTAIN) snprintf(v, sizeof v, "%u game%s", habitToday(h), habitToday(h) == 1 ? "" : "s");
+        else if (h == HABIT_FOCUS) snprintf(v, sizeof v, "%u / %u min", habitToday(h), c.goal);
+        else snprintf(v, sizeof v, "%u / %u", habitToday(h), c.goal);
+        bool d = habitDue(h);
+        drawHabitIcon(g, h, 16, y + 3, 5);
+        textAt(g, 26, y, 1, d ? col::WARN : col::WHITE, HABIT_NAMES[h]);
+        textRight(g, SCREEN_W - 10, y, 1, d ? col::WARN : col::GREY, v);
+        y += 12;
+      }
+      y += 6;
       uint16_t w = petWakeMinute(), sl = petSleepMinute();
       snprintf(s, sizeof s, "Awake %02d:%02d - %02d:%02d", w / 60, w % 60, sl / 60, sl % 60);
       line(col::WHITE, s);

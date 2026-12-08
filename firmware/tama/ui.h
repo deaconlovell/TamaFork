@@ -16,6 +16,7 @@ void drawTitle(Canvas &g, const char *title);             // bar under the HUD
 void drawHint(Canvas &g, const char *line1, const char *line2 = nullptr);  // bottom of screen
 void drawHud(Canvas &g);
 void drawCoin(Canvas &g, int cx, int cy, int r);
+void drawHabitIcon(Canvas &g, uint8_t habit, int cx, int cy, int r);  // placeholder art
 
 // A list of rows with one selected; used by Settings and later menus.
 // Returns the y of the first row.

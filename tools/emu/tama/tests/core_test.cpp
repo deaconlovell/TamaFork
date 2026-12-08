@@ -11,6 +11,7 @@
 #include "screens.h"
 #include "settings.h"
 #include "pet.h"
+#include "habits.h"
 #include "sprite.h"
 #include <vector>
 #include <cstdlib>
@@ -447,6 +448,97 @@ static void testHomeWithPet() {
   shot("12-floorplan");
 }
 
+static void testHabits() {
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emuClearStore();
+  // the slot rule: 9 drinks over 16 waking hours = one every 107 minutes
+  CHECK(habitExpected(9, 0, 960) == 0 && habitExpected(9, 106, 960) == 0 && habitExpected(9, 107, 960) == 1);
+  CHECK(habitExpected(9, 960, 960) == 9 && habitExpected(9, 2000, 960) == 9 && habitExpected(0, 500, 960) == 0);
+
+  const uint16_t WAKE = 7 * 60, SLEEP = 23 * 60;
+  DateTime t = {2026, 12, 7, 6, 0, 0};
+  habitsBegin(t, true);
+  auto at = [&](int d, int h, int mi, bool asleep = false) {
+    t.d = d; t.h = h; t.mi = mi;
+    habitsUpdate(t, true, d - 6, WAKE, SLEEP, asleep);   // the pet hatched on the 7th
+  };
+  at(7, 6, 0);
+  CHECK(habitDueCount() == 0 && habitTopNeed() == HABIT_NONE);          // before waking: nothing
+  at(7, 9, 0);                                                           // 2 h up: 1 drink expected
+  CHECK(habitDue(HABIT_WATER) && !habitDue(HABIT_FOOD) && !habitDue(HABIT_TEETH));
+  CHECK(habitTopNeed() == HABIT_WATER && habitFaceAction() == ACT_HUNGRY);
+  habitLog(HABIT_WATER, t);
+  at(7, 9, 1);
+  CHECK(!habitDue(HABIT_WATER) && habitToday(HABIT_WATER) == 1 && habitFaceAction() == 0xFF);
+  at(7, 15, 0);                                                          // halfway through the day
+  CHECK(habitDue(HABIT_WATER) && habitDue(HABIT_TEETH) && habitDue(HABIT_FOOD) && habitDue(HABIT_FOCUS));
+  CHECK(habitTopNeed() == HABIT_TEETH);                                  // teeth first...
+  CHECK(habitFaceAction() == ACT_HUNGRY);                                // ...but teeth has no face of its own
+  habitLog(HABIT_FOCUS, t, 25);
+  habitLog(HABIT_TEETH, t);
+  at(7, 15, 1);
+  CHECK(!habitDue(HABIT_FOCUS) && !habitDue(HABIT_TEETH) && habitToday(HABIT_FOCUS) == 25);
+  // undo takes back only the last log
+  habitLog(HABIT_COFFEE, t);
+  CHECK(habitToday(HABIT_COFFEE) == 1 && habitUndo() && habitToday(HABIT_COFFEE) == 0 && !habitUndo());
+  // editing a count by hand
+  habitSetToday(HABIT_WATER, 4);
+  CHECK(habitToday(HABIT_WATER) == 4);
+  // reminders off: still logged, never due; turned off: never due
+  HabitConfig c = habitConfig(HABIT_FOOD);
+  c.reminders = 0;
+  habitSetConfig(HABIT_FOOD, c);
+  c = habitConfig(HABIT_COFFEE);
+  c.enabled = 0;
+  habitSetConfig(HABIT_COFFEE, c);
+  at(7, 22, 0);
+  CHECK(!habitDue(HABIT_FOOD) && !habitDue(HABIT_COFFEE) && habitDue(HABIT_WATER));
+  // asleep in bed: nothing is due
+  at(7, 22, 1, true);
+  CHECK(habitDueCount() == 0);
+  // entertainment: by the end of the waking day today's bored time(s) have gone off
+  at(7, 22, 58);
+  CHECK(habitDue(HABIT_ENTERTAIN));
+  habitLog(HABIT_ENTERTAIN, t);
+  at(7, 22, 59);
+  CHECK(!habitDue(HABIT_ENTERTAIN) || habitState().boredDone == 1);
+
+  // the day rolls over at 4 am: 3 am still counts as the 7th
+  at(8, 3, 0);
+  CHECK(habitToday(HABIT_WATER) == 4);
+  at(8, 4, 0);
+  CHECK(habitToday(HABIT_WATER) == 0 && habitState().log[0][HABIT_WATER] == 4);
+  CHECK(habitState().log[0][HABIT_FOCUS] == 25 && habitState().goalLog[0][HABIT_WATER] == 9);
+  CHECK(habitState().goalLog[0][HABIT_COFFEE] == 0);                     // off that day
+  // a few days off: the missed days are zero
+  habitLog(HABIT_WATER, t);
+  at(11, 9, 0);
+  CHECK(habitState().log[1][HABIT_WATER] == 1 && habitState().log[2][HABIT_WATER] == 0 &&
+        habitState().log[3][HABIT_WATER] == 0 && habitToday(HABIT_WATER) == 0);
+
+  // shower: due 36 h after the last one (begin time = Dec 7 06:00); the stink shows even at night
+  CHECK(habitSmelly() && habitDue(HABIT_SHOWER) && habitTopNeed() == HABIT_SHOWER);  // no brushing due yet at 9 am
+  CHECK(habitMessy());                                                   // and 72 h for tidy
+  habitLog(HABIT_SHOWER, t);
+  habitLog(HABIT_TIDY, t);
+  at(11, 9, 1);
+  CHECK(!habitSmelly() && !habitMessy() && !habitDue(HABIT_SHOWER));
+  at(12, 21, 2);                                                         // 36 h + 1 min later
+  CHECK(habitSmelly() && habitDue(HABIT_SHOWER));
+  at(12, 23, 30);                                                        // after bedtime: no reminder, still stinky
+  CHECK(habitSmelly() && !habitDue(HABIT_SHOWER));
+
+  // saved: loading gives the same back
+  habitsBegin(t, true);
+  at(12, 23, 31);
+  CHECK(habitState().log[0][HABIT_WATER] == 4 && habitConfig(HABIT_COFFEE).enabled == 0 && habitSmelly());
+  // a new pet: its log starts empty, today's counts and the shower clock carry on
+  habitsNewCycle();
+  CHECK(habitState().log[0][HABIT_WATER] == 0 && habitSmelly());
+}
+
 // Frames of an animation for tools/emu/tama/make_gifs.py: shots/film-<name>/NNN.png every `every` ms.
 static void film(const char *name, uint32_t ms, uint32_t every = 80) {
   std::string dir = shots + "/film-" + name;
@@ -499,6 +591,7 @@ int main(int argc, char **argv) {
   testDecoder();
   testSprite();
   testPet();
+  testHabits();
   testApp();
   testHomeWithPet();
   if (films) testFilms();

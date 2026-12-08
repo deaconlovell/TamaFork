@@ -3,6 +3,7 @@
 #include "settings.h"
 #include "ui.h"
 #include "pet.h"
+#include "habits.h"
 
 static InputDecoder input;
 static Screen *stack[8];
@@ -123,6 +124,7 @@ static void readClock(uint32_t t) {
   int before = petAlive() ? petSpecies() * 100 + petDay() : 0;
   petUpdate(now, timeOk);
   if ((petAlive() ? petSpecies() * 100 + petDay() : 0) != before) dirty = true;
+  if (habitsUpdate(now, timeOk, petDay(), petWakeMinute(), petSleepMinute(), petAsleep())) dirty = true;
 }
 
 static void readBattery(uint32_t t) {
@@ -146,6 +148,7 @@ void app_setup() {
   hal_begin();
   settingsLoad();
   petBegin();
+  habitsBegin(now, false);
   zoomLevels[0] = scrFloorPlan;
   zoomLevels[1] = scrHome;
   zoomLevels[2] = scrMood;

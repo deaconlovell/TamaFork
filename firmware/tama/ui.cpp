@@ -1,6 +1,7 @@
 #include "ui.h"
 #include "app.h"
 #include "settings.h"
+#include "habits.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -54,6 +55,17 @@ void drawCoin(Canvas &g, int cx, int cy, int r) {
   g.drawFastVLine(cx, cy - r / 2, r, col::GOLD_DK);
 }
 
+// Placeholder habit icons until the art pass: a coloured disc with a letter.
+void drawHabitIcon(Canvas &g, uint8_t h, int cx, int cy, int r) {
+  static const uint16_t colours[HABIT_COUNT] = {0x341F, 0xFC60, 0x8A22, 0xFFFF, 0x07FF, 0xA514, 0x901F, 0x07E0, 0xFFE0};
+  static const char letters[HABIT_COUNT] = {'W', 'F', 'C', 'T', 'S', 'T', 'F', 'G', 'S'};
+  if (h >= HABIT_COUNT) return;
+  g.fillCircle(cx, cy, r, colours[h]);
+  char s[2] = {letters[h], 0};
+  int size = r >= 10 ? 2 : 1;
+  textAt(g, cx - 3 * size + 1, cy - 4 * size + 1, size, h == HABIT_TEETH || h == HABIT_SHOWER || h == HABIT_ENTERTAIN || h == HABIT_STEPS ? col::BLACK : col::WHITE, s);
+}
+
 // The HUD (spec 5.2): coins on the left, the most pressing need in the middle,
 // time and date on the right. The battery only shows when it's low or charging.
 void drawHud(Canvas &g) {
@@ -64,12 +76,20 @@ void drawHud(Canvas &g) {
   textAt(g, 18, 6, 1, col::WHITE, s);
   int pct = hal_battery_pct();
   if (hal_charging() || (pct >= 0 && pct < 20)) drawBattery(g, 50, 4);
-  // centre: the top need (step 4)
+  // centre: the most pressing need (then the date makes room, spec 5.2)
+  HabitID need = habitTopNeed();
+  if (need != HABIT_NONE) {
+    int w = 14 + textW(HABIT_NEED[need], 1);
+    int x = (SCREEN_W - w) / 2;
+    drawHabitIcon(g, need, x + 5, 10, 5);
+    textAt(g, x + 14, 6, 1, col::WARN, HABIT_NEED[need]);
+  }
   if (app_time_ok()) {
     const DateTime &t = app_now();
     int h = t.h;
     if (!settings.clock24) h = h % 12 ? h % 12 : 12;
-    snprintf(s, sizeof s, settings.clock24 ? "%02d:%02d %02d/%02d" : "%d:%02d %02d/%02d", h, t.mi, t.mo, t.d);
+    if (need != HABIT_NONE) snprintf(s, sizeof s, settings.clock24 ? "%02d:%02d" : "%d:%02d", h, t.mi);
+    else snprintf(s, sizeof s, settings.clock24 ? "%02d:%02d %02d/%02d" : "%d:%02d %02d/%02d", h, t.mi, t.mo, t.d);
     textRight(g, SCREEN_W - 5, 6, 1, col::WHITE, s);
   } else {
     textRight(g, SCREEN_W - 5, 6, 1, col::WARN, "set clock");

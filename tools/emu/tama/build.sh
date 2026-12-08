@@ -11,7 +11,7 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 SRC="$ROOT/firmware/tama"
 cd "$HERE"
 
-APP="$SRC/app.cpp $SRC/screens.cpp $SRC/ui.cpp $SRC/input.cpp $SRC/clock.cpp $SRC/settings.cpp $SRC/pet.cpp $SRC/sprite.cpp"
+APP="$SRC/app.cpp $SRC/screens.cpp $SRC/ui.cpp $SRC/input.cpp $SRC/clock.cpp $SRC/settings.cpp $SRC/pet.cpp $SRC/sprite.cpp $SRC/habits.cpp"
 COMMON="-std=c++17 -O1 -Wall -Wno-unused-function -DTAMA_EMU -I$HERE -I$SRC"
 FONT="$ROOT/tools/emu/font.cpp"
 

@@ -1,4 +1,5 @@
 #include "pet.h"
+#include "habits.h"
 #include "hal.h"
 #include <stdio.h>
 #include <string.h>
@@ -67,6 +68,7 @@ void petNewCycle(const DateTime &now) {
   pet.mood = MOOD_NONE;
   pet.asleep = 0;
   setRaised(pet.species);
+  habitsNewCycle();  // the new pet starts its own 30-day habit log
   save();
   day = 1;
   triedDex = 0;
