@@ -67,3 +67,4 @@ Decisions made while reviewing the original six design docs (Doc 1 Core Architec
 46. **Food is back** as a habit (reverses decision 1): Kitchen, 3 meals/day by default, slot reminders like water.
 47. **Need faces**: shower → dirty, water/food → hungry, coffee → tired; other needs only show their bubble/icon. More faces later (art pass, many species).
 48. **A due need's face wins over the logged mood.**
+49. **The screen stays off when the sleep timer runs out**: the pet wakes quietly; the next button press shows Home.

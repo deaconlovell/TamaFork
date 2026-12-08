@@ -34,6 +34,7 @@ Items marked **[LATER]** are planned but out of scope for the first builds.
 | 19 | Food is back | **HABIT_FOOD** (reverses decision 1): logged in the Kitchen (Water / Coffee / Food), default goal **3 meals/day**, within-day slots like Water, enabled by default. Priority: Teeth > Shower > Water > Food > Coffee > Focus > Tidy > Entertainment. Scored like Water. Overlays **[TBD]** (art pass). | §9, §10, §11, §14.5 |
 | 20 | Need faces | While a need is active the pet shows: Shower → **dirty**, Water or Food → **hungry**, Coffee → **tired**. Other needs show only the bubble/icon (more faces in a later art pass). | §7.4, §10 |
 | 21 | Face priority | An active need's face **wins over** the logged mood; the mood shows when nothing is due. | §7.4 |
+| 22 | Sleep timer end | When the bedroom sleep time runs out the pet wakes (and `wakeTime` is recorded) but **the screen stays off**; the next input shows Home. An early wake by any button works as before. | §6.4 |
 
 ## Table of contents
 0. How to use this spec
