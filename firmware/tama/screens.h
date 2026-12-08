@@ -11,3 +11,5 @@ extern Screen *scrStatus;     // click on Home: the pet and today at a glance
 extern Screen *scrHatch;      // a new pet hatches from its egg
 extern Screen *scrName;       // naming a new pet (or renaming from Settings)
 extern Screen *scrEvolve;     // cub -> juvenile, juvenile -> adult
+extern Screen *scrHabits;     // Settings > Habits: the list
+extern Screen *scrHabitEdit;  // one habit: on/off, reminders, how much or how often

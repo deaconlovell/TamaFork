@@ -2,10 +2,11 @@
 #include "hal.h"
 #include "sprite.h"
 #include <string.h>
+#include <stdio.h>
 
-static const uint8_t STATE_VERSION = 1, CONFIG_VERSION = 1;
+static const uint8_t STATE_VERSION = 2, CONFIG_VERSION = 2;
 static const char *STATE_KEY = "habits", *CONFIG_KEY = "hcfg";
-static const uint32_t SHOWER_SECS = 36 * 3600, TIDY_SECS = 72 * 3600;
+
 
 const char *const HABIT_NAMES[HABIT_COUNT] = {"Water", "Food", "Coffee", "Teeth", "Shower",
                                               "Tidy", "Focus", "Entertainment", "Steps"};
@@ -15,7 +16,20 @@ const HabitID HABIT_PRIORITY[HABIT_COUNT - 1] = {HABIT_TEETH, HABIT_SHOWER, HABI
                                                  HABIT_COFFEE, HABIT_FOCUS, HABIT_TIDY, HABIT_ENTERTAIN};
 
 static const HabitConfig DEFAULTS[HABIT_COUNT] = {
-    {1, 1, 9}, {1, 1, 3}, {1, 1, 3}, {1, 1, 2}, {1, 1, 0}, {1, 1, 0}, {1, 1, 30}, {1, 1, 0}, {0, 0, 8000}};
+    {1, 1, 9}, {1, 1, 3}, {1, 1, 3}, {1, 1, 2}, {1, 1, 36}, {1, 1, 72}, {1, 1, 30}, {1, 1, 2}, {0, 0, 8000}};
+
+static const HabitGoalRange RANGES[HABIT_COUNT] = {
+    {1, 20, 1, "a day", false},   {1, 8, 1, "a day", false},      {1, 10, 1, "a day", false},
+    {1, 5, 1, "a day", false},    {12, 96, 6, "h", true},         {24, 168, 12, "h", true},
+    {5, 240, 5, "min a day", false}, {1, 3, 1, "a day", false},  {1000, 30000, 500, "steps a day", false}};
+
+const HabitGoalRange &habitGoalRange(HabitID h) { return RANGES[h < HABIT_COUNT ? h : 0]; }
+void habitGoalText(HabitID h, uint16_t goal, char *out, int n) {
+  const HabitGoalRange &r = habitGoalRange(h);
+  if (r.every) snprintf(out, n, "every %u %s", goal, r.unit);
+  else if (h == HABIT_ENTERTAIN) snprintf(out, n, "up to %u %s", goal, r.unit);
+  else snprintf(out, n, "%u %s", goal, r.unit);
+}
 
 static struct { uint8_t version; HabitConfig h[HABIT_COUNT]; } cfg;
 static HabitState st;
@@ -48,11 +62,14 @@ int habitExpected(int goal, int minutesAwake, int wakingMins) {
 
 // Today's 1-2 entertainment times, as minutes after waking (spread over the middle of the day).
 static void pickBoredTimes(int wakingMins) {
-  int n = 1 + (int)hal_random(2);
+  int most = cfg.h[HABIT_ENTERTAIN].goal < 1 ? 1 : cfg.h[HABIT_ENTERTAIN].goal > 3 ? 3 : cfg.h[HABIT_ENTERTAIN].goal;
+  int n = 1 + (int)hal_random(most);
   int lo = 60, hi = wakingMins - 60;
   if (hi <= lo) { lo = 0; hi = wakingMins > 1 ? wakingMins : 1; }
-  for (int k = 0; k < 2; k++) st.boredAt[k] = k < n ? (uint16_t)(lo + hal_random(hi - lo)) : 0xFFFF;
-  if (n == 2 && st.boredAt[1] < st.boredAt[0]) { uint16_t t = st.boredAt[0]; st.boredAt[0] = st.boredAt[1]; st.boredAt[1] = t; }
+  for (int k = 0; k < 3; k++) st.boredAt[k] = k < n ? (uint16_t)(lo + hal_random(hi - lo)) : 0xFFFF;
+  for (int a = 0; a < n; a++)  // earliest first
+    for (int b = a + 1; b < n; b++)
+      if (st.boredAt[b] < st.boredAt[a]) { uint16_t t = st.boredAt[a]; st.boredAt[a] = st.boredAt[b]; st.boredAt[b] = t; }
   st.boredDone = 0;
   st.bored = 0;
 }
@@ -72,7 +89,7 @@ void habitsBegin(const DateTime &now, bool timeOk) {
   if (!(hal_load(STATE_KEY, &st, sizeof st) == sizeof st && st.version == STATE_VERSION)) {
     memset(&st, 0, sizeof st);
     st.version = STATE_VERSION;
-    st.boredAt[0] = st.boredAt[1] = 0xFFFF;
+    st.boredAt[0] = st.boredAt[1] = st.boredAt[2] = 0xFFFF;
   }
   if (timeOk && !st.lastShower) st.lastShower = st.lastTidy = dtSecs(now);  // nothing due at once
   memset(due, 0, sizeof due);
@@ -118,15 +135,15 @@ bool habitsUpdate(const DateTime &now, bool timeOk, int petDay, uint16_t wakeMin
   uint32_t secs = dtSecs(now);
 
   // entertainment: today's times go off one by one
-  if (waking && st.boredDone < 2 && st.boredAt[st.boredDone] != 0xFFFF && awakeFor >= st.boredAt[st.boredDone]) {
+  if (waking && st.boredDone < 3 && st.boredAt[st.boredDone] != 0xFFFF && awakeFor >= st.boredAt[st.boredDone]) {
     st.bored = 1;
     st.boredDone++;
     saveState();
     changed = true;
   }
 
-  bool m = cfg.h[HABIT_TIDY].enabled && secs - st.lastTidy > TIDY_SECS;
-  bool s = cfg.h[HABIT_SHOWER].enabled && secs - st.lastShower > SHOWER_SECS;
+  bool m = cfg.h[HABIT_TIDY].enabled && secs - st.lastTidy > cfg.h[HABIT_TIDY].goal * 3600u;
+  bool s = cfg.h[HABIT_SHOWER].enabled && secs - st.lastShower > cfg.h[HABIT_SHOWER].goal * 3600u;
   if (m != messy || s != smelly) changed = true;
   messy = m;
   smelly = s;

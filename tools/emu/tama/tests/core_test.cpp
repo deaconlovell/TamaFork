@@ -64,8 +64,8 @@ static void longPress() { emu.buttons |= BTN_PUSH; run(700); emu.buttons &= ~BTN
 static void onboard() {
   run(100);
   CHECK(app_top() == scrHatch);
-  press(BTN_PUSH);                 // skip to the reveal
-  run(1500);
+  press(BTN_PUSH);                 // skip to the burst
+  run(2600);
   shot("hatch-reveal");
   press(BTN_PUSH);                 // on to naming
   run(50);
@@ -158,7 +158,7 @@ static void testApp() {
   // Settings live in the Attic: brightness down one step, then back home
   openSettings();
   shot("3-settings");
-  turn(1);                         // past "Pet name"
+  turn(2);                         // past "Pet name" and "Habits"
   press(BTN_PUSH);                 // edit brightness
   turn(-1);
   CHECK(settings.brightness == 70);
@@ -205,7 +205,7 @@ static void testApp() {
 
   // Set the clock: Attic > Settings > Date & time, year +1, then click through to save
   openSettings();
-  turn(5);                         // down to "Date & time"
+  turn(6);                         // down to "Date & time"
   press(BTN_PUSH);
   CHECK(app_top() == scrSetClock);
   turn(1);                         // 2027
@@ -232,7 +232,7 @@ static void testApp() {
   CHECK(emu.backlight == settingsBacklight());
 
   // Any input wakes to Home, even from deep in a menu
-  openSettings(); turn(5); press(BTN_PUSH);
+  openSettings(); turn(6); press(BTN_PUSH);
   CHECK(app_top() == scrSetClock);
   run(31000);
   CHECK(app_asleep());
@@ -259,8 +259,28 @@ static void testApp() {
   CHECK(app_asleep());
   press(BTN_A); run(300);
 
+  // Settings > Habits > Water: 9 a day up to 11, and Coffee off
+  openSettings(); turn(1); press(BTN_PUSH);
+  CHECK(app_top() == scrHabits);
+  press(BTN_PUSH);                 // Water
+  CHECK(app_top() == scrHabitEdit);
+  turn(2); press(BTN_PUSH); turn(2);
+  CHECK(habitConfig(HABIT_WATER).goal == 11);
+  turn(50);                        // stops at the top of its range
+  CHECK(habitConfig(HABIT_WATER).goal == 20);
+  turn(-9);
+  press(BTN_A);
+  shot("6b-habit-edit");
+  press(BTN_A);
+  turn(2); press(BTN_PUSH);        // Coffee
+  press(BTN_PUSH);                 // Habit: off
+  CHECK(!habitConfig(HABIT_COFFEE).enabled && habitConfig(HABIT_WATER).goal == 11);
+  press(BTN_A);
+  shot("6c-habit-list");
+  backHome();
+
   // B can be set to open Settings instead
-  openSettings(); turn(3); press(BTN_PUSH); turn(1); press(BTN_PUSH);
+  openSettings(); turn(4); press(BTN_PUSH); turn(1); press(BTN_PUSH);
   CHECK(settings.bAction == B_SETTINGS);
   backHome();
   press(BTN_B);
@@ -425,9 +445,9 @@ static void testHomeWithPet() {
   shot("8-home-cub");
   petJumpToDay(14, app_now()); app_time_changed(); run(100);
   CHECK(app_top() == scrEvolve);
-  run(700);
+  run(1200);
   shot("9a-evolve-shake");
-  run(2500);
+  run(2700);
   shot("9b-evolve-done");
   press(BTN_PUSH);
   run(3000);
@@ -435,7 +455,7 @@ static void testHomeWithPet() {
   shot("9-home-juvenile");
   petJumpToDay(25, app_now()); app_time_changed(); run(100);
   CHECK(app_top() == scrEvolve);
-  run(3500);
+  run(4000);
   press(BTN_PUSH);
   petLogMood(MOOD_HAPPY);
   run(1500);
@@ -566,7 +586,7 @@ static void testFilms() {
   app_setup();
   run(20);
   CHECK(app_top() == scrHatch);
-  film("hatch", 5600);
+  film("hatch", 7000);
   press(BTN_PUSH);                 // to naming: type "BER" and confirm with B
   turn(1); press(BTN_PUSH); turn(3); press(BTN_PUSH); turn(13); press(BTN_PUSH);
   film("name", 800);
@@ -575,11 +595,11 @@ static void testFilms() {
   film("home-cub", 4000, 100);
   petJumpToDay(11, app_now()); app_time_changed(); run(20);
   CHECK(app_top() == scrEvolve);
-  film("evolve-juvenile", 4000);
+  film("evolve-juvenile", 4600);
   press(BTN_PUSH);
   petJumpToDay(21, app_now()); app_time_changed(); run(20);
   CHECK(app_top() == scrEvolve);
-  film("evolve-adult", 4000);
+  film("evolve-adult", 4600);
   press(BTN_PUSH);
   film("home-adult", 6000, 100);
 }

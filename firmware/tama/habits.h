@@ -2,9 +2,9 @@
 //
 //   Water, Food, Coffee, Teeth   a daily goal spread over the waking hours ("slots"): due when
 //                                today's count is behind where it should be by now
-//   Shower, Tidy                 due 36 h / 72 h after the last one
+//   Shower, Tidy                 due 36 h / 72 h (settable) after the last one
 //   Focus                        due once, at the middle of the waking hours, if none today
-//   Entertainment                1-2 random times a day; finishing a carnival game clears it
+//   Entertainment                1..N random times a day (N settable, 2); a carnival game clears it
 //   Steps                        counted only (no reminder); off by default
 //
 // Every habit can be turned off (no need, no scoring) or have its reminders turned off
@@ -22,10 +22,16 @@ extern const char *const HABIT_NAMES[];    // "Water" ...
 extern const char *const HABIT_NEED[];     // one word for the HUD: "Thirsty", "Hungry" ...
 extern const HabitID HABIT_PRIORITY[];     // the order needs are shown in (HABIT_COUNT - 1 entries)
 
+// What each habit's goal means, for the settings screen.
+struct HabitGoalRange { uint16_t min, max, step; const char *unit; bool every; };
+const HabitGoalRange &habitGoalRange(HabitID h);
+void habitGoalText(HabitID h, uint16_t goal, char *out, int n);  // "9 a day", "every 36 h", "30 min a day"
+
 struct HabitConfig {
   uint8_t enabled;
   uint8_t reminders;
-  uint16_t goal;             // per day: count, minutes (focus) or steps; 0 = no goal
+  uint16_t goal;             // per day: count (water food coffee teeth), minutes (focus), steps;
+                             // shower / tidy: every this many hours; entertainment: up to this many times a day
 };
 
 #define HABIT_LOG_DAYS 30
@@ -34,7 +40,7 @@ struct HabitState {
   int32_t day;               // tamaDay() that `today` belongs to
   uint16_t today[HABIT_COUNT];
   uint32_t lastShower, lastTidy;   // dtSecs()
-  uint16_t boredAt[2];       // today's entertainment minutes of the day (0xFFFF = none)
+  uint16_t boredAt[3];       // today's entertainment times, minutes after waking (0xFFFF = none)
   uint8_t bored;             // an entertainment time has passed and no game since
   uint8_t boredDone;         // how many of today's times have gone off
   uint16_t log[HABIT_LOG_DAYS][HABIT_COUNT];   // the pet's days so far (index 0 = day 1)
