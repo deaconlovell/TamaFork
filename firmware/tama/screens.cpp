@@ -65,19 +65,22 @@ static void drawEgg(Canvas &g, int cx, int groundY, float deg, int cracks) {
 }
 
 // Blend the whole screen toward white: a = 0 (as is) .. 256 (all white).
-static void washWhite(Canvas &g, int a) {
+// Blends the whole screen toward colour c (a = 0..256).
+static void washColor(Canvas &g, uint16_t c, int a) {
   if (a <= 0) return;
-  if (a >= 256) { g.fillScreen(col::WHITE); return; }
+  if (a >= 256) { g.fillScreen(c); return; }
+  int cr = c >> 11, cg = (c >> 5) & 63, cb = c & 31;
   uint16_t *fb = g.getFramebuffer();
   for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
     uint16_t p = fb[i];
     int r = p >> 11, gg = (p >> 5) & 63, b = p & 31;
-    r += ((31 - r) * a) >> 8;
-    gg += ((63 - gg) * a) >> 8;
-    b += ((31 - b) * a) >> 8;
+    r += ((cr - r) * a) >> 8;
+    gg += ((cg - gg) * a) >> 8;
+    b += ((cb - b) * a) >> 8;
     fb[i] = (uint16_t)(r << 11 | gg << 5 | b);
   }
 }
+static void washWhite(Canvas &g, int a) { washColor(g, col::WHITE, a); }
 
 // Light bursting out of (cx, cy): rays, then a white disc of radius r (k = 0..1 of the way).
 static void drawBurst(Canvas &g, int cx, int cy, float k, uint32_t t) {
@@ -303,7 +306,7 @@ struct HomeScreen : Screen {
       uint8_t fr = s.frameAt(act, lastT - actStart);
       drawPetShadow(g, s, act, fr, (int)x, GROUND);
       spriteDraw(g, s, act, fr, (int)x, GROUND, 1);
-      if (act == ACT_SLEEP) {
+      if (petAsleep() && act != ACT_SLEEP) {  // the art's own sleep animation has its Zs
         textAt(g, (int)x + 30, GROUND - 120, 2, col::GREY, "z");
         textAt(g, (int)x + 42, GROUND - 140, 3, col::GREY, "Z");
       }
@@ -320,7 +323,8 @@ struct HomeScreen : Screen {
         textCentre(g, GROUND + 12, 1, col::WARN, line);
       }
     }
-    drawHint(g, "Click: status", "Hold click + turn: zoom");
+    if (petAsleep()) drawHint(g, "Asleep. Any button wakes it");
+    else drawHint(g, "Click: status", "Hold click + turn: zoom");
   }
 } homeScreen;
 
@@ -888,6 +892,289 @@ struct HabitRoomScreen : Screen {
   }
 } habitRoomScreen;
 
+// ---------------------------------------------------------------- Bedroom (spec 14.3, 6.4)
+static void fmtClockMin(int minuteOfDay, char *out, int n) {
+  int h = (minuteOfDay / 60) % 24, m = minuteOfDay % 60;
+  if (settings.clock24) snprintf(out, n, "%02d:%02d", h, m);
+  else snprintf(out, n, "%d:%02d %s", h % 12 ? h % 12 : 12, m, h < 12 ? "AM" : "PM");
+}
+
+// The pet curls up, "Good night", then the screen fades to black and turns off.
+// Any button later wakes it early (app.cpp); otherwise it wakes when the time is up.
+struct GoodnightScreen : Screen {
+  static const int GROUND = 230;
+  static const uint32_t FADE_AT = 1600, OFF_AT = 2800;
+  int minutes = 480;
+  uint32_t t0 = 0, t = 0;
+  int lastKey = -1;
+  GoodnightScreen() : Screen("Good night") {}
+  bool showHud() const override { return false; }
+  bool zoomable() const override { return false; }
+  void enter() override {
+    t0 = 0; lastKey = -1;
+    petPutToBed(app_now(), minutes);
+  }
+  bool event(Ev e) override { (void)e; return true; }  // it's falling asleep: let it
+  bool animate(uint32_t now) override {
+    if (!t0) t0 = now;
+    t = now - t0;
+    if (t >= OFF_AT) { app_home(); app_sleep_now(); return true; }
+    int key = (int)(t / 40);
+    if (key == lastKey) return false;
+    lastKey = key;
+    return true;
+  }
+  void draw(Canvas &g) override {
+    g.fillScreen(0x0006);  // night blue
+    for (int i = 0; i < 18; i++) g.drawPixel((i * 53) % SCREEN_W, 30 + (i * 37) % 150, (t / 300 + i) % 3 ? col::GREY : col::WHITE);
+    drawGround(g, GROUND, SCREEN_H);
+    const Sprite &s = petSprite();
+    uint8_t a = s.has(ACT_SLEEP) ? ACT_SLEEP : ACT_IDLE;
+    drawPetShadow(g, s, a, s.frameAt(a, t), SCREEN_W / 2, GROUND);
+    spriteDraw(g, s, a, s.frameAt(a, t), SCREEN_W / 2, GROUND, 1);
+    int zy = (int)(t / 60) % 30;  // Zs drifting up
+    if (a != ACT_SLEEP) textAt(g, SCREEN_W / 2 + 34, GROUND - 100 - zy, 2, col::GREY, "z");
+    if (a != ACT_SLEEP) textAt(g, SCREEN_W / 2 + 48, GROUND - 130 - zy, 3, col::WHITE, "Z");
+    char line[40];
+    snprintf(line, sizeof line, "Good night, %s", petName());
+    textCentre(g, 50, 2, col::WHITE, line);
+    if (app_time_ok()) {
+      char hm[12];
+      fmtClockMin(app_now().h * 60 + app_now().mi + minutes, hm, sizeof hm);
+      snprintf(line, sizeof line, "Wakes at %s", hm);
+      textCentre(g, 74, 1, col::GREY, line);
+    }
+    if (t > FADE_AT) washColor(g, 0x0000, (int)((t - FADE_AT) * 256 / (OFF_AT - FADE_AT)));
+  }
+} goodnightScreen;
+
+// How long to sleep: 15 min steps, 15 min to 12 h, starting from the last one (8 h the first time).
+struct SleepPickScreen : Screen {
+  int minutes = 480;
+  SleepPickScreen() : Screen("Sleep") {}
+  void enter() override {
+    int last = petSchedule().lastSleepDurMin;
+    minutes = last >= 15 && last <= 720 ? last : 480;
+  }
+  bool event(Ev e) override {
+    if (e == EV_CW || e == EV_CCW) {
+      minutes += e == EV_CW ? 15 : -15;
+      if (minutes < 15) minutes = 15;
+      if (minutes > 720) minutes = 720;
+      return true;
+    }
+    if (e == EV_CLICK) {
+      goodnightScreen.minutes = minutes;
+      app_pop();
+      app_push(&goodnightScreen);
+      return true;
+    }
+    return false;
+  }
+  void draw(Canvas &g) override {
+    drawTitle(g, "Put to sleep");
+    textCentre(g, 80, 1, col::GREY, "Sleep for");
+    char v[24];
+    snprintf(v, sizeof v, "%dh %02dm", minutes / 60, minutes % 60);
+    textCentre(g, 104, 4, col::WHITE, v);
+    if (app_time_ok()) {
+      char hm[12];
+      fmtClockMin(app_now().h * 60 + app_now().mi + minutes, hm, sizeof hm);
+      snprintf(v, sizeof v, "Wakes at %s", hm);
+      textCentre(g, 156, 2, col::GOLD, v);
+    }
+    textCentre(g, 200, 1, col::GREY, "Any button wakes it early");
+    drawHint(g, "Turn: 15 min   Click: good night", "A: back");
+  }
+} sleepPickScreen;
+
+struct BedroomScreen : Screen {
+  int sel = 0;
+  BedroomScreen() : Screen("Bedroom") {}
+  void enter() override { sel = 0; }
+  bool event(Ev e) override {
+    if (e == EV_CW || e == EV_CCW) { sel ^= 1; return true; }
+    if (e == EV_CLICK) {
+      if (sel == 0) app_push(&sleepPickScreen);
+      return true;  // the wardrobe comes with the market (step 6)
+    }
+    return false;
+  }
+  void draw(Canvas &g) override {
+    drawTitle(g, "Bedroom");
+    drawRow(g, BODY_Y + 10, sel == 0, false, "Put to sleep", nullptr);
+    drawRow(g, BODY_Y + 10 + ROW_H, sel == 1, false, "Wardrobe", "step 6");
+    char a[12], b[12], line[48];
+    fmtClockMin(petWakeMinute(), a, sizeof a);
+    fmtClockMin(petSleepMinute(), b, sizeof b);
+    snprintf(line, sizeof line, "Awake %s - %s", a, b);
+    textCentre(g, 150, 1, col::GREY, line);
+    int n = petSchedule().n;
+    snprintf(line, sizeof line, n ? "learned from the last %d night%s" : "(the usual hours until it learns yours)", n,
+             n == 1 ? "" : "s");
+    textCentre(g, 164, 1, col::GREY, line);
+    drawHint(g, "Turn: pick   Click: go", "A: back");
+  }
+} bedroomScreen;
+
+// ---------------------------------------------------------------- Library: focus timer (spec 14.7)
+// Stopwatch counts up, Timer counts down from a target. Click starts / pauses / resumes.
+// A paused session is saved with a long click (stopwatch) or when the timer reaches 0;
+// A asks before throwing a session away. The screen stays on while it runs.
+struct FocusScreen : Screen {
+  bool timerMode = false;
+  int target = 25;           // minutes, timer mode
+  bool running = false;
+  uint32_t acc = 0, startedAt = 0;   // ms banked before this run, and when this run started
+  bool confirmExit = false, resumeAfter = false;
+  uint32_t doneAt = 0;
+  int doneMin = -1;          // the last session's minutes (shown for 2 s; 0 = too short)
+  int lastKey = -1;
+  FocusScreen() : Screen("Focus") {}
+  uint32_t elapsed() const { return acc + (running ? hal_millis() - startedAt : 0); }
+  bool fresh() const { return !running && acc == 0; }
+  void start() { startedAt = hal_millis(); running = true; app_block_sleep(true); }
+  void pause() { acc = elapsed(); running = false; app_block_sleep(false); }
+  void reset() { running = false; acc = 0; confirmExit = false; app_block_sleep(false); }
+  void finish(int minutes) {
+    if (minutes >= 1) {
+      bool wasDue = habitDue(HABIT_FOCUS);
+      habitLog(HABIT_FOCUS, app_now(), (uint16_t)minutes);
+      app_time_changed();
+      if (wasDue) cheerPending = true;
+    }
+    doneMin = minutes;
+    doneAt = hal_millis();
+    reset();
+  }
+  void leave() override { if (running) pause(); }  // kept, paused, for when Ber comes back
+  bool event(Ev e) override {
+    if (confirmExit) {
+      if (e == EV_CLICK || e == EV_LONG_CLICK) { reset(); app_pop(); }
+      else if (e == EV_A) { confirmExit = false; if (resumeAfter) start(); }
+      return true;
+    }
+    switch (e) {
+      case EV_CLICK:
+        if (running) pause(); else start();
+        return true;
+      case EV_LONG_CLICK:
+        if (!running && acc > 0) finish((int)(acc / 60000));
+        else if (running) pause();
+        else start();
+        return true;
+      case EV_B:
+        if (fresh()) timerMode = !timerMode;
+        return true;  // B is this screen's own button
+      case EV_CW: case EV_CCW:
+        if (timerMode && fresh()) {
+          target += e == EV_CW ? 5 : -5;
+          if (target < 5) target = 5;
+          if (target > 180) target = 180;
+        }
+        return true;
+      case EV_A:
+        if (fresh()) return false;  // nothing going: back to the Library
+        resumeAfter = running;
+        if (running) pause();
+        confirmExit = true;
+        return true;
+      default: return false;
+    }
+  }
+  bool animate(uint32_t now) override {
+    if (running && timerMode && elapsed() >= (uint32_t)target * 60000) { finish(target); return true; }
+    int key = (int)(elapsed() / 500) + (doneMin >= 0 ? 100000 : 0);
+    if (doneMin >= 0 && now - doneAt > 2500) { doneMin = -1; key = -2; }
+    if (key == lastKey) return false;
+    lastKey = key;
+    return true;
+  }
+  void draw(Canvas &g) override {
+    drawTitle(g, "Focus timer");
+    // the mode, as two tabs
+    const char *modes[2] = {"Stopwatch", "Timer"};
+    for (int i = 0; i < 2; i++) {
+      bool on = timerMode == (i == 1);
+      int x = 20 + i * 104;
+      g.fillRoundRect(x, BODY_Y + 10, 96, 22, 6, on ? col::ACCENT : col::DARK);
+      textAt(g, x + (96 - textW(modes[i], 1)) / 2, BODY_Y + 17, 1, on ? col::BLACK : col::GREY, modes[i]);
+    }
+    uint32_t el = elapsed();
+    uint32_t show = timerMode ? ((uint32_t)target * 60000 > el ? (uint32_t)target * 60000 - el : 0) : el;
+    if (timerMode && show % 1000) show += 1000 - show % 1000;  // a countdown rounds up
+    uint32_t s = show / 1000;
+    char v[24];
+    snprintf(v, sizeof v, "%02lu:%02lu:%02lu", (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60),
+             (unsigned long)(s % 60));
+    bool blink = !running && acc > 0 && (hal_millis() / 500) % 2;  // paused: the time blinks
+    textCentre(g, 100, 4, blink ? col::MID : col::WHITE, v);
+    // progress: the timer drains a bar; the stopwatch fills one each minute
+    float k = timerMode ? (target ? el / (target * 60000.0f) : 0) : (el % 60000) / 60000.0f;
+    if (k > 1) k = 1;
+    g.fillRect(30, 146, SCREEN_W - 60, 4, col::DARK);
+    g.fillRect(30, 146, (int)((SCREEN_W - 60) * k), 4, running ? col::GOOD : col::ACCENT);
+    const char *state = running ? "Focusing..." : acc ? "Paused" : timerMode ? "Turn to set the minutes" : "Ready";
+    textCentre(g, 162, 1, running ? col::GOOD : col::GREY, state);
+    snprintf(v, sizeof v, "Today: %u min", habitToday(HABIT_FOCUS));
+    textCentre(g, 200, 2, col::WHITE, v);
+    if (habitDue(HABIT_FOCUS)) textCentre(g, 222, 1, col::WARN, "No focus yet today");
+    if (doneMin >= 0) {  // "Session complete"
+      g.fillRoundRect(16, 240, SCREEN_W - 32, 40, 8, col::HUD);
+      g.drawRoundRect(16, 240, SCREEN_W - 32, 40, 8, doneMin ? col::GOLD : col::MID);
+      if (doneMin) {
+        textCentre(g, 248, 1, col::GOLD, "Session complete!");
+        snprintf(v, sizeof v, "%d minute%s logged", doneMin, doneMin == 1 ? "" : "s");
+        textCentre(g, 262, 1, col::WHITE, v);
+      } else textCentre(g, 256, 1, col::GREY, "Under a minute: not logged");
+    }
+    if (confirmExit) {
+      g.fillRoundRect(16, 90, SCREEN_W - 32, 100, 10, col::HUD);
+      g.drawRoundRect(16, 90, SCREEN_W - 32, 100, 10, col::WARN);
+      textCentre(g, 110, 2, col::WHITE, "Exit without");
+      textCentre(g, 130, 2, col::WHITE, "saving?");
+      textCentre(g, 162, 1, col::GREY, "Click: exit   A: keep going");
+      drawHint(g, "Click: exit without saving", "A: keep going");
+    } else if (running) drawHint(g, "Click: pause", "A: stop");
+    else if (acc) drawHint(g, "Click: resume  Hold click: save", "A: stop");
+    else drawHint(g, timerMode ? "Click: start   Turn: minutes" : "Click: start", "B: stopwatch / timer   A: back");
+  }
+} focusScreen;
+
+// Focus timer / today's focus minutes (edit by hand) / books (later).
+struct LibraryScreen : Screen {
+  int sel = 0;
+  bool editing = false;
+  int editVal = 0;
+  LibraryScreen() : Screen("Library") {}
+  void enter() override { sel = 0; editing = false; }
+  bool event(Ev e) override {
+    if (editing) {
+      if (e == EV_CW && editVal < 600) editVal += 5;
+      else if (e == EV_CCW) editVal = editVal > 5 ? editVal - 5 : 0;
+      else if (e == EV_CLICK || e == EV_B) { habitSetToday(HABIT_FOCUS, (uint16_t)editVal); app_time_changed(); editing = false; }
+      else if (e == EV_A) editing = false;
+      return true;
+    }
+    if (e == EV_CW || e == EV_CCW) { sel = (sel + 3 + (e == EV_CW ? 1 : -1)) % 3; return true; }
+    if (e == EV_CLICK) {
+      if (sel == 0) app_push(&focusScreen);
+      else if (sel == 1) { editing = true; editVal = habitToday(HABIT_FOCUS); }
+      return true;
+    }
+    return false;
+  }
+  void draw(Canvas &g) override {
+    drawTitle(g, "Library");
+    char v[16];
+    drawRow(g, BODY_Y + 10, sel == 0, false, "Focus timer", focusScreen.acc ? "paused" : nullptr);
+    snprintf(v, sizeof v, "%d min", editing ? editVal : habitToday(HABIT_FOCUS));
+    drawRow(g, BODY_Y + 10 + ROW_H, sel == 1, editing, "Focus today", v);
+    drawRow(g, BODY_Y + 10 + 2 * ROW_H, sel == 2, false, "Books", "later");
+    drawHint(g, editing ? "Turn: 5 min   Click: save" : "Turn: pick   Click: go", editing ? "A: cancel" : "A: back");
+  }
+} libraryScreen;
+
 struct FloorPlanScreen : Screen {
   int pos = 0;  // index into RING
   FloorPlanScreen() : Screen("Floor plan") {}
@@ -897,6 +1184,8 @@ struct FloorPlanScreen : Screen {
       Room r = RING[pos];
       if (r == R_ATTIC) app_push(scrSettings);
       else if (r == R_KITCHEN || r == R_BATHROOM || r == R_LIVING) { habitRoomScreen.room = r; app_push(&habitRoomScreen); }
+      else if (r == R_BEDROOM) app_push(&bedroomScreen);
+      else if (r == R_LIBRARY) app_push(&libraryScreen);
       else { roomScreen.room = r; app_push(&roomScreen); }
       return true;
     }
@@ -1167,4 +1456,9 @@ Screen *scrEvolve = &evolveScreen;
 Screen *scrHabits = &habitListScreen;
 Screen *scrHabitEdit = &habitEditScreen;
 Screen *scrHabitRoom = &habitRoomScreen;
+Screen *scrBedroom = &bedroomScreen;
+Screen *scrSleepPick = &sleepPickScreen;
+Screen *scrGoodnight = &goodnightScreen;
+Screen *scrLibrary = &libraryScreen;
+Screen *scrFocus = &focusScreen;
 const char *habitRoomName() { return ROOM_NAMES[habitRoomScreen.room]; }

@@ -15,3 +15,5 @@ extern Screen *scrHabits;     // Settings > Habits: the list
 extern Screen *scrHabitEdit;  // one habit: on/off, reminders, how much or how often
 extern Screen *scrHabitRoom;  // Kitchen, Bathroom, Living Room: log habits
 const char *habitRoomName();  // which of them is open
+extern Screen *scrBedroom, *scrSleepPick, *scrGoodnight;  // put the pet to bed
+extern Screen *scrLibrary, *scrFocus;                     // the focus timer

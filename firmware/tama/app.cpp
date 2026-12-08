@@ -30,7 +30,10 @@ uint32_t app_coins() { return 0; }
 bool app_time_ok() { return timeOk; }
 const DateTime &app_now() { return now; }
 void app_dirty() { dirty = true; }
-void app_block_sleep(bool on) { sleepBlocked = on; }
+void app_block_sleep(bool on) {
+  if (sleepBlocked && !on) lastInput = hal_millis();  // the screen-off countdown starts now, not back then
+  sleepBlocked = on;
+}
 void app_inject(Ev e) { input.inject(e); }
 void app_time_changed() { clockForce = true; }
 
@@ -75,6 +78,7 @@ void app_sleep_now() {
 
 static void wake(uint32_t t) {
   asleep = false;
+  if (petAsleep()) petWake(now);  // put to bed: any button wakes it early (spec 6.4)
   app_home();
   wakeGuard = true;
   guardQuietSince = t;
@@ -173,6 +177,7 @@ void app_loop() {
   bool activity = clicks != 0 || raw != 0;
 
   if (asleep) {
+    readClock(t);  // the day, habits and the pet's bedtime timer go on with the screen off
     Ev e = input.next();
     input.clear();
     // The button that put it to sleep (B) may still be held: wait for it to be let go.
@@ -193,6 +198,7 @@ void app_loop() {
   } else {
     for (Ev e = input.next(); e != EV_NONE; e = input.next()) {
       lastInput = t;
+      if (petAsleep() && app_top() != scrGoodnight) { petWake(now); app_home(); dirty = true; continue; }  // woken early
       dispatch(e);
       if (asleep) { input.clear(); return; }
     }

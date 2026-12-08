@@ -522,6 +522,109 @@ static void testRooms() {
   CHECK(app_top() == scrHome);
 }
 
+// Home > floor plan > the room that opens `target`
+static void openScreen(Screen *target) {
+  if (app_top() != scrFloorPlan) zoom(-1);
+  CHECK(app_top() == scrFloorPlan);
+  for (int i = 0; i < 8; i++) {
+    press(BTN_PUSH);
+    if (app_top() == target) return;
+    if (app_top() != scrFloorPlan) press(BTN_A);
+    turn(1);
+  }
+  CHECK(!"screen not found");
+}
+
+static void testBedAndFocus() {
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emu.rtcFixedTime = 0;
+  emuClearStore();
+  DateTime start = {2026, 12, 7, 22, 30, 0};
+  hal_rtc_write(start);
+  app_setup();
+  onboard();
+
+  // Bedroom > Put to sleep: 8 h the first time, 7 h 30 after two turns back
+  openScreen(scrBedroom);
+  shot("17a-bedroom");
+  press(BTN_PUSH);
+  CHECK(app_top() == scrSleepPick);
+  turn(-2);
+  shot("17b-sleep-pick");
+  press(BTN_PUSH);
+  CHECK(app_top() == scrGoodnight && petAsleep());
+  press(BTN_A);                    // falling asleep: buttons don't wake it yet
+  CHECK(petAsleep());
+  run(1000);
+  shot("17c-goodnight");
+  run(2500);
+  CHECK(app_asleep() && app_top() == scrHome && petAsleep());
+  CHECK(petSchedule().lastSleepDurMin == 450);
+  // two hours on, a button wakes it early, and the time is remembered
+  DateTime later = {2026, 12, 8, 0, 30, 0};
+  hal_rtc_write(later);
+  run(1200);
+  CHECK(app_asleep() && petAsleep());
+  press(BTN_A);
+  CHECK(!app_asleep() && !petAsleep() && app_top() == scrHome);
+  CHECK(petSchedule().n == 1 && petSchedule().wakeMin[0] == 30);
+  run(300);                       // buttons count again once all are let go
+
+  // a short nap that runs out by itself: the pet wakes, the screen stays off
+  openScreen(scrBedroom);
+  press(BTN_PUSH);
+  for (int i = 0; i < 40; i++) turn(-1);   // stops at 15 min
+  press(BTN_PUSH);
+  run(3500);
+  CHECK(app_asleep() && petAsleep() && petSchedule().lastSleepDurMin == 15);
+  DateTime after = {2026, 12, 8, 0, 50, 0};
+  hal_rtc_write(after);
+  run(1200);
+  CHECK(app_asleep() && !petAsleep() && petSchedule().n == 2);
+  press(BTN_A);                    // wakes the screen only
+  CHECK(!app_asleep());
+  run(300);
+
+  // Library > Focus timer: stopwatch for 2 min 5 s, pause, hold click to save 2 min
+  openScreen(scrLibrary);
+  press(BTN_PUSH);
+  CHECK(app_top() == scrFocus);
+  shot("18a-focus");
+  press(BTN_PUSH);                 // start
+  run(125000);
+  CHECK(!app_asleep());            // the screen stays on while it runs
+  shot("18b-focus-running");
+  press(BTN_PUSH);                 // pause
+  longPress();                     // finish & save
+  CHECK(habitToday(HABIT_FOCUS) == 2);
+  shot("18c-focus-done");
+  // timer: B switches, turn down to 10 min, start; it logs itself at 0
+  press(BTN_B);
+  turn(-3);
+  shot("18d-timer");
+  press(BTN_PUSH);
+  run(10 * 60000 + 600);
+  CHECK(habitToday(HABIT_FOCUS) == 12);
+  // A while running asks first: A keeps going, click throws it away
+  press(BTN_PUSH);
+  run(3000);
+  press(BTN_A);
+  shot("18e-focus-exit");
+  press(BTN_A);
+  run(1000);
+  press(BTN_A);
+  press(BTN_PUSH);
+  CHECK(app_top() == scrLibrary && habitToday(HABIT_FOCUS) == 12);
+  // today's minutes by hand: +10
+  turn(1); press(BTN_PUSH); turn(2); press(BTN_PUSH);
+  CHECK(habitToday(HABIT_FOCUS) == 22);
+  shot("18f-library");
+  backHome();
+  CHECK(app_top() == scrHome);
+}
+
 static void testHomeWithPet() {
   emu = EmuState();
   emu.manualTime = true;
@@ -704,6 +807,10 @@ static void testFilms() {
   openRoom("Bathroom");
   press(BTN_PUSH);
   film("bathroom", 3400);
+  openScreen(scrBedroom);
+  press(BTN_PUSH); press(BTN_PUSH);
+  film("goodnight", 3000);
+  press(BTN_A);
 }
 
 int main(int argc, char **argv) {
@@ -716,6 +823,7 @@ int main(int argc, char **argv) {
   testHabits();
   testApp();
   testRooms();
+  testBedAndFocus();
   testHomeWithPet();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);
