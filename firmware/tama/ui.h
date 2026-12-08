@@ -17,6 +17,9 @@ void textCentreOutlined(Canvas &g, int y, int size, uint16_t c, uint16_t outline
 void textRight(Canvas &g, int xRight, int y, int size, uint16_t c, const char *s);
 void drawTitle(Canvas &g, const char *title);             // bar under the HUD
 void drawHint(Canvas &g, const char *line1, const char *line2 = nullptr);  // bottom of screen
+// The bottom bar as button pictures and what they do. Keys: "turn", "click", "A", "B".
+void drawKeys(Canvas &g, const char *k1, const char *l1, const char *k2 = nullptr, const char *l2 = nullptr,
+              const char *k3 = nullptr, const char *l3 = nullptr, const char *k4 = nullptr, const char *l4 = nullptr);
 void drawHud(Canvas &g);
 void drawCoin(Canvas &g, int cx, int cy, int r);
 void drawHabitIcon(Canvas &g, uint8_t habit, int cx, int cy, int r);  // placeholder art

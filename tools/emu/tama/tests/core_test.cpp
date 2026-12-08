@@ -883,23 +883,23 @@ static void testHabits() {
 static void testRoomZoom() {
   openScreen(scrBedroom);                                          // press() waits out the fly-in
   CHECK(app_top() == scrBedroom && app_depth() == 2);
-  shot("22a-bedroom-menu");
+  run(400); shot("22a-bedroom-menu");
   emu.buttons |= BTN_A; run(60); emu.buttons &= ~BTN_A; run(60);
   CHECK(!strcmp(app_top()->title, "Zoom") && app_depth() == 2);   // flying back out
   run(700);
   CHECK(app_top() == scrFloorPlan && app_depth() == 1);
   openScreen(scrSettings);
   CHECK(app_top() == scrSettings);
-  shot("22b-attic-menu");
+  run(400); shot("22b-attic-menu");
   press(BTN_A);
   openScreen(scrLibrary);
-  shot("22c-library-menu");
+  run(400); shot("22c-library-menu");
   press(BTN_A);
   openRoom("Living Room");
-  shot("22d-living-menu");
+  run(400); shot("22d-living-menu");
   press(BTN_A);
   openRoom("Kitchen");
-  shot("22e-kitchen-menu");
+  run(400); shot("22e-kitchen-menu");
   // going straight home from inside a room doesn't fly out first
   app_home(); run(20);
   CHECK(app_top() == scrHome && app_depth() == 1);
@@ -1002,6 +1002,13 @@ static void testFilms() {
     n = film("room-zoom", 1100, 50);
     emu.buttons |= BTN_A; run(60); emu.buttons &= ~BTN_A;
     n = film("room-zoom", 1000, 50, n);
+    app_home(); run(20);
+    // the Attic's wooden sign, scrolling as the choice moves down and back up
+    openScreen(scrSettings);
+    run(300);
+    n = film("attic", 400, 50);
+    for (int k = 0; k < 6; k++) { turn(1); n = film("attic", 250, 50, n); }
+    for (int k = 0; k < 6; k++) { turn(-1); n = film("attic", 150, 50, n); }
     app_home(); run(20);
   }
   openRoom("Kitchen");             // log a glass of water, then three coffees to the goal

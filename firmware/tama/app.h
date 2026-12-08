@@ -20,6 +20,7 @@ struct Screen {
   virtual bool showHud() const { return true; }
   virtual bool zoomable() const { return true; }        // false in games
   virtual int houseRoom() const { return -1; }          // its room's opening on the dollhouse, if any
+  virtual int backdropDim() const { return 165; }       // how dim its room is behind it (0..256)
 };
 
 void app_setup();

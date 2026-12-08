@@ -69,7 +69,6 @@ static void drawEgg(Canvas &g, int cx, int groundY, float deg, int cracks) {
 // Blends the whole screen toward colour c (a = 0..256).
 // How a room is dimmed behind its menus, and when the zoom starts dimming it (t).
 static const uint16_t BACKDROP_COL = 0x0844;
-static const int BACKDROP_A = 165;
 static const float DIM_FROM = 0.7f;
 static void washColor(Canvas &g, uint16_t c, int a) {
   if (a <= 0) return;
@@ -680,6 +679,166 @@ static void drawHomePet(Canvas &g, Light light, float t) {
   spriteTint(256, 256, 256);
 }
 
+// Where the pet stands in each room (room coordinates: x, feet), by dollhouse opening. The
+// Living Room is Home, where it wanders.
+static const int16_t PET_SPOT[6][2] = {{40, 228}, {206, 228}, {200, 228}, {204, 228}, {0, 0}, {208, 228}};
+
+// The pet in a room at zoom t (1 = the room fills the screen). It walks in from the stairs in the
+// middle of the house as the camera arrives, and walks back out when `leaving`.
+static void drawRoomPet(Canvas &g, Light light, int slot, float t, bool leaving) {
+  if (slot == HOME_SLOT) { drawHomePet(g, light, t); return; }
+  const Sprite &s = petSprite();
+  if (slot < 0 || slot >= 6 || !petAlive() || petNeedsHatch() || !s.loaded || petAsleep()) return;
+  float from = slot % 2 == 0 ? SCREEN_W + 70 : -70, to = PET_SPOT[slot][0];  // left rooms: stairs on the right
+  float k = (t - 0.3f) / 0.7f;
+  k = k < 0 ? 0 : k > 1 ? 1 : k;
+  int rx = (int)(from + (to - from) * k), ry = PET_SPOT[slot][1];
+  uint8_t a = ACT_IDLE;
+  if (k < 1) {
+    bool right = (to > from) != leaving;
+    a = right ? ACT_WALKR : ACT_WALKL;
+    if (!s.has(a)) a = s.has(ACT_HOP) ? ACT_HOP : ACT_IDLE;  // babies have no walk: they hop
+  }
+  int sx, sy;
+  float sc;
+  Rect16 clip;
+  zoomPlace(t, rx, ry, sx, sy, sc, clip, slot);
+  uint8_t f = s.frameAt(a, hal_millis());
+  if (t >= 0.999f && k >= 1) drawPetShadow(g, s, a, f, sx, sy, true);
+  int tr, tg, tb;
+  lightSpriteTint(light, tr, tg, tb);
+  spriteTint(tr, tg, tb);
+  spriteDrawScaled(g, s, a, f, sx, sy, sc, clip.x, clip.y, clip.w, clip.h);
+  spriteTint(256, 256, 256);
+}
+
+// ---------------------------------------------------------------- In-room menus (style G)
+// No list: a bubble floats over each thing in the room (the fridge, the bath...), turning hops
+// between them and the chosen one bobs; a caption box at the bottom tells about it.
+enum : uint8_t { IC_MOON = 100, IC_SHIRT, IC_BOOK, IC_CLOCK };
+static inline uint16_t rgb565(int r, int g, int b) { return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)); }
+static const uint16_t INK = 0x0000, BUBBLE_GOLD = 0xFEA9, CAPTION = 0x3A2F, CAPTION_HI = 0x5B37, TAG_PINK = 0xFBD2;
+
+// Icons for things that aren't habits.
+static void drawMenuIcon(Canvas &g, uint8_t ic, int cx, int cy) {
+  if (ic < IC_MOON) { drawHabitIcon(g, ic, cx, cy, 13); return; }
+  switch (ic) {
+    case IC_MOON:
+      g.fillCircle(cx, cy, 11, 0x3186);
+      g.fillCircle(cx, cy, 10, 0xFF2C);
+      g.fillCircle(cx + 6, cy - 5, 10, col::WHITE);
+      textAt(g, cx + 4, cy + 2, 1, 0x6B5F, "z");
+      break;
+    case IC_SHIRT:
+      g.fillTriangle(cx - 12, cy - 5, cx - 6, cy - 11, cx - 6, cy + 1, 0x2A3F);
+      g.fillTriangle(cx + 12, cy - 5, cx + 6, cy - 11, cx + 6, cy + 1, 0x2A3F);
+      g.fillRect(cx - 7, cy - 10, 15, 21, 0x2A3F);
+      g.fillRect(cx - 6, cy - 9, 13, 19, 0x4CBF);
+      g.fillTriangle(cx - 3, cy - 10, cx + 3, cy - 10, cx, cy - 6, col::WHITE);
+      break;
+    case IC_BOOK:
+      g.fillRect(cx - 11, cy - 9, 22, 19, 0x6000);
+      g.fillRect(cx - 10, cy - 8, 20, 17, 0xC0E4);
+      g.fillRect(cx - 7, cy - 8, 2, 17, 0xFEA0);
+      g.fillRect(cx - 9, cy + 7, 19, 2, col::CREAM);
+      g.fillRect(cx - 2, cy - 4, 9, 2, 0xFEA0);
+      break;
+    case IC_CLOCK:
+      g.fillCircle(cx, cy + 1, 11, 0x3186);
+      g.fillCircle(cx, cy + 1, 9, col::WHITE);
+      g.fillRect(cx - 2, cy - 13, 5, 3, 0x3186);
+      g.fillRect(cx, cy - 5, 1, 6, INK);
+      g.fillRect(cx, cy + 1, 5, 1, 0xF800);
+      break;
+  }
+}
+
+struct Spot {
+  uint8_t icon;
+  int16_t x, y;        // room coordinates: where the bubble's tail points (the top of the thing)
+  bool due, done;
+};
+
+// One bubble; sel bobs and is bigger. pop (0..1) grows them in after the zoom lands.
+static void drawSpot(Canvas &g, const Spot &s, bool sel, float pop, uint32_t now) {
+  int r = (int)((sel ? 24 : 19) * pop);
+  if (r < 3) return;
+  int bob = sel ? (int)(2.5f * sinf(now / 180.0f)) : 0;
+  int cx = s.x, ty = s.y + HUD_H - (sel ? 6 : 2) + bob, cy = ty - 10 - r;  // ty: the tail's tip
+  if (cx - r < 2) cx = r + 2;
+  if (cx + r > SCREEN_W - 3) cx = SCREEN_W - 3 - r;
+  g.fillTriangle(cx - 7, cy + r - 3, cx + 7, cy + r - 3, s.x, ty, INK);
+  g.fillTriangle(cx - 4, cy + r - 3, cx + 4, cy + r - 3, s.x, ty - 3, sel ? BUBBLE_GOLD : col::WHITE);
+  g.fillCircle(cx, cy, r + 2, INK);
+  g.fillCircle(cx, cy, r, sel ? BUBBLE_GOLD : col::WHITE);
+  g.fillCircle(cx, cy, r - 3, col::WHITE);
+  g.fillRect(cx - r / 2, cy - r + 4, 5, 2, 0xC73F);  // a glint
+  if (pop > 0.6f) drawMenuIcon(g, s.icon, cx, cy);
+  if (s.done || s.due) {  // a dot: needed (orange) or done (green)
+    int dx = cx + r * 7 / 10, dy = cy - r * 7 / 10;
+    g.fillCircle(dx, dy, 7, INK);
+    g.fillCircle(dx, dy, 5, s.done ? 0x5F0D : 0xFBC7);
+    if (s.done) { g.drawLine(dx - 3, dy, dx - 1, dy + 2, col::WHITE); g.drawLine(dx - 1, dy + 2, dx + 3, dy - 2, col::WHITE); }
+    else textAt(g, dx - 2, dy - 3, 1, col::WHITE, "!");
+  }
+}
+static void drawSpots(Canvas &g, const Spot *s, int n, int sel, float pop, uint32_t now) {
+  for (int i = 0; i < n; i++) if (i != sel) drawSpot(g, s[i], false, pop, now);
+  if (sel >= 0 && sel < n) drawSpot(g, s[sel], true, pop, now);
+}
+
+// A glossy box with a black outline, a lighter top half and a glint (candy style).
+static void candyBox(Canvas &g, int x, int y, int w, int h, int r, uint16_t body, uint16_t top) {
+  g.fillRoundRect(x, y, w, h, r, INK);
+  g.fillRoundRect(x + 2, y + 2, w - 4, h - 4, r - 2, body);
+  g.fillRoundRect(x + 4, y + 4, w - 8, (h - 8) / 2, r - 3, top);
+  g.fillRect(x + r, y + 5, 9, 2, col::WHITE);
+  g.fillRect(x + r + 12, y + 5, 3, 2, col::WHITE);
+}
+// The room's name on a pink tag at the top.
+static void drawRoomTag(Canvas &g, const char *name) {
+  int w = textW(name, 2) + 22, x = (SCREEN_W - w) / 2;
+  candyBox(g, x, HUD_H + 6, w, 26, 8, TAG_PINK, 0xFCF6);
+  textOutlined(g, x + 11, HUD_H + 12, 2, col::WHITE, INK, name);
+}
+// Dots that fill toward a goal.
+static void drawPips(Canvas &g, int x, int y, int n, int done, uint16_t on) {
+  int gap = n > 9 ? 9 : 11;
+  for (int i = 0; i < n; i++) {
+    g.fillCircle(x + i * gap, y, 3, INK);
+    g.fillCircle(x + i * gap, y, 2, i < done ? on : 0x6B4F);
+  }
+}
+static const int CAP_Y = 254, CAP_H = 40;
+// The caption box: a name, a tag on the right, and either dots toward a goal or a line of text.
+static void drawCaption(Canvas &g, const char *name, const char *tag, uint16_t tagCol, const char *line, int goal = 0,
+                        int done = 0) {
+  candyBox(g, 6, CAP_Y, SCREEN_W - 12, CAP_H, 10, CAPTION, CAPTION_HI);
+  textOutlined(g, 16, CAP_Y + 6, 2, col::WHITE, INK, name);
+  if (tag) textOutlined(g, SCREEN_W - 16 - textW(tag, 1), CAP_Y + 10, 1, tagCol, INK, tag);
+  if (goal > 0 && goal <= 12) drawPips(g, 20, CAP_Y + 30, goal, done, done >= goal ? 0x87F0 : 0x7E5F);
+  else if (line) textOutlined(g, 16, CAP_Y + 26, 1, 0xCE7F, INK, line);
+}
+
+// Redraws for the bobbing bubble, the pet breathing and the bubbles popping in.
+struct RoomView {
+  uint32_t t0 = 0, now = 0;
+  int lastKey = -1;
+  void reset() { t0 = 0; lastKey = -1; }
+  bool tick(uint32_t n) {
+    now = n;
+    if (!t0) t0 = n;
+    int key = (int)(n / 110);
+    if (key == lastKey) return false;
+    lastKey = key;
+    return true;
+  }
+  float pop() const {
+    float k = t0 ? (now - t0) / 220.0f : 0;
+    return k >= 1 ? 1 : k < 0 ? 0 : k * (2 - k);
+  }
+};
+
 // ---------------------------------------------------------------- Floor plan (zoomed out, spec 14.2)
 enum Room : uint8_t { R_BEDROOM, R_BATHROOM, R_KITCHEN, R_ATTIC, R_LIVING, R_LIBRARY, R_DOOR, R_COUNT };
 static const char *const ROOM_NAMES[R_COUNT] = {"Bedroom", "Bathroom", "Kitchen", "Attic",
@@ -715,6 +874,15 @@ static const char *const LOG_VERB[HABIT_COUNT] = {"Drink water", "Eat", "Have a 
 static const char *const LOG_DONE[HABIT_COUNT] = {"Water +1", "Meal +1", "Coffee +1", "Teeth brushed!",
                                                  "Squeaky clean!", "All tidy!", "Focus logged", "Played!", "Steps"};
 static bool timedHabit(HabitID h) { return h == HABIT_SHOWER || h == HABIT_TIDY; }
+// Where each of ROOM_HABITS' bubbles points (room coordinates).
+static const int16_t HABIT_SPOT[R_COUNT][3][2] = {
+    {{0, 0}, {0, 0}, {0, 0}},
+    {{156, 172}, {68, 140}, {0, 0}},          // Bathroom: the bath, the sink
+    {{53, 158}, {100, 164}, {146, 164}},      // Kitchen: the fridge, the stove, the kettle
+    {{0, 0}, {0, 0}, {0, 0}},
+    {{190, 170}, {0, 0}, {0, 0}},             // Living Room: the sofa
+    {{0, 0}, {0, 0}, {0, 0}},
+    {{0, 0}, {0, 0}, {0, 0}}};
 
 // "Today", "Yesterday", "2 days ago", "3+ days ago", or "Never" (spec 14.6), by the 4 am day.
 static const char *daysAgoText(uint32_t ts) {
@@ -746,7 +914,9 @@ struct HabitRoomScreen : Screen {
   static const uint32_t TOAST_MS = 3000, FX_MS = 1400;
   Room room = R_KITCHEN;
   HabitID items[3];
+  uint8_t spotOf[3];
   int n = 0, sel = 0;
+  RoomView view;
   uint32_t nowMs = 0;
   // the effect and the undo prompt after a log
   HabitID fxH = HABIT_NONE, toastH = HABIT_NONE;
@@ -759,10 +929,14 @@ struct HabitRoomScreen : Screen {
 
   HabitRoomScreen() : Screen("Room") {}
   int houseRoom() const override { return room; }
+  int backdropDim() const override { return 0; }  // the room as it is: the bubbles sit in it
   void enter() override {
     n = 0;
-    for (HabitID h : ROOM_HABITS[room])
-      if (h != HABIT_NONE && habitConfig(h).enabled) items[n++] = h;
+    view.reset();
+    for (int i = 0; i < 3; i++) {
+      HabitID h = ROOM_HABITS[room][i];
+      if (h != HABIT_NONE && habitConfig(h).enabled) { spotOf[n] = (uint8_t)i; items[n++] = h; }
+    }
     sel = 0;
     toastOn = editing = false;
     fxH = HABIT_NONE;
@@ -829,7 +1003,7 @@ struct HabitRoomScreen : Screen {
 
   bool animate(uint32_t now) override {
     nowMs = now;
-    bool redraw = false;
+    bool redraw = view.tick(now);
     if (fxH != HABIT_NONE) {
       if (now - fxAt > FX_MS) fxH = HABIT_NONE;
       redraw = true;
@@ -845,71 +1019,52 @@ struct HabitRoomScreen : Screen {
   }
 
   // ---- drawing
-  void drawRowFor(Canvas &g, int i, int y, int h) {
-    HabitID hb = items[i];
-    bool s = i == sel;
-    const HabitConfig &c = habitConfig(hb);
-    bool met = !timedHabit(hb) && habitToday(hb) >= c.goal;
-    bool flash = goalHit && hb == fxH && ((nowMs - fxAt) / 150) % 2 == 0;
-    uint16_t bg = flash ? col::GOLD : s ? col::ACCENT_DK : col::DARK;
-    g.fillRoundRect(8, y, SCREEN_W - 16, h - 6, 8, bg);
-    if (s) g.drawRoundRect(8, y, SCREEN_W - 16, h - 6, 8, col::ACCENT);
-    drawHabitIcon(g, hb, 30, y + (h - 6) / 2, 13);
-    textAt(g, 52, y + 9, 2, flash ? col::BLACK : col::WHITE, LOG_VERB[hb]);
-    char line[32];
-    habitStatusText(hb, line, sizeof line);
-    uint16_t lc = flash ? col::BLACK : habitDue(hb) ? col::WARN : met ? col::GOOD : col::GREY;
-    textAt(g, 52, y + 30, 1, lc, line);
-    if (habitDue(hb)) textRight(g, SCREEN_W - 18, y + 30, 1, flash ? col::BLACK : col::WARN, HABIT_NEED[hb]);
-    else if (met) textRight(g, SCREEN_W - 18, y + 30, 1, flash ? col::BLACK : col::GOOD, "Done!");
-    if (!timedHabit(hb)) {  // a progress bar toward the goal
-      int bw = SCREEN_W - 70 - 18, fill = c.goal ? bw * (habitToday(hb) > c.goal ? c.goal : habitToday(hb)) / c.goal : 0;
-      g.fillRect(52, y + 42, bw, 3, col::MID);
-      g.fillRect(52, y + 42, fill, 3, met ? col::GOOD : col::ACCENT);
-    }
+  // Where item i's bubble is drawn (screen), for the effects.
+  void spotOn(int i, int &x, int &y) {
+    x = HABIT_SPOT[room][spotOf[i]][0];
+    y = HABIT_SPOT[room][spotOf[i]][1] + HUD_H - 40;
+  }
+  Spot spotFor(int i) {
+    HabitID h = items[i];
+    bool met = !timedHabit(h) && habitToday(h) >= habitConfig(h).goal;
+    return {(uint8_t)h, HABIT_SPOT[room][spotOf[i]][0], HABIT_SPOT[room][spotOf[i]][1], habitDue(h), met};
   }
 
   // The effect after a log: bubbles (bathe), glints (teeth), dust puffs and sparkle (tidy),
-  // or the icon floating up with "+1" (kitchen).
-  void drawFx(Canvas &g, int rowY) {
+  // or "+1" rising out of the bubble (kitchen).
+  void drawFx(Canvas &g) {
     uint32_t t = nowMs - fxAt;
     float k = t / (float)FX_MS;
+    int bx, by;
+    spotOn(sel, bx, by);
     if (fxH == HABIT_SHOWER) {
       for (int i = 0; i < 14; i++) {
         int x = 20 + (i * 37) % (SCREEN_W - 40) + (int)(6 * sinf(t / 150.0f + i));
-        int y = HINT_Y - 10 - (int)((t * (0.12f + (i % 4) * 0.03f))) - (i * 13) % 40;
-        if (y < BODY_Y) continue;
+        int y = CAP_Y - 10 - (int)((t * (0.12f + (i % 4) * 0.03f))) - (i * 13) % 40;
+        if (y < HUD_H + 36) continue;
         int r = 3 + i % 4;
         g.drawCircle(x, y, r, col::WHITE);
         g.drawPixel(x - r / 2, y - r / 2, col::WHITE);
       }
     } else if (fxH == HABIT_TEETH) {
-      drawSparkles(g, SCREEN_W / 2, 200, t);
+      drawSparkles(g, bx, by, t);
     } else if (fxH == HABIT_TIDY) {
       for (int i = 0; i < 8; i++) {  // dust swept off to the side
         int x = (int)(SCREEN_W / 2 + (i - 4) * 14 + k * 200 * ((i % 2) ? 1 : -1));
         int y = 220 - (int)(k * 40) + (i * 7) % 20;
         g.fillCircle(x, y, 5 - (int)(k * 4), col::GREY);
       }
-      drawSparkles(g, SCREEN_W / 2, 200, t);
-    } else {  // the row's icon bounces and "+1" rises beside the count
-      int bounce = (int)(5 * sinf(3.14159f * (k < 0.4f ? k / 0.4f : 1)));
-      drawHabitIcon(g, fxH, 30, rowY + 25 - bounce, 13 + bounce / 2);
-      char line[32];
-      habitStatusText(fxH, line, sizeof line);
-      textAt(g, 52 + textW(line, 1) + 6, rowY + 30 - (int)(k * 10), 1, col::GOLD, "+1");
+      drawSparkles(g, SCREEN_W / 2, 180, t);
+    } else {
+      textOutlined(g, bx - 10, by - 34 - (int)(k * 22), 2, col::GOLD, INK, "+1");
     }
   }
 
   void drawToast(Canvas &g) {
-    int y = HINT_Y - 34;
-    g.fillRoundRect(16, y, SCREEN_W - 32, 28, 8, col::HUD);
-    g.drawRoundRect(16, y, SCREEN_W - 32, 28, 8, undone ? col::MID : col::GOOD);
-    if (undone) { textCentre(g, y + 10, 1, col::WHITE, "Undone"); return; }
-    textAt(g, 26, y + 10, 1, col::WHITE, goalHit ? "Goal reached!" : LOG_DONE[toastH]);
-    textRight(g, SCREEN_W - 26, y + 10, 1, col::GOLD, "A: undo");
-    int w = (SCREEN_W - 48) * (int)(TOAST_MS - (nowMs - toastAt)) / (int)TOAST_MS;  // time left
-    if (w > 0) g.fillRect(24, y + 23, w, 2, col::GOOD);
+    if (undone) { drawCaption(g, "Undone", nullptr, 0, "Nothing was logged"); return; }
+    drawCaption(g, goalHit ? "Goal reached!" : LOG_DONE[toastH], "A: undo", col::GOLD, nullptr);
+    int w = (SCREEN_W - 40) * (int)(TOAST_MS - (nowMs - toastAt)) / (int)TOAST_MS;  // time left
+    if (w > 0) g.fillRect(20, CAP_Y + 29, w, 3, 0x87F0);
   }
 
   void drawEdit(Canvas &g) {
@@ -932,30 +1087,36 @@ struct HabitRoomScreen : Screen {
   }
 
   void draw(Canvas &g) override {
-    drawTitle(g, ROOM_NAMES[room]);
     if (room == R_LIVING && habitMessy()) drawMessOverlay(g);
+    drawRoomTag(g, ROOM_NAMES[room]);
     if (!n) {
-      textCentre(g, 130, 2, col::GREY, "Nothing to do here");
-      textCentre(g, 155, 1, col::GREY, "(turn habits on in the Attic)");
-      drawHint(g, "A: back");
+      drawCaption(g, "Nothing to do", nullptr, 0, "Turn habits on in the Attic");
+      drawKeys(g, "A", "back");
       return;
     }
-    const int RH = 56;
-    int y0 = BODY_Y + 8, fxRow = y0;
-    for (int i = 0; i < n; i++) {
-      drawRowFor(g, i, y0 + i * RH, RH);
-      if (items[i] == fxH) fxRow = y0 + i * RH;
+    Spot sp[3];
+    for (int i = 0; i < n; i++) sp[i] = spotFor(i);
+    drawSpots(g, sp, n, sel, view.pop(), nowMs);
+    if (fxH != HABIT_NONE && !editing) drawFx(g);
+    if (editing) {
+      drawEdit(g);
+      drawKeys(g, "turn", "change", "click", "save", "A", "cancel");
+      return;
     }
-    if (room == R_LIVING) {  // spec 14.6
-      if (habitMessy()) textCentre(g, y0 + RH + 10, 2, col::WARN, "What a mess!");
-      char s[32];
-      snprintf(s, sizeof s, "Last tidied: %s", daysAgoText(habitLastTs(HABIT_TIDY)));
-      textCentre(g, y0 + RH + 34, 1, col::GREY, s);
+    if (toastOn) drawToast(g);
+    else {
+      HabitID h = cur();
+      const HabitConfig &c = habitConfig(h);
+      char line[32];
+      habitStatusText(h, line, sizeof line);
+      bool met = !timedHabit(h) && habitToday(h) >= c.goal;
+      const char *tag = habitDue(h) ? HABIT_NEED[h] : met ? "Done!" : nullptr;
+      uint16_t tc = habitDue(h) ? 0xFE68 : 0x87F0;
+      if (timedHabit(h)) drawCaption(g, LOG_VERB[h], tag, tc, line);
+      else drawCaption(g, LOG_VERB[h], tag, tc, line, c.goal, habitToday(h));
     }
-    if (fxH != HABIT_NONE && !editing) drawFx(g, fxRow);
-    if (editing) drawEdit(g);
-    else if (toastOn) drawToast(g);
-    drawHint(g, n > 1 ? "Turn: pick   Click: log it" : "Click: log it", "B: edit by hand   A: back");
+    if (n > 1) drawKeys(g, "turn", "pick", "click", "log it", "B", "edit", "A", "back");
+    else drawKeys(g, "click", "log it", "B", "edit", "A", "back");
   }
 } habitRoomScreen;
 
@@ -1057,9 +1218,12 @@ struct SleepPickScreen : Screen {
 
 struct BedroomScreen : Screen {
   int sel = 0;
+  RoomView view;
   BedroomScreen() : Screen("Bedroom") {}
   int houseRoom() const override { return R_BEDROOM; }
-  void enter() override { sel = 0; }
+  int backdropDim() const override { return 0; }
+  void enter() override { sel = 0; view.reset(); }
+  bool animate(uint32_t now) override { return view.tick(now); }
   bool event(Ev e) override {
     if (e == EV_CW || e == EV_CCW) { sel ^= 1; return true; }
     if (e == EV_CLICK) {
@@ -1069,19 +1233,17 @@ struct BedroomScreen : Screen {
     return false;
   }
   void draw(Canvas &g) override {
-    drawTitle(g, "Bedroom");
-    drawRow(g, BODY_Y + 10, sel == 0, false, "Put to sleep", nullptr);
-    drawRow(g, BODY_Y + 10 + ROW_H, sel == 1, false, "Wardrobe", "step 6");
-    char a[12], b[12], line[48];
-    fmtClockMin(petWakeMinute(), a, sizeof a);
-    fmtClockMin(petSleepMinute(), b, sizeof b);
-    snprintf(line, sizeof line, "Awake %s - %s", a, b);
-    textCentre(g, 150, 1, col::GREY, line);
-    int n = petSchedule().n;
-    snprintf(line, sizeof line, n ? "learned from the last %d night%s" : "(the usual hours until it learns yours)", n,
-             n == 1 ? "" : "s");
-    textCentre(g, 164, 1, col::GREY, line);
-    drawHint(g, "Turn: pick   Click: go", "A: back");
+    drawRoomTag(g, "Bedroom");
+    Spot sp[2] = {{IC_MOON, 146, 164, false, false}, {IC_SHIRT, 87, 176, false, false}};
+    drawSpots(g, sp, 2, sel, view.pop(), view.now);
+    if (sel == 0) {
+      char a[12], b[12], line[40];
+      fmtClockMin(petWakeMinute(), a, sizeof a);
+      fmtClockMin(petSleepMinute(), b, sizeof b);
+      snprintf(line, sizeof line, "Usually awake %s - %s", a, b);
+      drawCaption(g, "Put to sleep", nullptr, 0, line);
+    } else drawCaption(g, "Wardrobe", "Soon", 0xCE7F, "Opens with the market");
+    drawKeys(g, "turn", "pick", "click", sel == 0 ? "go" : "-", "A", "back");
   }
 } bedroomScreen;
 
@@ -1214,9 +1376,12 @@ struct LibraryScreen : Screen {
   int sel = 0;
   bool editing = false;
   int editVal = 0;
+  RoomView view;
   LibraryScreen() : Screen("Library") {}
   int houseRoom() const override { return R_LIBRARY; }
-  void enter() override { sel = 0; editing = false; }
+  int backdropDim() const override { return 0; }
+  void enter() override { sel = 0; editing = false; view.reset(); }
+  bool animate(uint32_t now) override { return view.tick(now); }
   bool event(Ev e) override {
     if (editing) {
       if (e == EV_CW && editVal < 600) editVal += 5;
@@ -1234,13 +1399,20 @@ struct LibraryScreen : Screen {
     return false;
   }
   void draw(Canvas &g) override {
-    drawTitle(g, "Library");
-    char v[16];
-    drawRow(g, BODY_Y + 10, sel == 0, false, "Focus timer", focusScreen.acc ? "paused" : nullptr);
-    snprintf(v, sizeof v, "%d min", editing ? editVal : habitToday(HABIT_FOCUS));
-    drawRow(g, BODY_Y + 10 + ROW_H, sel == 1, editing, "Focus today", v);
-    drawRow(g, BODY_Y + 10 + 2 * ROW_H, sel == 2, false, "Books", "later");
-    drawHint(g, editing ? "Turn: 5 min   Click: save" : "Turn: pick   Click: go", editing ? "A: cancel" : "A: back");
+    drawRoomTag(g, "Library");
+    bool due = habitDue(HABIT_FOCUS);
+    Spot sp[3] = {{HABIT_FOCUS, 142, 177, due, false}, {IC_CLOCK, 198, 136, false, false}, {IC_BOOK, 65, 138, false, false}};
+    drawSpots(g, sp, 3, sel, view.pop(), view.now);
+    char v[32];
+    if (sel == 0) drawCaption(g, "Focus timer", focusScreen.acc ? "Paused" : due ? "To do" : nullptr,
+                              focusScreen.acc ? 0xCE7F : 0xFE68, "Stopwatch or countdown");
+    else if (sel == 1) {
+      if (editing) snprintf(v, sizeof v, "< %d min >", editVal);
+      else snprintf(v, sizeof v, "%d min so far", habitToday(HABIT_FOCUS));
+      drawCaption(g, "Focus today", editing ? "Editing" : nullptr, col::GOLD, v);
+    } else drawCaption(g, "Books", "Later", 0xCE7F, "The e-reader comes last");
+    if (editing) drawKeys(g, "turn", "5 min", "click", "save", "A", "cancel");
+    else drawKeys(g, "turn", "pick", "click", sel == 2 ? "-" : sel == 1 ? "edit" : "go", "A", "back");
   }
 } libraryScreen;
 
@@ -1256,7 +1428,7 @@ struct FloorPlanScreen : Screen {
       else if (r == R_KITCHEN || r == R_BATHROOM || r == R_LIVING) { habitRoomScreen.room = r; app_push(&habitRoomScreen); }
       else if (r == R_BEDROOM) app_push(&bedroomScreen);
       else if (r == R_LIBRARY) app_push(&libraryScreen);
-      zoomRoom(r, true);  // fly in over it
+      zoomRoom(r, true, app_top()->backdropDim());  // fly in over it
       return true;
     }
     return false;
@@ -1307,7 +1479,8 @@ struct FloorPlanScreen : Screen {
 struct ZoomScreen : Screen {
   static const uint32_t FULL_MS = 650;  // the whole way
   int slot = HOME_SLOT;  // which room's opening
-  bool dim = false;      // into a room's menu: the room dims at the end, as behind the menu
+  bool dim = false;      // into a room's menu (not Home): the room dims at the end, as behind it
+  int dimTo = 0;
   bool gliding = false;
   float t = 0, from = 0, to = 0;
   uint32_t t0 = 0, ms = 0;
@@ -1345,8 +1518,8 @@ struct ZoomScreen : Screen {
     frames++;
     uint32_t d0 = hal_millis();
     zoomDraw(g, light, t, slot);
-    if (slot == HOME_SLOT) drawHomePet(g, light, t);
-    if (dim && t > DIM_FROM) washColor(g, BACKDROP_COL, (int)(BACKDROP_A * (t - DIM_FROM) / (1 - DIM_FROM)));
+    drawRoomPet(g, light, slot, t, gliding && to < from);  // walks in, or back out
+    if (dim && t > DIM_FROM) washColor(g, BACKDROP_COL, (int)(dimTo * (t - DIM_FROM) / (1 - DIM_FROM)));
     drawMs += hal_millis() - d0;
     drawHint(g, "");
   }
@@ -1371,25 +1544,26 @@ void zoomGlide(float from, float to) {
   zoomScreen.glideTo(to);
 }
 
-void zoomRoom(int slot, bool in) {
+void zoomRoom(int slot, bool in, int dimA) {
   if (slot < 0 || slot >= 6) return;  // the front door has no room to fly into (yet)
   if (zoomBusy()) zoomHide();
   app_push(&zoomScreen);
   zoomScreen.slot = slot;
   zoomScreen.dim = true;
+  zoomScreen.dimTo = dimA;
   zoomScreen.t = in ? 0 : 1;
   zoomScreen.glideTo(in ? 1 : 0);
 }
 bool zoomInRoom() { return zoomBusy() && zoomScreen.dim; }
 
 // Behind a room's menus: the room itself, dimmed (the Living Room with the pet in it).
-void drawBackdrop(Canvas &g, int slot) {
+void drawBackdrop(Canvas &g, int slot, int dimA) {
   static const RoomKind KIND[6] = {RK_BEDROOM, RK_BATHROOM, RK_KITCHEN, RK_ATTIC, RK_LIVING, RK_LIBRARY};
   if (slot < 0 || slot >= 6) return;
   Light light = app_time_ok() ? lightAt(app_now()) : LIGHT_DAY;
   roomDrawFull(g, light, KIND[slot]);
-  if (slot == HOME_SLOT) drawHomePet(g, light, 1);
-  washColor(g, BACKDROP_COL, BACKDROP_A);
+  drawRoomPet(g, light, slot, 1, false);
+  washColor(g, BACKDROP_COL, dimA);
 }
 
 void zoomHide() {
@@ -1507,7 +1681,8 @@ struct SettingsScreen : Screen {
   bool editing = false;
   SettingsScreen() : Screen("Attic: Settings") {}
   int houseRoom() const override { return R_ATTIC; }
-  void enter() override { sel = 0; editing = false; }
+  int backdropDim() const override { return 90; }
+  void enter() override { sel = 0; editing = false; scroll = 0; lastT = 0; }
   void leave() override { settingsSave(); }
 
   void change(int dir) {
@@ -1539,26 +1714,100 @@ struct SettingsScreen : Screen {
     }
     return false;
   }
+  // ---- the wooden sign (style D): hung on the wall, longer than the screen; it slides up as the
+  // choice moves down. Content rows are counted from the board's top.
+  static const int BOARD_Y = 54, HEAD_H = 46, ROW = 34, FOOT_H = 40, BX = 14, BW = SCREEN_W - 28;
+  static int contentH() { return HEAD_H + COUNT * ROW + FOOT_H; }
+  float scroll = 0;
+  uint32_t lastT = 0;
+  int targetScroll() const {
+    int maxS = contentH() + 6 - (HINT_Y - BOARD_Y);
+    int t = HEAD_H + sel * ROW + ROW / 2 + BOARD_Y - 170;
+    return t < 0 ? 0 : t > maxS ? maxS : t;
+  }
+  bool animate(uint32_t now) override {
+    uint32_t dt = lastT ? now - lastT : 16;
+    lastT = now;
+    float d = targetScroll() - scroll;
+    if (d > -0.5f && d < 0.5f) { if (scroll != (float)targetScroll()) { scroll = targetScroll(); return true; } return false; }
+    float k = dt / 70.0f;
+    scroll += d * (k > 1 ? 1 : k);
+    return true;
+  }
+  static void plank(Canvas &g, int y, int h, int tone, bool sel) {
+    static const uint8_t T[3][3] = {{196, 130, 72}, {182, 116, 62}, {208, 144, 84}};
+    int r = T[tone % 3][0], gg = T[tone % 3][1], b = T[tone % 3][2];
+    if (sel) { r = 238; gg = 196; b = 132; }
+    uint16_t base = rgb565(r, gg, b), hi = rgb565(r + (255 - r) / 4, gg + (255 - gg) / 4, b + (255 - b) / 4),
+             grain = rgb565(r * 3 / 4, gg * 3 / 4, b * 3 / 4);
+    g.fillRect(BX + 2, y, BW - 4, h, base);
+    g.fillRect(BX + 2, y, BW - 4, 1, hi);
+    g.fillRect(BX + 2, y + h - 1, BW - 4, 1, rgb565(100, 56, 26));
+    for (int k = 0; k < 5; k++) {  // grain, the same each time for a plank
+      int gx = BX + 12 + (k * 47 + tone * 29) % (BW - 50), gy = y + 5 + (k * 11 + tone * 5) % (h > 12 ? h - 10 : 1);
+      g.fillRect(gx, gy, 16 + (k % 3) * 7, 1, grain);
+    }
+    for (int k = 0; k < 2; k++) {  // nails
+      int nx = k ? BX + BW - 9 : BX + 7, ny = y + h / 2;
+      g.fillCircle(nx, ny, 2, rgb565(80, 80, 92));
+      g.drawPixel(nx - 1, ny - 1, col::WHITE);
+    }
+  }
+  void row(Canvas &g, int i, int y, const char *label, const char *value, bool canEdit) {
+    bool s = i == sel, ed = s && editing && canEdit;
+    plank(g, y, ROW, i, s);
+    const uint16_t WOOD_INK = rgb565(70, 34, 10);
+    textOutlined(g, BX + 16, y + 9, 2, s ? col::WHITE : col::CREAM, WOOD_INK, label);
+    if (value) {
+      char v[28];
+      snprintf(v, sizeof v, ed ? "< %s >" : "%s", value);
+      textOutlined(g, BX + BW - 16 - textW(v, 1), y + 13, 1, ed ? col::GOLD : col::WHITE, WOOD_INK, v);
+    }
+    if (s) {  // the pointer
+      int px = 3, py = y + ROW / 2;
+      g.fillTriangle(px - 1, py - 9, px - 1, py + 9, px + 11, py, INK);
+      g.fillTriangle(px + 1, py - 6, px + 1, py + 6, px + 8, py, col::WHITE);
+      g.drawRect(BX + 1, y, BW - 2, ROW, col::GOLD);
+    }
+  }
   void draw(Canvas &g) override {
-    drawTitle(g, title);
+    int top = BOARD_Y - (int)(scroll + 0.5f);
+    // the rope up to a hook
+    const uint16_t ROPE = rgb565(150, 110, 60), ROPE_DK = rgb565(90, 60, 30);
+    int hy = top - 26;
+    g.drawLine(SCREEN_W / 2, hy, BX + 26, top + 2, ROPE_DK); g.drawLine(SCREEN_W / 2 + 1, hy, BX + 27, top + 2, ROPE);
+    g.drawLine(SCREEN_W / 2, hy, BX + BW - 26, top + 2, ROPE_DK); g.drawLine(SCREEN_W / 2 - 1, hy, BX + BW - 27, top + 2, ROPE);
+    g.fillCircle(SCREEN_W / 2, hy, 4, col::GOLD);
+    g.drawCircle(SCREEN_W / 2, hy, 4, INK);
+    // the board: its shadow, edges, then planks
+    int H = contentH() + 60;  // runs on past the last plank, off the screen
+    g.fillRect(BX + 4, top + 5, BW, H, rgb565(40, 26, 20));
+    g.fillRoundRect(BX, top, BW, H, 6, INK);
+    plank(g, top + 2, HEAD_H - 2, 2, false);
+    const uint16_t WOOD_INK = rgb565(70, 34, 10);
+    textCentreOutlined(g, top + 9, 2, col::CREAM, WOOD_INK, "ATTIC");
+    textCentreOutlined(g, top + 29, 1, col::CREAM, WOOD_INK, "Settings");
     char v[16];
-    int y = BODY_Y + 8;
+    int y = top + HEAD_H;
     snprintf(v, sizeof v, "%d%%", settings.brightness);
-    drawRow(g, y, sel == NAME, false, "Pet name", petAlive() ? petName() : "-");
-    drawRow(g, y += ROW_H, sel == HABITS, false, "Habits", ">");
-    drawRow(g, y += ROW_H, sel == BRIGHT, editing && sel == BRIGHT, "Brightness", v);
-    drawRow(g, y += ROW_H, sel == SLEEP, editing && sel == SLEEP, "Screen off", SLEEP_NAMES[settings.sleepIdx]);
-    drawRow(g, y += ROW_H, sel == BKEY, editing && sel == BKEY, "B button", B_ACTION_NAMES[settings.bAction]);
-    drawRow(g, y += ROW_H, sel == CLOCK, editing && sel == CLOCK, "Clock", settings.clock24 ? "24 h" : "12 h");
-    drawRow(g, y += ROW_H, sel == SETTIME, false, "Date & time", ">");
+    row(g, NAME, y, "Pet name", petAlive() ? petName() : "-", false);
+    row(g, HABITS, y += ROW, "Habits", ">", false);
+    row(g, BRIGHT, y += ROW, "Brightness", v, true);
+    row(g, SLEEP, y += ROW, "Screen off", SLEEP_NAMES[settings.sleepIdx], true);
+    row(g, BKEY, y += ROW, "B button", B_ACTION_NAMES[settings.bAction], true);
+    row(g, CLOCK, y += ROW, "Clock", settings.clock24 ? "24 h" : "12 h", true);
+    row(g, SETTIME, y += ROW, "Date & time", ">", false);
+    y += ROW;
+    plank(g, y, FOOT_H, 1, false);
     char bat[32];
     int mv = hal_battery_mv();
     if (mv > 0) snprintf(bat, sizeof bat, "Battery %d.%02d V", mv / 1000, mv % 1000 / 10);
     else snprintf(bat, sizeof bat, "Battery: unknown");
-    textCentre(g, 260, 1, col::GREY, bat);
-    textCentre(g, 274, 1, col::MID, "Tama v0.3");
-    if (editing) drawHint(g, "Turn: change value", "Click or A: done");
-    else drawHint(g, "Turn: move   Click: change", "A: back");
+    textCentreOutlined(g, y + 9, 1, col::CREAM, WOOD_INK, bat);
+    textCentreOutlined(g, y + 23, 1, col::CREAM, WOOD_INK, "Tama v0.3");
+    for (int k = 0; k < 3; k++) plank(g, y + FOOT_H + k * ROW, ROW, k + 1, false);  // more board below
+    if (editing) drawKeys(g, "turn", "change", "click", "done", "A", "done");
+    else drawKeys(g, "turn", "move", "click", "change", "A", "back");
   }
 } settingsScreen;
 

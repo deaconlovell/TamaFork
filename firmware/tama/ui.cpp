@@ -127,3 +127,33 @@ void textOutlined(Canvas &g, int x, int y, int size, uint16_t c, uint16_t outlin
 void textCentreOutlined(Canvas &g, int y, int size, uint16_t c, uint16_t outline, const char *s) {
   textOutlined(g, (SCREEN_W - textW(s, size)) / 2, y, size, c, outline, s);
 }
+
+// The hint bar as button pictures: the knob (turn), the knob pressed (click), A and B.
+static void keyChip(Canvas &g, int &x, int y, const char *key, const char *label) {
+  if (!key || !label) return;
+  int cx = x + 6, cy = y + 6;
+  if (!strcmp(key, "turn") || !strcmp(key, "click")) {
+    g.fillCircle(cx, cy, 6, col::WHITE);
+    g.fillCircle(cx, cy, 4, 0x4A69);
+    if (!strcmp(key, "turn")) g.fillRect(cx, cy - 6, 1, 4, col::WHITE);  // the knob's notch
+    else g.fillCircle(cx, cy, 2, col::WHITE);                             // pressed in
+  } else {
+    g.fillCircle(cx, cy, 6, key[0] == 'A' ? 0xFB6F : 0x7E5F);
+    g.drawCircle(cx, cy, 6, col::WHITE);
+    textAt(g, cx - 2, cy - 3, 1, col::BLACK, key);
+  }
+  x += 16;
+  textAt(g, x, y + 3, 1, col::WHITE, label);
+  x += textW(label, 1) + 9;
+}
+
+void drawKeys(Canvas &g, const char *k1, const char *l1, const char *k2, const char *l2, const char *k3,
+              const char *l3, const char *k4, const char *l4) {
+  g.fillRect(0, HINT_Y, SCREEN_W, SCREEN_H - HINT_Y, 0x18A5);
+  g.fillRect(0, HINT_Y, SCREEN_W, 1, 0x39AB);
+  int x = 5, y = HINT_Y + 6;
+  keyChip(g, x, y, k1, l1);
+  keyChip(g, x, y, k2, l2);
+  keyChip(g, x, y, k3, l3);
+  keyChip(g, x, y, k4, l4);
+}

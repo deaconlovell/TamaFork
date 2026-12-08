@@ -53,7 +53,7 @@ void app_pop() {
   hal_log("[ui] back to %s\n", app_top()->title);
   dirty = true;
   // left a room for the dollhouse: fly back out of it
-  if (!homing && depth == 1 && stack[0] == scrFloorPlan && s->houseRoom() >= 0) zoomRoom(s->houseRoom(), false);
+  if (!homing && depth == 1 && stack[0] == scrFloorPlan && s->houseRoom() >= 0) zoomRoom(s->houseRoom(), false, s->backdropDim());
 }
 
 // animate: fly between the dollhouse and Home (not when waking up)
@@ -191,7 +191,7 @@ static void render() {
   Screen *top = app_top();
   // inside a room opened from the dollhouse, its menus sit over the room, dimmed
   if (depth > 1 && stack[0] == scrFloorPlan && stack[1]->houseRoom() >= 0 && !zoomBusy())
-    drawBackdrop(g, stack[1]->houseRoom());
+    drawBackdrop(g, stack[1]->houseRoom(), top->backdropDim());
   top->draw(g);
   if (top->showHud()) drawHud(g);
   hal_present();
