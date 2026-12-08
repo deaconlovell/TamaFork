@@ -16,6 +16,7 @@ static void help() {
   Serial.println(
       "Commands:\n"
       "  cw | ccw | click | a | b | zin | zout   pretend to use the controls\n"
+      "  zs+ | zs- | zend                       a click of hold + turn, and letting go\n"
       "  time YYYY-MM-DD HH:MM:SS                set the clock\n"
       "  sleep                                   screen off now\n"
       "  pet | pet day N | pet new | name X      the pet\n"
@@ -51,7 +52,8 @@ static void handle(String s) {
   Serial.printf("> %s\n", s.c_str());
   static const struct { const char *name; Ev ev; } evs[] = {
       {"cw", EV_CW}, {"ccw", EV_CCW}, {"click", EV_CLICK}, {"a", EV_A},
-      {"b", EV_B},   {"zin", EV_ZOOM_IN}, {"zout", EV_ZOOM_OUT}, {"long", EV_LONG_CLICK}};
+      {"b", EV_B},   {"zin", EV_ZOOM_IN}, {"zout", EV_ZOOM_OUT}, {"long", EV_LONG_CLICK},
+      {"zs+", EV_ZOOM_STEP_IN}, {"zs-", EV_ZOOM_STEP_OUT}, {"zend", EV_ZOOM_END}};
   for (auto &e : evs)
     if (s == e.name) { app_inject(e.ev); return; }
   if (s == "pet") {

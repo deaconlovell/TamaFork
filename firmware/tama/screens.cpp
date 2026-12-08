@@ -1290,32 +1290,41 @@ struct FloorPlanScreen : Screen {
 } floorPlan;
 
 // ---------------------------------------------------------------- the zoom between them
-// Flies into the dollhouse's Living Room window (Home) or back out of it. Sits on top of the
-// zoom level it is going to and leaves itself when done; input waits until then.
+// Flies into the dollhouse's Living Room window (Home) or back out of it. t: 0 = the dollhouse,
+// 1 = Home. Either held where the knob put it (a step per click), or gliding to a place and then
+// leaving itself. It sits on top of the zoom level; other input waits.
 struct ZoomScreen : Screen {
-  static const uint32_t MS = 650;
-  bool in = true;  // true: dollhouse -> Home
-  uint32_t t0 = 0;
-  float t = 0;
+  static const uint32_t FULL_MS = 650;  // the whole way
+  bool gliding = false;
+  float t = 0, from = 0, to = 0;
+  uint32_t t0 = 0, ms = 0;
   int frames = 0;  // drawn, for the log: how smooth it is on the board
   uint32_t drawMs = 0;
   ZoomScreen() : Screen("Zoom") {}
   bool zoomable() const override { return false; }
-  void enter() override { t0 = 0; t = in ? 0 : 1; frames = 0; drawMs = 0; }
-  bool event(Ev e) override {  // another zoom: skip to the end and take it from there
-    if (e == EV_ZOOM_IN || e == EV_ZOOM_OUT) { app_pop(); app_inject(e); }
-    return true;
+  void enter() override { frames = 0; drawMs = 0; }
+  bool event(Ev e) override { (void)e; return true; }
+  void glideTo(float target) {
+    gliding = true;
+    from = t;
+    to = target;
+    t0 = 0;
+    float d = to > from ? to - from : from - to;
+    ms = (uint32_t)(FULL_MS * d);
+    if (ms < 120) ms = 120;
   }
   bool animate(uint32_t now) override {
+    if (!gliding) return false;
     if (!t0) t0 = now;
-    float u = (now - t0) / (float)MS;
+    float u = (now - t0) / (float)ms;
     if (u >= 1) {
-      hal_log("[zoom] %d frames in %u ms, drawing took %u ms\n", frames, (unsigned)MS, (unsigned)drawMs);
+      hal_log("[zoom] %d frames, drawing took %u ms\n", frames, (unsigned)drawMs);
+      gliding = false;
       app_pop();
       return true;
     }
     float e = u * u * (3 - 2 * u);  // ease in and out
-    t = in ? e : 1 - e;
+    t = from + (to - from) * e;
     return true;
   }
   void draw(Canvas &g) override {
@@ -1329,10 +1338,26 @@ struct ZoomScreen : Screen {
   }
 } zoomScreen;
 
-void zoomTransition(bool in) {
-  zoomScreen.in = in;
-  app_push(&zoomScreen);
+bool zoomBusy() { return app_top() == &zoomScreen; }
+bool zoomGliding() { return zoomBusy() && zoomScreen.gliding; }
+
+void zoomShow(float t) {
+  if (!zoomBusy()) app_push(&zoomScreen);
+  zoomScreen.gliding = false;
+  zoomScreen.t = t;
+  app_dirty();
 }
+
+void zoomGlide(float from, float to) {
+  if (!zoomBusy()) { app_push(&zoomScreen); zoomScreen.t = from; }
+  zoomScreen.glideTo(to);
+}
+
+void zoomHide() {
+  if (zoomBusy()) { zoomScreen.gliding = false; app_pop(); }
+}
+
+void zoomTransition(bool in) { zoomGlide(in ? 0 : 1, in ? 1 : 0); }
 
 // ---------------------------------------------------------------- zoomed in (step 5)
 struct PlaceholderScreen : Screen {

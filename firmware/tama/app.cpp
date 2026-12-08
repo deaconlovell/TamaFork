@@ -66,7 +66,9 @@ static void setZoom(int z, bool animate = false) {
   if (animate && depth == 1 && from + z == 1) zoomTransition(z == 1);  // floor plan <-> Home
 }
 
+static int zoomP;
 void app_home() {
+  zoomP = 0;
   while (depth > 1) app_pop();
   setZoom(1);
 }
@@ -100,7 +102,42 @@ static void doBShortcut() {
   }
 }
 
+// Hold + turn: the zoom follows the knob a click at a time. zoomP counts the clicks toward the next
+// level (+ in, - out); at ZOOM_CLICKS the level changes. Let go part-way and it finishes if at
+// least half-way there, else slides back. Only the floor plan <-> Home zoom has pictures so far.
+static bool zoomPictured(int from, int p) { return (from == 1 && p < 0) || (from == 0 && p > 0); }
+static float zoomPos(int from, int p) {  // 0 = the dollhouse, 1 = Home
+  return from == 1 ? 1 - (float)-p / InputDecoder::ZOOM_CLICKS : (float)p / InputDecoder::ZOOM_CLICKS;
+}
+
+static void zoomInput(Ev e) {
+  if (!zoomBusy() && !(depth == 1 && app_top()->zoomable())) { zoomP = 0; return; }
+  if (e == EV_ZOOM_END) {
+    if (zoomP && zoomPictured(zoomIdx, zoomP)) {
+      bool go = 2 * (zoomP < 0 ? -zoomP : zoomP) >= InputDecoder::ZOOM_CLICKS;
+      float here = zoomPos(zoomIdx, zoomP), back = zoomIdx == 1 ? 1.f : 0.f;
+      if (go) setZoom(zoomIdx + (zoomP > 0 ? 1 : -1));  // the level changes now; the picture catches up
+      zoomGlide(here, go ? 1 - back : back);
+    } else zoomHide();
+    zoomP = 0;
+    return;
+  }
+  if (zoomGliding()) zoomHide();  // still gliding from before: jump to its end
+  zoomP += e == EV_ZOOM_STEP_IN ? 1 : -1;
+  int to = zoomIdx + (zoomP > 0 ? 1 : -1);
+  if (zoomP && (to < 0 || to > 2)) { zoomP = 0; zoomHide(); return; }  // nothing further that way
+  if (zoomP >= InputDecoder::ZOOM_CLICKS || zoomP <= -InputDecoder::ZOOM_CLICKS) {
+    zoomHide();
+    setZoom(to);
+    zoomP = 0;
+    return;
+  }
+  if (zoomP && zoomPictured(zoomIdx, zoomP)) zoomShow(zoomPos(zoomIdx, zoomP));
+  else zoomHide();
+}
+
 static void dispatch(Ev e) {
+  if (e == EV_ZOOM_STEP_IN || e == EV_ZOOM_STEP_OUT || e == EV_ZOOM_END) { zoomInput(e); dirty = true; return; }
   Screen *top = app_top();
   if (top->event(e)) { dirty = true; return; }
   if (e == EV_LONG_CLICK) { dispatch(EV_CLICK); return; }  // screens without a long click: a normal click
@@ -112,7 +149,8 @@ static void dispatch(Ev e) {
     case EV_B: doBShortcut(); break;
     case EV_ZOOM_IN:
     case EV_ZOOM_OUT:
-      if (depth == 1 && top->zoomable()) setZoom(zoomIdx + (e == EV_ZOOM_IN ? 1 : -1), true);
+      if (zoomBusy()) zoomHide();
+      if (app_depth() == 1 && app_top()->zoomable()) setZoom(zoomIdx + (e == EV_ZOOM_IN ? 1 : -1), true);
       break;
     default: break;
   }

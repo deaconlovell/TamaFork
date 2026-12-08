@@ -19,5 +19,10 @@ extern Screen *scrBedroom, *scrSleepPick, *scrGoodnight;  // put the pet to bed
 extern Screen *scrSetup;                                  // the very first time (spec 8.1)
 extern Screen *scrLibrary, *scrFocus;                     // the focus timer
 
-// The fly-in/fly-out between the dollhouse and Home (in = toward Home).
-void zoomTransition(bool in);
+// The fly-in/fly-out between the dollhouse (t = 0) and Home (t = 1).
+void zoomTransition(bool in);              // the whole way, gliding
+void zoomShow(float t);                    // held at t (a step of the knob)
+void zoomGlide(float from, float to);      // glide, then leave
+void zoomHide();
+bool zoomBusy();                           // on screen now
+bool zoomGliding();

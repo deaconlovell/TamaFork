@@ -123,18 +123,12 @@ static void testDecoder() {
   CHECK(in.next() == EV_NONE);                                     // ...no click yet
   t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
   CHECK(in.next() == EV_CLICK);                                    // click on release
-  in.update(t, 0, BTN_PUSH); t += 25; in.update(t, 3, BTN_PUSH);   // hold + a 3-click nudge
-  CHECK(in.next() == EV_NONE);                                     // not enough to zoom
-  in.update(t, -1, BTN_PUSH); in.update(t, 3, BTN_PUSH);           // turning back starts over...
-  CHECK(in.next() == EV_NONE);
-  in.update(t, 1, BTN_PUSH);                                       // ...so the 4th click this way zooms
-  CHECK(in.next() == EV_ZOOM_IN);
-  in.update(t, 8, BTN_PUSH);                                       // 8 more = two more steps
-  CHECK(in.next() == EV_ZOOM_IN);
-  CHECK(in.next() == EV_ZOOM_IN);
-  CHECK(in.next() == EV_NONE);
+  in.update(t, 0, BTN_PUSH); t += 25; in.update(t, 2, BTN_PUSH);   // hold + turn: a zoom step per click
+  CHECK(in.next() == EV_ZOOM_STEP_IN && in.next() == EV_ZOOM_STEP_IN && in.next() == EV_NONE);
+  in.update(t, -1, BTN_PUSH);
+  CHECK(in.next() == EV_ZOOM_STEP_OUT);
   t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
-  CHECK(in.next() == EV_NONE);                                     // and no click after zooming
+  CHECK(in.next() == EV_ZOOM_END && in.next() == EV_NONE);         // let go: the end, and no click
   in.update(t, -1, 0);
   CHECK(in.next() == EV_CCW);
   // a long press without turning is a long click; a long press with a turn is still only zoom
@@ -145,7 +139,31 @@ static void testDecoder() {
   CHECK(in.next() == EV_LONG_CLICK);
   in.update(t, 0, BTN_PUSH); t += 25; in.update(t, 1, BTN_PUSH);
   t += 700; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
-  CHECK(in.next() == EV_NONE);
+  CHECK(in.next() == EV_ZOOM_STEP_IN && in.next() == EV_ZOOM_END && in.next() == EV_NONE);
+}
+
+// The zoom follows the knob: part-way shows the picture part-way; let go before half-way and it
+// slides back, from half-way on it goes through.
+static void testZoomSteps() {  // runs after testHomeWithPet: a pet on Home
+  backHome();
+  CHECK(app_top() == scrHome);
+  emu.buttons |= BTN_PUSH; run(60);
+  emu.clicks -= 1; run(40);
+  CHECK(app_top() != scrHome && app_depth() == 2);                 // a step: the zoom picture, held
+  emu.clicks += 1; run(40);
+  CHECK(app_top() == scrHome);                                     // turned back: Home again
+  emu.clicks -= 1; run(40);
+  emu.buttons &= ~BTN_PUSH; run(800);
+  CHECK(app_top() == scrHome);                                     // 1 of 4 and let go: back home
+  emu.buttons |= BTN_PUSH; run(60);
+  emu.clicks -= 2; run(40);
+  emu.buttons &= ~BTN_PUSH; run(800);
+  CHECK(app_top() == scrFloorPlan);                                // half-way: through to the floor plan
+  emu.buttons |= BTN_PUSH; run(60);
+  for (int i = 0; i < 4; i++) { emu.clicks += 1; run(40); }
+  CHECK(app_top() == scrHome);                                     // four steps: there, at once
+  emu.buttons &= ~BTN_PUSH; run(100);
+  CHECK(app_top() == scrHome);
 }
 
 // First setup: welcome, clock, habits on/off, goals, hours; then the egg. A pet from an
@@ -943,6 +961,13 @@ static void testFilms() {
     app_inject(EV_ZOOM_IN);
     film("zoom-in", 800, 50);
     CHECK(app_top() == scrHome);
+    // a click at a time: out four steps, back two, let go (it slides home), then out all the way
+    emu.buttons |= BTN_PUSH; run(60);
+    n = 0;
+    for (int k = 0; k < 3; k++) { emu.clicks -= 1; n = film("zoom-steps", 400, 50, n); }
+    for (int k = 0; k < 2; k++) { emu.clicks += 1; n = film("zoom-steps", 400, 50, n); }
+    emu.buttons &= ~BTN_PUSH; n = film("zoom-steps", 500, 50, n);
+    CHECK(app_top() == scrHome);
   }
   openRoom("Kitchen");             // log a glass of water, then three coffees to the goal
   press(BTN_PUSH);
@@ -973,6 +998,7 @@ int main(int argc, char **argv) {
   testBedAndFocus();
   testRoom();
   testHomeWithPet();
+  testZoomSteps();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

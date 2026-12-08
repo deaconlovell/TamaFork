@@ -11,6 +11,9 @@ const char *evName(Ev e) {
     case EV_ZOOM_IN: return "zoom-in";
     case EV_ZOOM_OUT: return "zoom-out";
     case EV_LONG_CLICK: return "long-click";
+    case EV_ZOOM_STEP_IN: return "zoom-step-in";
+    case EV_ZOOM_STEP_OUT: return "zoom-step-out";
+    case EV_ZOOM_END: return "zoom-end";
     default: return "none";
   }
 }
@@ -37,16 +40,13 @@ void InputDecoder::update(uint32_t now, int clicks, uint8_t raw) {
     if (pressed & BTN_A) push(EV_A);
     if (pressed & BTN_B) push(EV_B);
     if ((released & BTN_PUSH) && !pushUsed) push(now - pushedAt >= LONG_MS ? EV_LONG_CLICK : EV_CLICK);
+    if ((released & BTN_PUSH) && pushUsed) push(EV_ZOOM_END);
   }
-  // Knob: while the push is held, turning means zoom, one step per ZOOM_CLICKS
-  // clicks in the same direction (so a nudge doesn't change screens).
-  if (!(stable & BTN_PUSH)) zoomAcc = 0;
+  // Knob: while the push is held, every click is a zoom step (the app moves the picture with it)
   if (stable & BTN_PUSH) {
     if (clicks) pushUsed = true;
-    if ((clicks > 0 && zoomAcc < 0) || (clicks < 0 && zoomAcc > 0)) zoomAcc = 0;  // turned back: start over
-    zoomAcc += clicks;
-    for (; zoomAcc >= ZOOM_CLICKS; zoomAcc -= ZOOM_CLICKS) push(EV_ZOOM_IN);
-    for (; zoomAcc <= -ZOOM_CLICKS; zoomAcc += ZOOM_CLICKS) push(EV_ZOOM_OUT);
+    for (; clicks > 0; clicks--) push(EV_ZOOM_STEP_IN);
+    for (; clicks < 0; clicks++) push(EV_ZOOM_STEP_OUT);
     return;
   }
   for (; clicks > 0; clicks--) push(EV_CW);
