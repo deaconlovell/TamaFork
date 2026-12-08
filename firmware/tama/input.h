@@ -3,7 +3,8 @@
 //
 //   turn            EV_CW / EV_CCW, one per click
 //   click           EV_CLICK, sent when the knob is LET GO (so hold + turn can mean zoom)
-//   hold + turn     EV_ZOOM_IN (clockwise) / EV_ZOOM_OUT; no click is sent afterwards
+//   hold + turn     EV_ZOOM_IN (clockwise) / EV_ZOOM_OUT, one per ZOOM_CLICKS clicks;
+//                   no click is sent afterwards
 //   A, B            EV_A / EV_B, sent on press
 #pragma once
 #include <stdint.h>
@@ -14,6 +15,7 @@ const char *evName(Ev e);
 class InputDecoder {
 public:
   static const uint32_t DEBOUNCE_MS = 20;
+  static const int ZOOM_CLICKS = 4;   // hold + turn this many clicks for one zoom step
   void update(uint32_t now, int clicks, uint8_t rawButtons);
   void inject(Ev e) { push(e); }
   Ev next();
@@ -24,6 +26,7 @@ private:
   uint8_t stable = 0, lastRaw = 0;
   uint32_t rawSince = 0;
   bool pushUsed = false;  // the knob was turned while held: no click on release
+  int zoomAcc = 0;        // clicks turned while held, toward the next zoom step
   Ev q[16];
   uint8_t head = 0, tail = 0;
   void push(Ev e);

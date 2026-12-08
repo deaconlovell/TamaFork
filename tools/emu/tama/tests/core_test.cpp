@@ -29,7 +29,11 @@ static void run(uint32_t ms) {  // let the app run for ms, in 5 ms loops
 }
 static void press(uint8_t bit) { emu.buttons |= bit; run(60); emu.buttons &= ~bit; run(60); }
 static void turn(int n) { emu.clicks += n; run(20); }
-static void zoom(int n) { emu.buttons |= BTN_PUSH; run(60); emu.clicks += n; run(40); emu.buttons &= ~BTN_PUSH; run(60); }
+static void zoom(int n) {  // hold the click and turn n zoom steps (4 clicks each)
+  emu.buttons |= BTN_PUSH; run(60);
+  emu.clicks += n * InputDecoder::ZOOM_CLICKS; run(40);
+  emu.buttons &= ~BTN_PUSH; run(60);
+}
 
 static void testCalendar() {
   CHECK(dayOfWeek(2026, 12, 7) == 1);   // a Monday
@@ -57,9 +61,16 @@ static void testDecoder() {
   CHECK(in.next() == EV_NONE);                                     // ...no click yet
   t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
   CHECK(in.next() == EV_CLICK);                                    // click on release
-  in.update(t, 0, BTN_PUSH); t += 25; in.update(t, 2, BTN_PUSH);   // hold + turn
+  in.update(t, 0, BTN_PUSH); t += 25; in.update(t, 3, BTN_PUSH);   // hold + a 3-click nudge
+  CHECK(in.next() == EV_NONE);                                     // not enough to zoom
+  in.update(t, -1, BTN_PUSH); in.update(t, 3, BTN_PUSH);           // turning back starts over...
+  CHECK(in.next() == EV_NONE);
+  in.update(t, 1, BTN_PUSH);                                       // ...so the 4th click this way zooms
+  CHECK(in.next() == EV_ZOOM_IN);
+  in.update(t, 8, BTN_PUSH);                                       // 8 more = two more steps
   CHECK(in.next() == EV_ZOOM_IN);
   CHECK(in.next() == EV_ZOOM_IN);
+  CHECK(in.next() == EV_NONE);
   t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
   CHECK(in.next() == EV_NONE);                                     // and no click after zooming
   in.update(t, -1, 0);

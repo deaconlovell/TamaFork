@@ -37,8 +37,17 @@ void InputDecoder::update(uint32_t now, int clicks, uint8_t raw) {
     if (pressed & BTN_B) push(EV_B);
     if ((released & BTN_PUSH) && !pushUsed) push(EV_CLICK);
   }
-  // Knob: while the push is held, turning means zoom.
-  bool zoom = stable & BTN_PUSH;
-  for (; clicks > 0; clicks--) { push(zoom ? EV_ZOOM_IN : EV_CW); if (zoom) pushUsed = true; }
-  for (; clicks < 0; clicks++) { push(zoom ? EV_ZOOM_OUT : EV_CCW); if (zoom) pushUsed = true; }
+  // Knob: while the push is held, turning means zoom, one step per ZOOM_CLICKS
+  // clicks in the same direction (so a nudge doesn't change screens).
+  if (!(stable & BTN_PUSH)) zoomAcc = 0;
+  if (stable & BTN_PUSH) {
+    if (clicks) pushUsed = true;
+    if ((clicks > 0 && zoomAcc < 0) || (clicks < 0 && zoomAcc > 0)) zoomAcc = 0;  // turned back: start over
+    zoomAcc += clicks;
+    for (; zoomAcc >= ZOOM_CLICKS; zoomAcc -= ZOOM_CLICKS) push(EV_ZOOM_IN);
+    for (; zoomAcc <= -ZOOM_CLICKS; zoomAcc += ZOOM_CLICKS) push(EV_ZOOM_OUT);
+    return;
+  }
+  for (; clicks > 0; clicks--) push(EV_CW);
+  for (; clicks < 0; clicks++) push(EV_CCW);
 }
