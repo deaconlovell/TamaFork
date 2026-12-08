@@ -271,21 +271,21 @@ struct HomeScreen : Screen {
   }
   // A thought cloud with the most pressing need (spec 10), joined to the pet by little puffs.
   void drawBubble(Canvas &g, int cx, HabitID h) {
-    int ccx = cx + 46, ccy = GROUND - 150 + (int)((lastT / 400) % 2);  // a slow bob
-    if (ccx + 26 > SCREEN_W) ccx = SCREEN_W - 26;
-    if (ccx - 26 < 0) ccx = 26;
-    static const int8_t puff[][3] = {{0, 2, 14}, {-14, 5, 10}, {14, 5, 10}, {-7, -8, 11}, {8, -8, 11}, {0, 10, 10}};
+    int ccx = cx + 50, ccy = GROUND - 142 + (int)((lastT / 400) % 2);  // a slow bob
+    if (ccx + 34 > SCREEN_W) ccx = SCREEN_W - 34;
+    if (ccx - 34 < 0) ccx = 34;
+    static const int8_t puff[][3] = {{0, 2, 18}, {-18, 6, 13}, {18, 6, 13}, {-9, -10, 14}, {10, -10, 14}, {0, 13, 13}};
     for (auto &p : puff) g.fillCircle(ccx + p[0], ccy + p[1], p[2] + 1, col::MID);  // outline
     for (auto &p : puff) g.fillCircle(ccx + p[0], ccy + p[1], p[2], col::WHITE);
     // the trail of puffs down toward the pet's head
     int hx = cx + 14, hy = GROUND - 96;
     for (int k = 0; k < 3; k++) {
-      int px = hx + (ccx - 16 - hx) * (k + 1) / 4, py = hy + (ccy + 14 - hy) * (k + 1) / 4;
+      int px = hx + (ccx - 22 - hx) * (k + 1) / 4, py = hy + (ccy + 18 - hy) * (k + 1) / 4;
       int r = 2 + k;
       g.fillCircle(px, py, r + 1, col::MID);
       g.fillCircle(px, py, r, col::WHITE);
     }
-    drawHabitIcon(g, h, ccx, ccy + 2, 10);
+    drawHabitIcon(g, h, ccx, ccy + 2, 16);  // the big icon
   }
 
   void draw(Canvas &g) override {
@@ -370,10 +370,10 @@ struct StatusScreen : Screen {
         else if (h == HABIT_FOCUS) snprintf(v, sizeof v, "%u / %u min", habitToday(h), c.goal);
         else snprintf(v, sizeof v, "%u / %u", habitToday(h), c.goal);
         bool d = habitDue(h);
-        drawHabitIcon(g, h, 16, y + 3, 5);
-        textAt(g, 26, y, 1, d ? col::WARN : col::WHITE, HABIT_NAMES[h]);
+        drawHabitIcon(g, h, 18, y + 4, 5);
+        textAt(g, 30, y, 1, d ? col::WARN : col::WHITE, HABIT_NAMES[h]);
         textRight(g, SCREEN_W - 10, y, 1, d ? col::WARN : col::GREY, v);
-        y += 12;
+        y += 15;
       }
       y += 6;
       uint16_t w = petWakeMinute(), sl = petSleepMinute();
@@ -1204,13 +1204,13 @@ struct FloorPlanScreen : Screen {
     int cy = y + h / 2;
     textAt(g, x + (w - textW(ROOM_NAMES[r], 1)) / 2, cy - 10, 1, sel ? col::GOLD : col::WHITE, ROOM_NAMES[r]);
     textAt(g, x + (w - textW(ROOM_WHAT[r], 1)) / 2, cy + 4, 1, col::GREY, ROOM_WHAT[r]);
-    // the room's due needs, top right (spec 14.2; placeholder icons)
-    int ix = x + w - 12;
+    // the room's due needs, top right (spec 14.2)
+    int ix = x + w - 14;
     for (int i = 2; i >= 0; i--) {
       HabitID hb = ROOM_HABITS[r][i];
       if (hb == HABIT_NONE || !habitDue(hb)) continue;
-      drawHabitIcon(g, hb, ix, y + 12, 6);
-      ix -= 15;
+      drawHabitIcon(g, hb, ix, y + 14, 6);
+      ix -= 17;
     }
   }
   void draw(Canvas &g) override {

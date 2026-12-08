@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "icons_data.h"
 #include "app.h"
 #include "settings.h"
 #include "habits.h"
@@ -56,14 +57,23 @@ void drawCoin(Canvas &g, int cx, int cy, int r) {
 }
 
 // Placeholder habit icons until the art pass: a coloured disc with a letter.
+// The habit icons (tools/art/icons, made with PixelLab): 32 px where r >= 10, else 16 px.
 void drawHabitIcon(Canvas &g, uint8_t h, int cx, int cy, int r) {
-  static const uint16_t colours[HABIT_COUNT] = {0x341F, 0xFC60, 0x8A22, 0xFFFF, 0x07FF, 0xA514, 0x901F, 0x07E0, 0xFFE0};
-  static const char letters[HABIT_COUNT] = {'W', 'F', 'C', 'T', 'S', 'T', 'F', 'G', 'S'};
   if (h >= HABIT_COUNT) return;
-  g.fillCircle(cx, cy, r, colours[h]);
-  char s[2] = {letters[h], 0};
-  int size = r >= 10 ? 2 : 1;
-  textAt(g, cx - 3 * size + 1, cy - 4 * size + 1, size, h == HABIT_TEETH || h == HABIT_SHOWER || h == HABIT_ENTERTAIN || h == HABIT_STEPS ? col::BLACK : col::WHITE, s);
+  bool big = r >= 10;
+  int n = big ? ICON_BIG : ICON_SMALL;
+  const uint16_t *src = big ? ICONS_BIG[h] : ICONS_SMALL[h];
+  uint16_t *fb = g.getFramebuffer();
+  int W = g.width(), H = g.height(), x0 = cx - n / 2, y0 = cy - n / 2;
+  for (int y = 0; y < n; y++) {
+    int sy = y0 + y;
+    if (sy < 0 || sy >= H) continue;
+    for (int x = 0; x < n; x++) {
+      uint16_t c = src[y * n + x];
+      int sx = x0 + x;
+      if (c != ICON_KEY && sx >= 0 && sx < W) fb[sy * W + sx] = c;
+    }
+  }
 }
 
 // The HUD (spec 5.2): coins on the left, the most pressing need in the middle,
@@ -79,10 +89,10 @@ void drawHud(Canvas &g) {
   // centre: the most pressing need (then the date makes room, spec 5.2)
   HabitID need = habitTopNeed();
   if (need != HABIT_NONE) {
-    int w = 14 + textW(HABIT_NEED[need], 1);
+    int w = 20 + textW(HABIT_NEED[need], 1);
     int x = (SCREEN_W - w) / 2;
-    drawHabitIcon(g, need, x + 5, 10, 5);
-    textAt(g, x + 14, 6, 1, col::WARN, HABIT_NEED[need]);
+    drawHabitIcon(g, need, x + 8, 10, 5);
+    textAt(g, x + 20, 6, 1, col::WARN, HABIT_NEED[need]);
   }
   if (app_time_ok()) {
     const DateTime &t = app_now();

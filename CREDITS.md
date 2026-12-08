@@ -49,3 +49,7 @@ The "place" tunes are traditional, public-domain melodies: *Twinkle, Twinkle*, *
 - [SensorLib](https://github.com/lewisxhe/SensorLib) and [XPowersLib](https://github.com/lewisxhe/XPowersLib) by Lewis He
 - [ESP Web Tools](https://github.com/esphome/esp-web-tools) by ESPHome, for the browser installer
 - [Arduino core for the ESP32](https://github.com/espressif/arduino-esp32) by Espressif
+
+## Ber's Tama art
+
+- Habit icons (`tools/art/icons/`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)
