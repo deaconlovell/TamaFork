@@ -697,7 +697,7 @@ static void testHomeWithPet() {
   onboard();
   run(3000);
   CHECK(petAlive() && petSprite().loaded && app_top() == scrHome);
-  shot("8-home-cub");
+  shot("8-home-baby");
   petJumpToDay(14, app_now()); app_time_changed(); run(100);
   CHECK(app_top() == scrEvolve);
   run(1200);
@@ -707,7 +707,7 @@ static void testHomeWithPet() {
   press(BTN_PUSH);
   run(3000);
   CHECK(app_top() == scrHome && petStage() == 1 && petSprite().stage == 1);
-  shot("9-home-juvenile");
+  shot("9-home-little");
   petJumpToDay(25, app_now()); app_time_changed(); run(100);
   CHECK(app_top() == scrEvolve);
   run(4000);
@@ -850,10 +850,10 @@ static void testFilms() {
   film("name", 800);
   press(BTN_B);
   CHECK(app_top() == scrHome && !strcmp(petName(), "BER"));
-  film("home-cub", 4000, 100);
+  film("home-baby", 4000, 100);
   petJumpToDay(11, app_now()); app_time_changed(); run(20);
   CHECK(app_top() == scrEvolve);
-  film("evolve-juvenile", 4600);
+  film("evolve-little", 4600);
   press(BTN_PUSH);
   petJumpToDay(21, app_now()); app_time_changed(); run(20);
   CHECK(app_top() == scrEvolve);

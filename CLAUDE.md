@@ -14,7 +14,7 @@ A pocket virtual pet whose needs come **only from Ber's real habits** (water, co
 focus, tidy, entertainment, optional steps; every habit can be turned off). It has no hunger or
 sickness of its own: its look reflects only the mood Ber logged and any habits not yet met.
 A random creature (real or fantasy, preferring one not raised before) hatches and lives a
-**rolling 30-day cycle**: cub on days 1–10, juvenile on 11–20, adult on 21–30. Days roll over at **4:00 am**.
+**rolling 30-day cycle**: baby on days 1–10, little guy on 11–20, adult on 21–30. Days roll over at **4:00 am**.
 Then it is scored, gets overlays, and moves out into an on-device **Bestiary** (every past pet, with its full stats).
 Also planned: rooms and a floor plan, mood and cycle logging, coins, a carnival with games, a market and wardrobe,
 an MP3 player synced nightly from a home server, Wi-Fi time and weather, and an e-reader.
@@ -62,5 +62,5 @@ A = back. B = shortcut, decided per room/function as we build them. Any input wa
 
 ## Build order (details in docs/SPEC.md §26)
 1. Hardware bring-up ✓ → 2. Core ✓ → 3. Pet on screen ✓ (catch-up: hatch, naming, evolution, moods, HUD) →
-4. Habits and rooms, ending with transition animations → 5. mood and cycle forms → 6. coins, carnival, market, wardrobe →
+4. Habits and rooms, then an art pass (PixelLab), ending with transition animations → 5. mood and cycle forms → 6. coins, carnival, market, wardrobe →
 7. end of cycle and Bestiary → 8. MP3, Wi-Fi and weather, then server sync → 9. e-reader.

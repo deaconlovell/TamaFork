@@ -68,3 +68,5 @@ Decisions made while reviewing the original six design docs (Doc 1 Core Architec
 47. **Need faces**: shower → dirty, water/food → hungry, coffee → tired; other needs only show their bubble/icon. More faces later (art pass, many species).
 48. **A due need's face wins over the logged mood.**
 49. **The screen stays off when the sleep timer runs out**: the pet wakes quietly; the next button press shows Home.
+50. **Stage names**: Baby, Little guy, Adult (were cub, juvenile, adult).
+51. **Art before transitions**: replace the placeholder art first, then build the transition animations on top of it.

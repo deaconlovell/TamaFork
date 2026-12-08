@@ -13,7 +13,7 @@ const char *const MOOD_NAMES[] = {"happy", "sad", "angry", "anxious", "calm", "e
                                   "tired", "bored", "grateful", "stressed", "loved", "meh"};
 const char *const MOOD_LABELS[] = {"Happy", "Sad", "Angry", "Anxious", "Calm", "Excited",
                                    "Tired", "Bored", "Grateful", "Stressed", "Loved", "Meh"};
-const char *const STAGE_NAMES[] = {"Cub", "Juvenile", "Adult"};
+const char *const STAGE_NAMES[] = {"Baby", "Little guy", "Adult"};
 
 uint8_t moodAction(PetMood m) {
   static const uint8_t a[MOOD_COUNT] = {

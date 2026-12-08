@@ -1,6 +1,6 @@
 // The pet and its 30-day cycle.
 //
-//   day 1-10 cub, 11-20 juvenile, 21-30 adult (day 1 = the day it hatched; days start at 04:00)
+//   day 1-10 baby, 11-20 little guy, 21-30 adult (day 1 = the day it hatched; days start at 04:00)
 //   after day 30 it moves out (step 7 will score it and file it in the Bestiary;
 //   for now the next pet simply hatches)
 //
@@ -27,7 +27,7 @@ enum PetMood : uint8_t {
 };
 extern const char *const MOOD_NAMES[];   // "happy" ... "meh"
 extern const char *const MOOD_LABELS[];  // "Happy" ... "Meh"
-extern const char *const STAGE_NAMES[];  // "Cub", "Juvenile", "Adult"
+extern const char *const STAGE_NAMES[];  // "Baby", "Little guy", "Adult"
 uint8_t moodAction(PetMood m);           // the sprite action that shows a mood
 
 struct PetSave {
@@ -39,7 +39,7 @@ struct PetSave {
   uint8_t raised[(SPECIES_COUNT + 8) / 8];  // species raised before (bit per dex number)
   char name[NAME_MAX + 1];  // "" until named
   uint8_t hatched;          // the hatch animation has been seen
-  uint8_t shownStage;       // the stage the last evolution animation showed (0 cub)
+  uint8_t shownStage;       // the stage the last evolution animation showed (0 baby)
   uint8_t mood;             // last logged PetMood, MOOD_NONE if none
   uint8_t asleep;           // put to bed
   uint32_t wakeAt;          // dtSecs() when bedroom sleep ends
@@ -63,7 +63,7 @@ const char *petSpeciesName();
 bool petNamed();
 void petSetName(const char *name);
 int petDay();                             // 1..30
-uint8_t petStage();                       // 0 cub, 1 juvenile, 2 adult
+uint8_t petStage();                       // 0 baby, 1 little guy, 2 adult
 bool petNeedsHatch();                     // a new pet whose hatch hasn't been shown yet
 void petHatchShown();
 bool petNeedsEvolve();                    // grew since the last evolution animation

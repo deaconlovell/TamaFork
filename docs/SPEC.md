@@ -22,7 +22,7 @@ Items marked **[LATER]** are planned but out of scope for the first builds.
 | 7 | B button | Decided **per room/function** as each is built; the global B setting stays as built for now. | §4.3, §14.8 |
 | 8 | Settings | Settings live in the **Attic**. **Click on Home opens a status card** (today's habit progress, pet, day). | §14.1, §14.8 |
 | 9 | Species | **Fantasy creatures are in the pool** too (Tamanimals legends), not only real animals. | §7.2, §27.4 |
-| 10 | Egg | Egg + **hatch animation** at the start of each pet, then naming, then the cub. Evolution animations as §7.3. | §5.3, §7.3 |
+| 10 | Egg | Egg + **hatch animation** at the start of each pet, then naming, then the baby. Evolution animations as §7.3. | §5.3, §7.3 |
 | 11 | Undo / edit logs | After each habit log show a short **Undo** prompt; each logging screen also has a way to **edit today's count**. | §9.7 |
 | 12 | Need alerts | A new need **does not wake the screen**. A board LED blink is a possible later indicator (**[TBD]**: check whether the board has a programmable LED). | §6.3 |
 | 13 | Floor plan icons | **Every room cell shows need icons** when its habits are due. Placeholder graphics now; full art later from a separate art tool. | §14.2, §25 |
@@ -35,6 +35,7 @@ Items marked **[LATER]** are planned but out of scope for the first builds.
 | 20 | Need faces | While a need is active the pet shows: Shower → **dirty**, Water or Food → **hungry**, Coffee → **tired**. Other needs show only the bubble/icon (more faces in a later art pass). | §7.4, §10 |
 | 21 | Face priority | An active need's face **wins over** the logged mood; the mood shows when nothing is due. | §7.4 |
 | 22 | Sleep timer end | When the bedroom sleep time runs out the pet wakes (and `wakeTime` is recorded) but **the screen stays off**; the next input shows Home. An early wake by any button works as before. | §6.4 |
+| 23 | Stage names | The three stages are called **Baby** (days 1–10), **Little guy** (11–20) and **Adult** (21–30) everywhere (was cub / juvenile / adult). | §7, §14 |
 
 ## Table of contents
 0. How to use this spec
@@ -98,7 +99,7 @@ the pet's need goes away. The pet has **no needs of its own**: no hunger, sickne
 **[CHANGED]** Tamanimals' virtual-care needs are not used (decision 24).
 
 Each pet is a random real animal (from the Tamanimals sprite set, preferring species not raised before).
-It hatches, grows from cub to juvenile to adult over **30 days**, is scored on how well Ber kept the habits,
+It hatches, grows from baby to little guy to adult over **30 days**, is scored on how well Ber kept the habits,
 gets positive and negative "overlays" reflecting that performance plus eyes showing the dominant mood,
 then "moves out" into the **Bestiary**. A new egg hatches.
 
@@ -275,12 +276,12 @@ Debounce in software (around 5 ms for buttons; the encoder uses a quadrature sta
   or charging.
 
 ### 5.3 Sprites
-- Pets use Tamanimals sprites (56 px base, **2× scale = 112 px**), with stage variants cub, juvenile and adult,
+- Pets use Tamanimals sprites (56 px base, **2× scale = 112 px**), with stage variants baby, little guy and adult,
   plus mood face/eye variants and actions.
-- The "egg" for days 1–10: Doc 1/3 describe an egg or blob that stays still. Tamanimals has cub art.
-  **[TBD]** Show an egg until hatch (day 1 hatch animation), then the cub for days 1–10, or an egg for all of
-  days 1–10. **Suggested:** an egg only during onboarding/hatching, then the cub on days 1–10 (static
-  or sitting, no walk), the juvenile on 11–20 (walks), and the adult on 21–30 (walks, full animation set,
+- The "egg" for days 1–10: Doc 1/3 describe an egg or blob that stays still. Tamanimals has baby art.
+  **[TBD]** Show an egg until hatch (day 1 hatch animation), then the baby for days 1–10, or an egg for all of
+  days 1–10. **Suggested:** an egg only during onboarding/hatching, then the baby on days 1–10 (static
+  or sitting, no walk), the little guy on 11–20 (walks), and the adult on 21–30 (walks, full animation set,
   clothing visible).
 - Layer order during the cycle (from Doc 5, kept for now; **[TBD]** final order to be reworked once the
   art is settled, decision 6):
@@ -360,7 +361,7 @@ Run at 00:00, or **as a catch-up on the first tick after midnight** if the devic
 1. For each habit, copy `todayCount` into `cycleLog[dayOfCycle-1]`, then set `todayCount` = 0. If several days were
    missed while the device was off, fill those days with 0.
 2. Recompute `dayOfCycle` from `hatchDate` and the current date (don't just increment, so drift can't creep in).
-3. If the stage threshold is crossed (day 11 → juvenile, day 21 → adult), set the stage and queue the evolution
+3. If the stage threshold is crossed (day 11 → little guy, day 21 → adult), set the stage and queue the evolution
    animation for the next screen-on.
 4. Append the day summary to the SD log (batched write).
 5. If `dayOfCycle` > 30, the cycle is over: run the end-of-cycle calculation (§11.4) and queue the sequence
@@ -386,8 +387,8 @@ Run at 00:00, or **as a catch-up on the first tick after midnight** if the devic
 | Day of cycle | Stage | Look and behaviour |
 |---|---|---|
 | Hatch | — | Egg on screen → hatch animation (part of onboarding) |
-| 1–10 | `STAGE_CUB` (Docs' "STAGE_EGG") | Cub sprite, minimal animation, **no walk cycle**, no clothes shown |
-| 11–20 | `STAGE_JUVENILE` | Walk cycle active, eyes/mood face visible, **no clothes shown** |
+| 1–10 | `STAGE_BABY` (Docs' "STAGE_EGG") | Baby sprite, minimal animation, **no walk cycle**, no clothes shown |
+| 11–20 | `STAGE_LITTLE` | Walk cycle active, eyes/mood face visible, **no clothes shown** |
 | 21–30 | `STAGE_ADULT` | Full animation set, walk cycle, **equipped clothing and hand items rendered** |
 | After day 30 | End of cycle | Scoring → overlays → goodbye → Bestiary → new egg |
 
@@ -404,14 +405,14 @@ Run at 00:00, or **as a catch-up on the first tick after midnight** if the devic
 
 ### 7.3 Evolution animations
 Each plays on the first screen-on after the midnight when the stage changes, and doesn't interrupt sleep:
-- **Cub → Juvenile (day 11):** the cub shakes for about 1 s, a white flash, the juvenile appears, and the text
+- **Baby → Little guy (day 11):** the baby shakes for about 1 s, a white flash, the little guy appears, and the text
   "{NAME} is growing up!" shows. About 3 s total. The walk cycle starts.
-- **Juvenile → Adult (day 21):** the juvenile glows and pulses for about 1 s, a white flash, the adult appears, and the text
+- **Little guy → Adult (day 21):** the little guy glows and pulses for about 1 s, a white flash, the adult appears, and the text
   "{NAME} is almost fully grown!" shows. About 3 s. Equipped items become visible.
 
 ### 7.4 Current mood face
 - During the cycle, the **most recently logged mood** sets the pet's eye/face expression in real time
-  (stages juvenile and adult; and cub if the art supports it).
+  (stages little guy and adult; and baby if the art supports it).
 - Map our 12 moods onto Tamanimals' mood faces. Any of the 12 without a matching face need new or adapted art
   (**[TBD]** during the art pass).
 
@@ -654,7 +655,7 @@ Every screen except games and full-screen sequences has the HUD (20 px) above a 
 ### 14.1 Home (zoom level: Normal)
 **Entry:** the default after boot and after any wake; B (default); zooming from either side.
 - Room background (current wallpaper and flooring, plus placed decor).
-- The pet, drawn by stage (§7.1): it wanders and walks on juvenile and adult days, and stays put as a cub.
+- The pet, drawn by stage (§7.1): it wanders and walks on little guy and adult days, and stays put as a baby.
 - The need bubble above the pet (§10) and screen effects (§5.4).
 - When it's asleep (bedroom sleep), the screen is mostly dark: the pet sleeping with "Zzz".
 - Inputs: rotate = nothing; click = nothing (**[TBD]** suggested: show a quick status card with today's habit
@@ -1232,7 +1233,7 @@ struct CycleEntry {            // one per calendar date; SD
   uint8_t   pain;              // 0–5
 };
 
-enum Stage : uint8_t { STAGE_CUB, STAGE_JUVENILE, STAGE_ADULT };
+enum Stage : uint8_t { STAGE_BABY, STAGE_LITTLE, STAGE_ADULT };
 
 struct Creature {              // NVS
   char     name[9];
@@ -1404,7 +1405,7 @@ Doc 3 scores, and the new fields. **[CHANGED: replaces MonthlyRecord]**
 
 | Group | Items |
 |---|---|
-| Pets | Tamanimals species sprites for cub, juvenile and adult (56 px); mood faces mapped to the 12 moods; walk and happy/celebrate frames; sleep pose; evolution effect (shake, flash, glow) |
+| Pets | Tamanimals species sprites for baby, little guy and adult (56 px); mood faces mapped to the 12 moods; walk and happy/celebrate frames; sleep pose; evolution effect (shake, flash, glow) |
 | Egg | Egg sprite and hatch animation |
 | Overlays | 7 habits × positive/negative (**[TBD]** procedural vs per-species) |
 | Effects | Messy-room filter (240×300), green wavy stink lines, mouth stink, Zzz, sparkle |
@@ -1429,7 +1430,7 @@ Doc 3 scores, and the new fields. **[CHANGED: replaces MonthlyRecord]**
 3. **Pet on screen:** SD sprite loader (shared-bus safe), Home, the 30-day cycle and stages, species selection, hatch and
    naming, evolution animations, midnight rollover with catch-up.
 4. **Habits and rooms:** Floor Plan, Bathroom, Kitchen, Living Room, Bedroom (sleep), Library focus timer, need
-   logic, bubbles, effects, settings for habits (in the Attic), undo/edit logs, then **transition animations** (§5.5).
+   logic, bubbles, effects, settings for habits (in the Attic), undo/edit logs, an art pass replacing the placeholders, then **transition animations** (§5.5).
 5. **Mood and cycle forms:** zoom in, mood log and face, cycle form, retroactive entry, history.
 6. **Economy:** coins, carnival roulette, the post-game screen and leaderboards, games one at a time (start with Quick Maths, Dino
    Run, Clock Game), then the Market and Wardrobe, then room decor.
@@ -1444,7 +1445,7 @@ Doc 3 scores, and the new fields. **[CHANGED: replaces MonthlyRecord]**
 Ask Ber about these when the build reaches them. Suggested defaults are given in the sections above.
 1. Where the **music player** lives, and its control scheme (§20.3).
 2. Where the **Bestiary** lives (§19.1).
-3. Egg vs cub art for days 1–10 (§5.3).
+3. Egg vs baby art for days 1–10 (§5.3).
 4. Whether legendary and meme species are in the pool (§7.2).
 5. The final layer order and **overlay art approach** for many species (§5.3, §11.3). Fix the sunglasses-under-eyes issue.
 6. Clothing anchoring on different animal body shapes (§18.2).

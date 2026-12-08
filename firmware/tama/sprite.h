@@ -3,7 +3,7 @@
 //   "TPK2", u8 actionCount, u16 paletteCount, paletteCount x u16 RGB565,
 //   then per action: u8 id, u8 w, u8 h, u8 frames, frames x u16 ms, frames*w*h indices
 //
-// Index 0xFF is transparent. Files are /animals/{c,j,p}NNN.bin (cub, juvenile, adult).
+// Index 0xFF is transparent. Files are /animals/{c,j,p}NNN.bin (baby, little guy, adult).
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
@@ -26,7 +26,7 @@ struct SpriteAct {
 struct Sprite {
   bool loaded = false;
   int16_t dex = 0;
-  uint8_t stage = 0;             // 0 cub, 1 juvenile, 2 adult
+  uint8_t stage = 0;             // 0 baby, 1 little guy, 2 adult
   uint16_t palCount = 0;
   uint16_t pal[256];
   SpriteAct acts[ACT_COUNT];

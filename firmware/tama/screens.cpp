@@ -193,7 +193,7 @@ struct HomeScreen : Screen {
     actStart = now;
     actUntil = now + ms;
   }
-  // Pick the next thing to do: mostly stand about, sometimes wander (not cubs) or do a
+  // Pick the next thing to do: mostly stand about, sometimes wander (not babies) or do a
   // little move. A logged mood shows now and then; the pet has no needs of its own.
   void decide(uint32_t now) {
     const Sprite &s = petSprite();
@@ -553,7 +553,7 @@ struct NameScreen : Screen {
 } nameScreen;
 
 // ---------------------------------------------------------------- Evolution (spec 7.3)
-// Gold rings pulse out of the pet (faster and faster; a cub also trembles), light bursts
+// Gold rings pulse out of the pet (faster and faster; a baby also trembles), light bursts
 // out of it, the screen goes white, and the white fades to show the new stage with sparkles.
 struct EvolveScreen : Screen {
   static const int GROUND = 230, MID_Y = GROUND - 45;
@@ -593,7 +593,7 @@ struct EvolveScreen : Screen {
     if (t < BURST_MS) {
       drawRings(g, cx, MID_Y, t, t > BURST_MS / 2);
       int x = cx;
-      if (toStage == 1 && t > 800) x += (int)((t / 50) % 2 ? 2 : -2) * (int)(1 + (t - 800) / 400);  // the cub trembles
+      if (toStage == 1 && t > 800) x += (int)((t / 50) % 2 ? 2 : -2) * (int)(1 + (t - 800) / 400);  // the baby trembles
       drawPetShadow(g, before, ACT_IDLE, before.frameAt(ACT_IDLE, t), cx, GROUND);
       if (before.loaded) spriteDraw(g, before, ACT_IDLE, before.frameAt(ACT_IDLE, t), x, GROUND, 1);
       textCentre(g, 50, 2, col::WHITE, t < 900 ? "Hm?" : "What's happening?");
