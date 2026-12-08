@@ -43,6 +43,9 @@ device and returns to the home screen.
 ## Way of working
 - Build and test in the desktop emulator first (`tools/emu/`, SDL2): the keyboard stands in for the encoder and buttons.
   Add a headless test in `tools/emu/tests/` for each module brought over from upstream.
+- Our sketch is `firmware/tama/` (app code is plain C++ behind `hal.h`; only `hw_esp32.cpp` and `tama.ino` touch the board).
+  Its emulator and tests are `tools/emu/tama/` (upstream's `tools/emu/` build is POSIX-only and targets their round screen).
+  On Windows, run from MSYS2 UCRT64 (`C:\msys64`): `bash tools/emu/tama/build.sh` (window) or `build.sh test` (headless).
 - Then compile and flash with arduino-cli on Windows and read the serial monitor.
 - Ber is new to this: explain wiring and flashing steps plainly, and keep changes small and testable.
 

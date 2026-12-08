@@ -1,0 +1,63 @@
+// Ber's ESP32 Tama -- main sketch for the Waveshare ESP32-S3-LCD-2.
+//
+// The app (app.cpp, screens.cpp, ...) is plain C++ and also runs in the desktop
+// emulator (tools/emu/tama). Only hw_esp32.cpp and this file are board-specific.
+//
+// Build: arduino-cli compile -b esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,CDCOnBoot=cdc,PartitionScheme=app3M_fat9M_16MB firmware/tama
+// Serial (115200): type "help".
+#include "app.h"
+#include "settings.h"
+
+static String cmd;
+
+static void help() {
+  Serial.println(
+      "Commands:\n"
+      "  cw | ccw | click | a | b | zin | zout   pretend to use the controls\n"
+      "  time YYYY-MM-DD HH:MM:SS                set the clock\n"
+      "  sleep                                   screen off now\n"
+      "  state                                   what is on screen, settings, battery");
+}
+
+static void handle(String s) {
+  s.trim();
+  if (!s.length()) return;
+  Serial.printf("> %s\n", s.c_str());
+  static const struct { const char *name; Ev ev; } evs[] = {
+      {"cw", EV_CW}, {"ccw", EV_CCW}, {"click", EV_CLICK}, {"a", EV_A},
+      {"b", EV_B},   {"zin", EV_ZOOM_IN}, {"zout", EV_ZOOM_OUT}};
+  for (auto &e : evs)
+    if (s == e.name) { app_inject(e.ev); return; }
+  if (s == "help") help();
+  else if (s == "sleep") app_sleep_now();
+  else if (s == "state") {
+    char tm[24] = "not set";
+    if (app_time_ok()) dtFormatTime(app_now(), true, tm, sizeof tm, true);
+    Serial.printf("[state] screen %s (depth %d)%s, time %s, battery %d%% (%d mV)\n", app_top()->title,
+                  app_depth(), app_asleep() ? ", ASLEEP" : "", tm, hal_battery_pct(), hal_battery_mv());
+    Serial.printf("[state] brightness %d%%, screen off %s, B = %s, %s clock\n", settings.brightness,
+                  SLEEP_NAMES[settings.sleepIdx], B_ACTION_NAMES[settings.bAction], settings.clock24 ? "24 h" : "12 h");
+  } else if (s.startsWith("time ")) {
+    int y, mo, d, h, mi, sec;
+    if (sscanf(s.c_str() + 5, "%d-%d-%d %d:%d:%d", &y, &mo, &d, &h, &mi, &sec) == 6) {
+      DateTime t = {(int16_t)y, (int8_t)mo, (int8_t)d, (int8_t)h, (int8_t)mi, (int8_t)sec};
+      if (dtValid(t) && hal_rtc_write(t)) { app_time_changed(); Serial.println("[clock] set"); }
+      else Serial.println("[clock] not a valid time, or the clock chip didn't answer");
+    } else Serial.println("format: time 2026-12-07 14:30:00");
+  } else Serial.println("unknown command; type help");
+}
+
+void setup() {
+  app_setup();
+  help();
+}
+
+void loop() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n') { handle(cmd); cmd = ""; }
+    else if (c != '\r' && cmd.length() < 80) cmd += c;
+  }
+  app_loop();
+  delay(5);
+}

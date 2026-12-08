@@ -1,0 +1,26 @@
+// Colours and small drawing helpers shared by every screen.
+#pragma once
+#include "gfx.h"
+
+namespace col {
+const uint16_t BLACK = 0x0000, WHITE = 0xFFFF, GREY = 0x8410, DARK = 0x2124, MID = 0x4208,
+               HUD = 0x10A2, ACCENT = 0x05FF, ACCENT_DK = 0x0213, GOOD = 0x07E0, WARN = 0xFD20,
+               BAD = 0xF800, CREAM = 0xFF9A;
+}
+
+int textW(const char *s, int size);                       // width in pixels
+void textAt(Canvas &g, int x, int y, int size, uint16_t c, const char *s);
+void textCentre(Canvas &g, int y, int size, uint16_t c, const char *s);
+void textRight(Canvas &g, int xRight, int y, int size, uint16_t c, const char *s);
+void drawTitle(Canvas &g, const char *title);             // bar under the HUD
+void drawHint(Canvas &g, const char *line1, const char *line2 = nullptr);  // bottom of screen
+void drawHud(Canvas &g);
+
+// A list of rows with one selected; used by Settings and later menus.
+// Returns the y of the first row.
+const int ROW_H = 28;
+void drawRow(Canvas &g, int y, bool selected, bool editing, const char *label, const char *value);
+
+const int TITLE_H = 26;
+const int BODY_Y = 20 + TITLE_H;   // first free line below HUD and title
+const int HINT_Y = 296;            // the hint area runs from here to the bottom

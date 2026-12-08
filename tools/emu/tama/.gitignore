@@ -1,0 +1,7 @@
+tama-emu
+tama-emu.exe
+core_test
+core_test.exe
+*.dll
+tama-emu.nvs
+shots/

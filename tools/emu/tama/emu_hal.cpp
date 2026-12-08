@@ -1,0 +1,191 @@
+// The desktop HAL: the app's hardware calls, answered by the PC.
+#include "hal.h"
+#include "emu_hal.h"
+#include <chrono>
+#include <ctime>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+EmuState emu;
+static Canvas canvas(SCREEN_W, SCREEN_H);
+static std::map<std::string, std::vector<uint8_t>> store;
+static bool storeLoaded = false;
+
+// ---------------------------------------------------------------- time
+uint32_t hal_millis() {
+  if (emu.manualTime) return emu.manualMs;
+  using namespace std::chrono;
+  static auto t0 = steady_clock::now();
+  return (uint32_t)duration_cast<milliseconds>(steady_clock::now() - t0).count();
+}
+void emuAdvance(uint32_t ms) { emu.manualMs += ms; }
+
+// ---------------------------------------------------------------- screen + input
+Canvas &hal_canvas() { return canvas; }
+void hal_present() { emu.frameReady = true; }
+void hal_backlight(uint8_t level) { emu.backlight = level; }
+int hal_enc_take() { int n = emu.clicks; emu.clicks = 0; return n; }
+uint8_t hal_buttons() { return emu.buttons; }
+int hal_battery_pct() { return emu.batteryPct; }
+int hal_battery_mv() { return 3300 + emu.batteryPct * 9; }
+bool hal_idle_sleep() { return false; }
+
+void hal_log(const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  vprintf(fmt, ap);
+  va_end(ap);
+  fflush(stdout);
+}
+
+// ---------------------------------------------------------------- saved records
+static void storeRead() {
+  if (storeLoaded) return;
+  storeLoaded = true;
+  if (emu.storePath.empty()) return;
+  FILE *f = fopen(emu.storePath.c_str(), "r");
+  if (!f) return;
+  char key[64], hex[1024];
+  while (fscanf(f, "%63s %1023s", key, hex) == 2) {
+    std::vector<uint8_t> v;
+    for (size_t i = 0; hex[i] && hex[i + 1]; i += 2) {
+      unsigned b;
+      sscanf(hex + i, "%2x", &b);
+      v.push_back((uint8_t)b);
+    }
+    store[key] = v;
+  }
+  fclose(f);
+}
+static void storeWrite() {
+  if (emu.storePath.empty()) return;
+  FILE *f = fopen(emu.storePath.c_str(), "w");
+  if (!f) return;
+  for (auto &kv : store) {
+    fprintf(f, "%s ", kv.first.c_str());
+    for (uint8_t b : kv.second) fprintf(f, "%02x", b);
+    fprintf(f, "\n");
+  }
+  fclose(f);
+}
+size_t hal_load(const char *key, void *buf, size_t len) {
+  storeRead();
+  auto it = store.find(key);
+  if (it == store.end() || it->second.size() != len) return 0;
+  memcpy(buf, it->second.data(), len);
+  return len;
+}
+void hal_save(const char *key, const void *buf, size_t len) {
+  storeRead();
+  store[key] = std::vector<uint8_t>((const uint8_t *)buf, (const uint8_t *)buf + len);
+  storeWrite();
+}
+void emuClearStore() { store.clear(); storeLoaded = true; storeWrite(); }
+
+// ---------------------------------------------------------------- clock
+// Seconds since 2000-01-01 00:00, so the arithmetic needs no time zones.
+static long long toSecs(const DateTime &t) {
+  long long days = 0;
+  for (int y = 2000; y < t.y; y++) days += isLeap(y) ? 366 : 365;
+  for (int m = 1; m < t.mo; m++) days += daysInMonth(t.y, m);
+  days += t.d - 1;
+  return ((days * 24 + t.h) * 60 + t.mi) * 60 + t.s;
+}
+static DateTime fromSecs(long long s) {
+  DateTime t;
+  t.s = s % 60; s /= 60;
+  t.mi = s % 60; s /= 60;
+  t.h = s % 24; s /= 24;
+  int y = 2000;
+  while (s >= (isLeap(y) ? 366 : 365)) { s -= isLeap(y) ? 366 : 365; y++; }
+  int m = 1;
+  while (s >= daysInMonth(y, m)) { s -= daysInMonth(y, m); m++; }
+  t.y = y; t.mo = m; t.d = (int8_t)(s + 1);
+  return t;
+}
+static long long pcNow() {
+  if (emu.rtcFixed) return emu.rtcFixedTime + hal_millis() / 1000;
+  time_t now = time(nullptr);
+  struct tm lt = *localtime(&now);
+  DateTime t = {(int16_t)(lt.tm_year + 1900), (int8_t)(lt.tm_mon + 1), (int8_t)lt.tm_mday,
+                (int8_t)lt.tm_hour, (int8_t)lt.tm_min, (int8_t)lt.tm_sec};
+  return toSecs(t);
+}
+bool hal_rtc_read(DateTime &t) {
+  static bool loaded = false;
+  if (!loaded) { loaded = true; hal_load("emu_rtc", &emu.rtcOffset, sizeof emu.rtcOffset); }
+  t = fromSecs(pcNow() + emu.rtcOffset);
+  return true;
+}
+bool hal_rtc_write(const DateTime &t) {
+  emu.rtcOffset = toSecs(t) - pcNow();
+  hal_save("emu_rtc", &emu.rtcOffset, sizeof emu.rtcOffset);
+  return true;
+}
+long long emuDateToSecs(const DateTime &t) { return toSecs(t); }
+
+void hal_begin() { storeRead(); }
+
+// ---------------------------------------------------------------- PNG of the canvas
+// Uncompressed ("stored") deflate: bigger files, but no zlib needed.
+static uint32_t crcTable[256];
+static uint32_t crc32(const uint8_t *p, size_t n, uint32_t c = 0xFFFFFFFF) {
+  if (!crcTable[1])
+    for (uint32_t i = 0; i < 256; i++) {
+      uint32_t r = i;
+      for (int k = 0; k < 8; k++) r = (r & 1) ? 0xEDB88320 ^ (r >> 1) : r >> 1;
+      crcTable[i] = r;
+    }
+  for (size_t i = 0; i < n; i++) c = crcTable[(c ^ p[i]) & 0xFF] ^ (c >> 8);
+  return c;
+}
+static void be32(std::vector<uint8_t> &v, uint32_t x) {
+  for (int s = 24; s >= 0; s -= 8) v.push_back((uint8_t)(x >> s));
+}
+static void chunk(FILE *f, const char *type, const std::vector<uint8_t> &data) {
+  std::vector<uint8_t> c;
+  be32(c, (uint32_t)data.size());
+  c.insert(c.end(), type, type + 4);
+  c.insert(c.end(), data.begin(), data.end());
+  be32(c, crc32(c.data() + 4, c.size() - 4) ^ 0xFFFFFFFF);
+  fwrite(c.data(), 1, c.size(), f);
+}
+bool emuSavePng(const char *path) {
+  FILE *f = fopen(path, "wb");
+  if (!f) return false;
+  static const uint8_t sig[] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+  fwrite(sig, 1, 8, f);
+  std::vector<uint8_t> ihdr;
+  be32(ihdr, SCREEN_W); be32(ihdr, SCREEN_H);
+  ihdr.insert(ihdr.end(), {8, 2, 0, 0, 0});  // 8-bit RGB
+  chunk(f, "IHDR", ihdr);
+  std::vector<uint8_t> raw;
+  for (int y = 0; y < SCREEN_H; y++) {
+    raw.push_back(0);
+    for (int x = 0; x < SCREEN_W; x++) {
+      uint16_t c = canvas.pixel(x, y);
+      raw.push_back((uint8_t)(((c >> 11) & 31) * 255 / 31));
+      raw.push_back((uint8_t)(((c >> 5) & 63) * 255 / 63));
+      raw.push_back((uint8_t)((c & 31) * 255 / 31));
+    }
+  }
+  std::vector<uint8_t> z = {0x78, 0x01};
+  uint32_t a = 1, b = 0;
+  for (uint8_t v : raw) { a = (a + v) % 65521; b = (b + a) % 65521; }
+  for (size_t i = 0; i < raw.size(); i += 65535) {
+    size_t n = std::min<size_t>(65535, raw.size() - i);
+    z.push_back(i + n == raw.size() ? 1 : 0);
+    z.push_back(n & 0xFF); z.push_back(n >> 8);
+    z.push_back(~n & 0xFF); z.push_back((~n >> 8) & 0xFF);
+    z.insert(z.end(), raw.begin() + i, raw.begin() + i + n);
+  }
+  be32(z, (b << 16) | a);
+  chunk(f, "IDAT", z);
+  chunk(f, "IEND", {});
+  fclose(f);
+  return true;
+}

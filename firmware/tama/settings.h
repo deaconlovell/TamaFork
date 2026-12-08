@@ -1,0 +1,26 @@
+// Things Ber can change in Settings, kept across restarts.
+#pragma once
+#include <stdint.h>
+
+enum BAction : uint8_t { B_SCREEN_OFF, B_SETTINGS, B_SET_CLOCK, B_ACTION_COUNT };
+
+struct Settings {
+  uint8_t version;
+  uint8_t brightness;   // percent, 10..100
+  uint8_t sleepIdx;     // index into SLEEP_SECS
+  uint8_t bAction;      // what button B does when the screen doesn't use it
+  uint8_t clock24;      // 1 = 24-hour clock
+  uint8_t reserved[3];
+};
+
+extern Settings settings;
+extern const uint16_t SLEEP_SECS[];      // 0 = never
+extern const char *const SLEEP_NAMES[];
+extern const int SLEEP_COUNT;
+extern const char *const B_ACTION_NAMES[];
+
+void settingsDefaults();
+void settingsLoad();
+void settingsSave();          // only writes if something changed
+uint8_t settingsBacklight();  // brightness as 0..255
+uint32_t settingsSleepMs();   // 0 = never

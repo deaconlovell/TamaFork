@@ -1,0 +1,40 @@
+// The hardware, as the app sees it. hw_esp32.cpp implements this on the board;
+// tools/emu/tama/emu_hal.cpp implements it on the desktop. Nothing else in the
+// app touches pins, registers or Arduino libraries.
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+#include "gfx.h"
+#include "clock.h"
+
+#define SCREEN_W 240
+#define SCREEN_H 320
+
+// Raw button bits (held right now, before debouncing)
+enum : uint8_t { BTN_PUSH = 1, BTN_A = 2, BTN_B = 4 };
+
+void hal_begin();
+uint32_t hal_millis();
+
+Canvas &hal_canvas();
+void hal_present();                 // push the canvas to the screen
+void hal_backlight(uint8_t level);  // 0 = off .. 255 = full
+
+int hal_enc_take();       // encoder clicks since the last call (+ = clockwise)
+uint8_t hal_buttons();    // BTN_* bits held right now
+
+bool hal_rtc_read(DateTime &t);
+bool hal_rtc_write(const DateTime &t);
+
+int hal_battery_pct();    // 0..100, or -1 if unknown
+int hal_battery_mv();     // battery millivolts, or -1
+
+// Small saved records (NVS on the board, a file in the emulator)
+size_t hal_load(const char *key, void *buf, size_t len);  // bytes read, 0 if none
+void hal_save(const char *key, const void *buf, size_t len);
+
+// Screen is already dark. Sleep until any input or about a minute passes.
+// Returns true if an input woke it. (The emulator returns false at once.)
+bool hal_idle_sleep();
+
+void hal_log(const char *fmt, ...);

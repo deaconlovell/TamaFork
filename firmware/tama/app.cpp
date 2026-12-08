@@ -1,0 +1,198 @@
+#include "app.h"
+#include "screens.h"
+#include "settings.h"
+#include "ui.h"
+
+static InputDecoder input;
+static Screen *stack[8];
+static int depth = 0;
+static int zoomIdx = 1;                 // index into zoomLevels; 1 = Home
+static Screen *zoomLevels[3];
+static bool dirty = true;
+static bool asleep = false;
+static bool sleepBlocked = false;
+static bool sleepQuiet = false;         // asleep and every button has been let go
+static bool wakeGuard = false;          // after waking: ignore input until everything is let go
+static uint32_t guardQuietSince = 0;
+static uint32_t lastInput = 0;
+static uint32_t lastClockRead = 0, lastBattery = 0;
+static bool clockForce = true;
+static DateTime now = {2026, 1, 1, 0, 0, 0};
+static bool timeOk = false;
+static int lastMinute = -1, lastBatPct = -2;
+
+Screen *app_top() { return depth ? stack[depth - 1] : nullptr; }
+int app_depth() { return depth; }
+bool app_asleep() { return asleep; }
+bool app_time_ok() { return timeOk; }
+const DateTime &app_now() { return now; }
+void app_dirty() { dirty = true; }
+void app_block_sleep(bool on) { sleepBlocked = on; }
+void app_inject(Ev e) { input.inject(e); }
+void app_time_changed() { clockForce = true; }
+
+void app_push(Screen *s) {
+  if (depth >= (int)(sizeof stack / sizeof stack[0])) return;
+  stack[depth++] = s;
+  s->enter();
+  hal_log("[ui] open %s\n", s->title);
+  dirty = true;
+}
+
+void app_pop() {
+  if (depth <= 1) return;
+  Screen *s = stack[--depth];
+  s->leave();
+  hal_log("[ui] back to %s\n", app_top()->title);
+  dirty = true;
+}
+
+static void setZoom(int z) {
+  if (z < 0 || z > 2 || (z == zoomIdx && stack[0] == zoomLevels[z])) return;
+  stack[0]->leave();
+  zoomIdx = z;
+  stack[0] = zoomLevels[z];
+  stack[0]->enter();
+  hal_log("[ui] zoom to %s\n", stack[0]->title);
+  dirty = true;
+}
+
+void app_home() {
+  while (depth > 1) app_pop();
+  setZoom(1);
+}
+
+void app_sleep_now() {
+  if (asleep) return;
+  asleep = true;
+  sleepQuiet = false;
+  hal_backlight(0);
+  hal_log("[sleep] screen off\n");
+}
+
+static void wake(uint32_t t) {
+  asleep = false;
+  app_home();
+  wakeGuard = true;
+  guardQuietSince = t;
+  lastInput = t;
+  clockForce = true;
+  dirty = true;
+  hal_backlight(settingsBacklight());
+  hal_log("[sleep] awake\n");
+}
+
+static void doBShortcut() {
+  switch (settings.bAction) {
+    case B_SCREEN_OFF: app_sleep_now(); break;
+    case B_SETTINGS: if (app_top() != scrSettings) app_push(scrSettings); break;
+    case B_SET_CLOCK: if (app_top() != scrSetClock) app_push(scrSetClock); break;
+  }
+}
+
+static void dispatch(Ev e) {
+  Screen *top = app_top();
+  if (top->event(e)) { dirty = true; return; }
+  switch (e) {
+    case EV_A:
+      if (depth > 1) app_pop();
+      else if (zoomIdx != 1) setZoom(1);
+      break;
+    case EV_B: doBShortcut(); break;
+    case EV_ZOOM_IN:
+    case EV_ZOOM_OUT:
+      if (depth == 1 && top->zoomable()) setZoom(zoomIdx + (e == EV_ZOOM_IN ? 1 : -1));
+      break;
+    default: break;
+  }
+}
+
+static void readClock(uint32_t t) {
+  if (!clockForce && t - lastClockRead < 1000) return;
+  clockForce = false;
+  lastClockRead = t;
+  DateTime d;
+  bool ok = hal_rtc_read(d) && dtValid(d);
+  if (ok) now = d;
+  if (ok != timeOk || (ok && d.mi != lastMinute)) dirty = true;
+  timeOk = ok;
+  lastMinute = ok ? d.mi : -1;
+}
+
+static void readBattery(uint32_t t) {
+  if (lastBatPct != -2 && t - lastBattery < 30000) return;
+  lastBattery = t;
+  int p = hal_battery_pct();
+  if (p != lastBatPct) { lastBatPct = p; dirty = true; }
+}
+
+static void render() {
+  Canvas &g = hal_canvas();
+  g.fillScreen(col::BLACK);
+  Screen *top = app_top();
+  top->draw(g);
+  if (top->showHud()) drawHud(g);
+  hal_present();
+  dirty = false;
+}
+
+void app_setup() {
+  hal_begin();
+  settingsLoad();
+  zoomLevels[0] = scrFloorPlan;
+  zoomLevels[1] = scrHome;
+  zoomLevels[2] = scrMood;
+  depth = 0;
+  zoomIdx = 1;
+  app_push(scrHome);
+  uint32_t t = hal_millis();
+  readClock(t);
+  readBattery(t);
+  render();
+  hal_backlight(settingsBacklight());
+  lastInput = t;
+  hal_log("[app] ready. screen off after %s, B = %s\n", SLEEP_NAMES[settings.sleepIdx],
+          B_ACTION_NAMES[settings.bAction]);
+}
+
+void app_loop() {
+  uint32_t t = hal_millis();
+  int clicks = hal_enc_take();
+  uint8_t raw = hal_buttons();
+  input.update(t, clicks, raw);
+  bool activity = clicks != 0 || raw != 0;
+
+  if (asleep) {
+    Ev e = input.next();
+    input.clear();
+    // The button that put it to sleep (B) may still be held: wait for it to be let go.
+    if (!sleepQuiet) { if (!raw) sleepQuiet = true; return; }
+    if (activity || e != EV_NONE) wake(t);
+    else if (hal_idle_sleep()) wake(hal_millis());
+    return;
+  }
+
+  readClock(t);
+  readBattery(t);
+
+  if (wakeGuard) {
+    // Drop everything until all buttons have been let go for a moment.
+    if (activity) guardQuietSince = t;
+    input.clear();
+    if (t - guardQuietSince >= 150) wakeGuard = false;
+  } else {
+    for (Ev e = input.next(); e != EV_NONE; e = input.next()) {
+      lastInput = t;
+      dispatch(e);
+      if (asleep) { input.clear(); return; }
+    }
+  }
+  if (activity) lastInput = t;
+
+  uint32_t sleepMs = settingsSleepMs();
+  if (sleepMs && !sleepBlocked && t - lastInput >= sleepMs) {
+    app_sleep_now();
+    return;
+  }
+  if (dirty) render();
+}

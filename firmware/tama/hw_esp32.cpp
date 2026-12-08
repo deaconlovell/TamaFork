@@ -1,0 +1,202 @@
+// The board: Waveshare ESP32-S3-LCD-2 with our encoder, buttons and DS3231.
+// Everything here was proven on the bring-up sketch (firmware/bringup).
+#include <Arduino.h>
+#include <Wire.h>
+#include <Preferences.h>
+#include <stdarg.h>
+#include "esp_sleep.h"
+#include "driver/gpio.h"
+#include "soc/gpio_reg.h"
+#include "hal.h"
+
+// ---------------------------------------------------------------- pins
+#define PIN_LCD_MOSI 38
+#define PIN_LCD_SCLK 39
+#define PIN_LCD_MISO 40
+#define PIN_LCD_CS   45
+#define PIN_LCD_DC   42
+#define PIN_LCD_BL   1
+#define PIN_SD_CS    41
+#define PIN_I2C_SDA  48
+#define PIN_I2C_SCL  47
+#define PIN_BAT_ADC  5
+#define PIN_ENC_A    4    // GPIO 16 pad damaged; moved here
+#define PIN_ENC_B    2    // GPIO 17 stuck to GND; moved here
+#define PIN_ENC_SW   18
+#define PIN_BTN_A    14
+#define PIN_BTN_B    21
+#define DS3231_ADDR  0x68
+#define ENC_STEPS_PER_CLICK 4
+
+// ---------------------------------------------------------------- display
+// Same bus setup as Waveshare's factory demo: the LCD and SD card share FSPI.
+static Arduino_DataBus *bus = new Arduino_ESP32SPI(PIN_LCD_DC, PIN_LCD_CS, PIN_LCD_SCLK, PIN_LCD_MOSI, PIN_LCD_MISO, FSPI, true);
+static Arduino_GFX *panel = new Arduino_ST7789(bus, GFX_NOT_DEFINED, 0, true, SCREEN_W, SCREEN_H);
+static Arduino_Canvas *canvas = new Arduino_Canvas(SCREEN_W, SCREEN_H, panel);  // 150 KB, lands in PSRAM
+
+Canvas &hal_canvas() { return *canvas; }
+void hal_present() { canvas->flush(); }
+void hal_backlight(uint8_t level) { ledcWrite(PIN_LCD_BL, level * 1023 / 255); }
+uint32_t hal_millis() { return millis(); }
+
+// ---------------------------------------------------------------- encoder
+static volatile int32_t encRaw = 0;
+static volatile uint8_t encPrev = 0;
+static int32_t encUsed = 0;
+static const int8_t QDEC[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
+#define ENC_PINS() ((uint8_t)((((REG_READ(GPIO_IN_REG) >> PIN_ENC_A) & 1) << 1) | ((REG_READ(GPIO_IN_REG) >> PIN_ENC_B) & 1)))
+
+static void IRAM_ATTR encISR() {
+  uint8_t s = ENC_PINS();
+  encRaw += QDEC[(encPrev << 2) | s];
+  encPrev = s;
+}
+static void encAttach() {
+  encPrev = ENC_PINS();
+  attachInterrupt(PIN_ENC_A, encISR, CHANGE);
+  attachInterrupt(PIN_ENC_B, encISR, CHANGE);
+}
+
+int hal_enc_take() {
+  int32_t d = encRaw - encUsed;
+  int n = d / ENC_STEPS_PER_CLICK;  // rounds toward zero, keeps the remainder
+  encUsed += n * ENC_STEPS_PER_CLICK;
+  return n;
+}
+
+uint8_t hal_buttons() {
+  uint8_t b = 0;
+  if (digitalRead(PIN_ENC_SW) == LOW) b |= BTN_PUSH;
+  if (digitalRead(PIN_BTN_A) == LOW) b |= BTN_A;
+  if (digitalRead(PIN_BTN_B) == LOW) b |= BTN_B;
+  return b;
+}
+
+// ---------------------------------------------------------------- DS3231
+static uint8_t bcd2dec(uint8_t b) { return (b >> 4) * 10 + (b & 15); }
+static uint8_t dec2bcd(uint8_t d) { return ((d / 10) << 4) | (d % 10); }
+static bool rtcRegs(uint8_t reg, uint8_t *buf, size_t n) {
+  Wire.beginTransmission(DS3231_ADDR);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((uint16_t)DS3231_ADDR, n) != n) return false;
+  for (size_t i = 0; i < n; i++) buf[i] = Wire.read();
+  return true;
+}
+
+bool hal_rtc_read(DateTime &t) {
+  uint8_t r[7];
+  if (!rtcRegs(0x00, r, 7)) return false;
+  t.s = bcd2dec(r[0] & 0x7F);
+  t.mi = bcd2dec(r[1] & 0x7F);
+  if (r[2] & 0x40) t.h = bcd2dec(r[2] & 0x1F) % 12 + ((r[2] & 0x20) ? 12 : 0);  // 12-hour mode
+  else t.h = bcd2dec(r[2] & 0x3F);
+  t.d = bcd2dec(r[4] & 0x3F);
+  t.mo = bcd2dec(r[5] & 0x1F);
+  t.y = 2000 + bcd2dec(r[6]);
+  uint8_t st;  // "oscillator stopped" = the time can't be trusted (coin cell was flat)
+  if (rtcRegs(0x0F, &st, 1) && (st & 0x80)) return false;
+  return true;
+}
+
+bool hal_rtc_write(const DateTime &t) {
+  Wire.beginTransmission(DS3231_ADDR);
+  Wire.write(0x00);
+  Wire.write(dec2bcd(t.s)); Wire.write(dec2bcd(t.mi)); Wire.write(dec2bcd(t.h));
+  Wire.write(dayOfWeek(t.y, t.mo, t.d) + 1);
+  Wire.write(dec2bcd(t.d)); Wire.write(dec2bcd(t.mo)); Wire.write(dec2bcd(t.y - 2000));
+  if (Wire.endTransmission() != 0) return false;
+  uint8_t st;
+  if (rtcRegs(0x0F, &st, 1)) {  // clear "oscillator stopped": the time is good now
+    Wire.beginTransmission(DS3231_ADDR);
+    Wire.write(0x0F); Wire.write(st & ~0x80);
+    Wire.endTransmission();
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------- battery
+int hal_battery_mv() {
+  uint32_t mv = 0;
+  for (int i = 0; i < 8; i++) mv += analogReadMilliVolts(PIN_BAT_ADC);
+  return (int)(mv / 8 * 3);  // the board divides the battery voltage by 3 before the ADC
+}
+
+int hal_battery_pct() {
+  // A typical LiPo under light load: millivolts -> percent, straight lines in between.
+  static const int16_t mv[] = {3300, 3500, 3600, 3700, 3750, 3800, 3900, 4000, 4100, 4180};
+  static const int8_t pc[] = {0, 5, 10, 25, 35, 45, 60, 75, 90, 100};
+  int v = hal_battery_mv();
+  if (v < 2500) return -1;  // nothing there
+  if (v <= mv[0]) return 0;
+  for (int i = 1; i < 10; i++)
+    if (v <= mv[i]) return pc[i - 1] + (pc[i] - pc[i - 1]) * (v - mv[i - 1]) / (mv[i] - mv[i - 1]);
+  return 100;
+}
+
+// ---------------------------------------------------------------- saved records
+static Preferences prefs;
+size_t hal_load(const char *key, void *buf, size_t len) {
+  if (prefs.getBytesLength(key) != len) return 0;
+  return prefs.getBytes(key, buf, len);
+}
+void hal_save(const char *key, const void *buf, size_t len) { prefs.putBytes(key, buf, len); }
+
+// ---------------------------------------------------------------- sleep
+bool hal_idle_sleep() {
+  // The screen is dark already. Wake on any button, any turn of the knob, or after 60 s.
+  const gpio_num_t buttons[] = {(gpio_num_t)PIN_BTN_A, (gpio_num_t)PIN_BTN_B, (gpio_num_t)PIN_ENC_SW};
+  const gpio_num_t knob[] = {(gpio_num_t)PIN_ENC_A, (gpio_num_t)PIN_ENC_B};
+  detachInterrupt(PIN_ENC_A);
+  detachInterrupt(PIN_ENC_B);
+  for (gpio_num_t p : buttons) {
+    gpio_sleep_sel_dis(p);  // keep the normal pull-up while asleep
+    gpio_wakeup_enable(p, GPIO_INTR_LOW_LEVEL);
+  }
+  for (gpio_num_t p : knob) {  // the knob may rest on either level: wake when it changes
+    gpio_sleep_sel_dis(p);
+    gpio_wakeup_enable(p, gpio_get_level(p) ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);
+  }
+  esp_sleep_enable_gpio_wakeup();
+  esp_sleep_enable_timer_wakeup(60ULL * 1000000ULL);
+  Serial.flush();
+
+  esp_light_sleep_start();  // ---- stops here until something happens ----
+
+  esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+  for (gpio_num_t p : buttons) gpio_wakeup_disable(p);
+  for (gpio_num_t p : knob) gpio_wakeup_disable(p);
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+  encAttach();
+  return cause == ESP_SLEEP_WAKEUP_GPIO;
+}
+
+// ---------------------------------------------------------------- log + start-up
+void hal_log(const char *fmt, ...) {
+  char buf[192];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(buf, sizeof buf, fmt, ap);
+  va_end(ap);
+  Serial.print(buf);
+}
+
+void hal_begin() {
+  Serial.begin(115200);
+  uint32_t t0 = millis();
+  while (!Serial && millis() - t0 < 1500) delay(10);
+  Serial.println("\n=== Ber's ESP32 Tama: core ===");
+
+  for (int p : {PIN_ENC_A, PIN_ENC_B, PIN_ENC_SW, PIN_BTN_A, PIN_BTN_B}) pinMode(p, INPUT_PULLUP);
+  encAttach();
+
+  pinMode(PIN_SD_CS, OUTPUT);
+  digitalWrite(PIN_SD_CS, HIGH);  // keep the SD card off the shared bus
+  ledcAttach(PIN_LCD_BL, 5000, 10);
+  ledcWrite(PIN_LCD_BL, 0);       // dark until the first frame is drawn
+  if (!canvas->begin(40000000)) Serial.println("[lcd] canvas begin FAILED (out of memory?)");
+
+  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
+  analogSetPinAttenuation(PIN_BAT_ADC, ADC_11db);
+  prefs.begin("tama", false);
+}

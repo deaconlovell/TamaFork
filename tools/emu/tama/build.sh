@@ -1,0 +1,35 @@
+#!/bin/bash
+# Builds the Tama emulator (and its test) from firmware/tama. Needs g++ and SDL2;
+# on Windows run it from MSYS2's UCRT64 shell.
+#
+#   bash tools/emu/tama/build.sh          build the window: tools/emu/tama/tama-emu
+#   bash tools/emu/tama/build.sh test     build and run the headless test
+#   bash tools/emu/tama/build.sh test DIR    ...and save a PNG of each screen in DIR
+set -e
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../../.." && pwd)"
+SRC="$ROOT/firmware/tama"
+cd "$HERE"
+
+APP="$SRC/app.cpp $SRC/screens.cpp $SRC/ui.cpp $SRC/input.cpp $SRC/clock.cpp $SRC/settings.cpp"
+COMMON="-std=c++17 -O1 -Wall -Wno-unused-function -DTAMA_EMU -I$HERE -I$SRC"
+FONT="$ROOT/tools/emu/font.cpp"
+
+if [ "$1" = "test" ]; then
+  g++ $COMMON -o core_test tests/core_test.cpp emu_hal.cpp $APP "$FONT"
+  [ -n "$2" ] && mkdir -p "$2"
+  ./core_test $2
+  exit
+fi
+
+STATIC=""
+case "$(uname -s)" in MINGW*|MSYS*) STATIC="-static-libgcc -static-libstdc++";; esac
+g++ $COMMON $(pkg-config --cflags sdl2) -o tama-emu main_sdl.cpp emu_hal.cpp $APP "$FONT" \
+  $(pkg-config --libs sdl2 | sed 's/-mwindows//') $STATIC
+mkdir -p shots
+# On Windows, put the DLLs it needs beside the program so it also starts with a double-click
+if [ -n "$STATIC" ]; then
+  BIN="$(dirname "$(which g++)")"
+  for dll in SDL2.dll libwinpthread-1.dll; do [ -f "$BIN/$dll" ] && cp -u "$BIN/$dll" .; done
+fi
+echo "built: $HERE/tama-emu"
