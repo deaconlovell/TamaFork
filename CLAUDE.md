@@ -1,0 +1,57 @@
+# TamaFork — notes for Claude Code
+
+Ber's habit-tracking virtual pet ("Ber's ESP32 Tama"), forked from Tamanimals (botero50/TamaAnimal, MIT).
+Keep `LICENSE` and `CREDITS.md` intact and add new credits below the existing ones.
+
+## What we are building
+A pocket virtual pet whose needs come **only from Ber's real habits** (water, coffee, teeth, shower,
+focus, tidy, entertainment, optional steps; every habit can be turned off). It has no hunger or
+sickness of its own. A random animal (preferring one not raised before) hatches and lives a
+**rolling 30-day cycle**: cub on days 1–10, juvenile on 11–20, adult on 21–30. Then it is scored,
+gets overlays, and moves out into an on-device **Bestiary** (every past pet, with its full monthly stats).
+Also planned: rooms and a floor plan, mood and cycle logging, coins, a carnival with games, a market and wardrobe,
+an MP3 player synced nightly from a home server, Wi-Fi time and weather, and an e-reader.
+
+Upstream Tamanimals targets a round 466×466 touch AMOLED. **We do not convert its UI.** We write a new
+main sketch for our board and bring in upstream modules one at a time (pet logic, save, steps, SD
+sprite loader with mood faces, gbsynth, the emulator and test harness). Battles and rangers are dropped.
+
+## Hardware: Waveshare ESP32-S3-LCD-2 (non-touch, no camera fitted)
+- ESP32-S3R8, 8 MB PSRAM, 16 MB flash. Arduino core esp32 ≥ 3.0, Arduino_GFX.
+- LCD: ST7789T3, 240×320, **portrait**. SPI: MOSI 38, SCLK 39, MISO 40, CS 45, DC 42, RST -1, backlight 1 (PWM).
+- microSD: **SPI on the same bus as the LCD**, CS 41, `SD.h`, FAT32. The LCD and SD must take turns on the bus.
+- I2C: SDA 48, SCL 47. QMI8658 IMU (SensorLib) + **DS3231 RTC add-on (0x68)**. The board has no RTC of its own.
+- Battery: ADC on GPIO 5, voltage = raw × 3.3/4096 × 3. Onboard charger, no PMU.
+- Audio: PCM5102 I2S DAC (headphones). Tie its SCK pin to GND; XSMT high.
+
+### Our wiring
+| Part | GPIO |
+|---|---|
+| EC11 encoder A / B / push | 4 / 2 / 18 (to GND, internal pull-ups) |
+| Button A — back (left seed) | 14 |
+| Button B — shortcut (right seed) | 21 |
+| PCM5102 BCK / LCK / DIN | 13 / 11 / 12 |
+| DS3231 SDA / SCL / VCC | 48 / 47 / 3V3 |
+| Free | 6, 7, 8, 9, 10, 15, 16, 17 (17 seemed stuck to GND — avoid) |
+Avoid strapping pins 0, 3, 45, 46, the USB pins 19/20, and 33–37 (PSRAM).
+
+## Controls
+Rotate = move/adjust. Click = select. Hold click + rotate = zoom (floor plan ⇄ home ⇄ mood/cycle forms;
+disabled in games). A = back. B = configurable shortcut (some screens override it). Any input wakes the
+device and returns to the home screen.
+
+## Way of working
+- Build and test in the desktop emulator first (`tools/emu/`, SDL2): the keyboard stands in for the encoder and buttons.
+  Add a headless test in `tools/emu/tests/` for each module brought over from upstream.
+- Then compile and flash with arduino-cli on Windows and read the serial monitor.
+- Ber is new to this: explain wiring and flashing steps plainly, and keep changes small and testable.
+
+## Build order
+1. Hardware bring-up sketch: a test menu for the display, encoder, buttons, SD, IMU, RTC, DAC tone, battery, and sleep/wake.
+2. Core: screen manager, input events, HUD, NVS settings, the clock, auto screen-sleep (the focus timer blocks it).
+3. Pet on screen: SD sprites and mood faces, the 30-day cycle, the random new species.
+4. Habits and rooms → 5. mood and cycle forms → 6. coins, carnival, market, wardrobe → 7. end of cycle and Bestiary →
+8. MP3, Wi-Fi and weather, then server sync → 9. e-reader.
+
+The full design history lives in the claude.ai project "Ber's ESP32 Tama" (design-decisions-log, device-build-plan,
+music-sync-architecture, tamanimals-review, tech-stack-and-enclosure-notes).
