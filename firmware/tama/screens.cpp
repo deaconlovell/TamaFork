@@ -373,56 +373,104 @@ struct StatusScreen : Screen {
     if (e == EV_CLICK) { app_pop(); return true; }
     return false;
   }
+  // A to-do list on lined paper, taped over the dimmed Living Room (menu style E).
+  static uint16_t c565(int r, int g, int b) { return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)); }
+  static void tint(Canvas &g, int x, int y, int w, int h, uint16_t c, int a) {
+    int cr = c >> 11, cg = (c >> 5) & 63, cb = c & 31;
+    uint16_t *fb = g.getFramebuffer();
+    for (int j = y < 0 ? 0 : y; j < y + h && j < SCREEN_H; j++)
+      for (int i = x < 0 ? 0 : x; i < x + w && i < SCREEN_W; i++) {
+        uint16_t p = fb[j * SCREEN_W + i];
+        int r = p >> 11, gg = (p >> 5) & 63, b = p & 31;
+        r += ((cr - r) * a) >> 8; gg += ((cg - gg) * a) >> 8; b += ((cb - b) * a) >> 8;
+        fb[j * SCREEN_W + i] = (uint16_t)(r << 11 | gg << 5 | b);
+      }
+  }
+  static void tick(Canvas &g, int x, int y, uint16_t c) {   // a hand-drawn tick in a 10 px box at (x, y)
+    for (int k = 0; k < 2; k++) {
+      g.drawLine(x + 2, y + 5 + k, x + 4, y + 8 + k, c);
+      g.drawLine(x + 4, y + 8 + k, x + 11, y - 2 + k, c);
+    }
+  }
   void draw(Canvas &g) override {
-    drawTitle(g, petAlive() ? petName() : "No pet yet");
+    drawBackdrop(g, HOME_SLOT, 110);
+    const uint16_t PAPER = c565(255, 250, 232), RULE = c565(170, 205, 240), MARGIN = c565(240, 140, 140),
+                   INK = c565(50, 40, 60), PEN = c565(200, 70, 90), PENCIL = c565(120, 110, 120),
+                   DONE = c565(40, 160, 70), DUE = c565(225, 95, 30);
+    const int X = 12, W = SCREEN_W - 24, Y = HUD_H + 10, ROW = 18, LIST = Y + 62;
     char s[48];
-    int y = BODY_Y + 10;
-    auto line = [&](uint16_t c, const char *t) { textAt(g, 10, y, 1, c, t); y += 14; };
+    int rows = 0;
+    for (int i = 0; i < HABIT_COUNT; i++) rows += habitConfig((HabitID)i).enabled ? 1 : 0;
+    if (!petAlive()) rows = 0;
+    const int H = (LIST - Y) + (rows + 2) * ROW + 4;
+    tint(g, X + 4, Y + 5, W, H, 0, 120);                      // shadow
+    g.fillRect(X, Y, W, H, PAPER);
+    for (int ly = LIST + ROW - 2; ly < Y + H - 4; ly += ROW) g.fillRect(X + 3, ly, W - 6, 1, RULE);
+    g.fillRect(X + 3, LIST - 4, W - 6, 2, RULE);
+    g.fillRect(X + 26, Y + 3, 1, H - 6, MARGIN);
+    g.drawRect(X, Y, W, H, c565(150, 140, 120));
+    tint(g, SCREEN_W / 2 - 26, Y - 7, 52, 15, c565(255, 230, 120), 170);   // tape
+
+    textAt(g, X + 34, Y + 8, 2, PEN, petAlive() ? petName() : "No pet yet");
     if (petAlive()) {
       snprintf(s, sizeof s, "%s, %s", petSpeciesName(), STAGE_NAMES[petStage()]);
-      line(col::WHITE, s);
-      snprintf(s, sizeof s, "Day %d of %d", petDay(), CYCLE_DAYS);
-      line(col::WHITE, s);
-      if (petMood() != MOOD_NONE) snprintf(s, sizeof s, "Mood: %s", MOOD_LABELS[petMood()]);
-      else snprintf(s, sizeof s, "Mood: none logged yet");
-      line(col::WHITE, s);
-      y += 5;
-      line(col::GREY, "Today");
+      textAt(g, X + 34, Y + 28, 1, PENCIL, s);
+      if (petMood() != MOOD_NONE) snprintf(s, sizeof s, "Day %d of %d - %s", petDay(), CYCLE_DAYS, MOOD_LABELS[petMood()]);
+      else snprintf(s, sizeof s, "Day %d of %d", petDay(), CYCLE_DAYS);
+      textAt(g, X + 34, Y + 43, 1, PENCIL, s);
+    }
+
+    int y = LIST;
+    if (petAlive())
       for (int i = 0; i < HABIT_COUNT; i++) {
         HabitID h = (HabitID)i;
         const HabitConfig &c = habitConfig(h);
         if (!c.enabled) continue;
         char v[24];
+        bool met;
         if (h == HABIT_SHOWER || h == HABIT_TIDY) {
-          uint32_t ago = app_time_ok() ? (dtSecs(app_now()) - habitLastTs(h)) / 3600 : 0;
-          if (ago < 1) snprintf(v, sizeof v, "just now");
+          uint32_t last = habitLastTs(h);
+          uint32_t ago = app_time_ok() && last ? (dtSecs(app_now()) - last) / 3600 : 0;
+          if (!last) snprintf(v, sizeof v, "never");
+          else if (ago < 1) snprintf(v, sizeof v, "just now");
           else if (ago < 48) snprintf(v, sizeof v, "%lu h ago", (unsigned long)ago);
           else snprintf(v, sizeof v, "%lu days ago", (unsigned long)(ago / 24));
-        } else if (h == HABIT_ENTERTAIN) snprintf(v, sizeof v, "%u game%s", habitToday(h), habitToday(h) == 1 ? "" : "s");
-        else if (h == HABIT_FOCUS) snprintf(v, sizeof v, "%u / %u min", habitToday(h), c.goal);
-        else snprintf(v, sizeof v, "%u / %u", habitToday(h), c.goal);
-        bool d = habitDue(h);
-        drawHabitIcon(g, h, 18, y + 4, 5);
-        textAt(g, 30, y, 1, d ? col::WARN : col::WHITE, HABIT_NAMES[h]);
-        textRight(g, SCREEN_W - 10, y, 1, d ? col::WARN : col::GREY, v);
-        y += 14;
+          met = last && ago < c.goal;
+        } else if (h == HABIT_ENTERTAIN) {
+          snprintf(v, sizeof v, "%u game%s", habitToday(h), habitToday(h) == 1 ? "" : "s");
+          met = !habitDue(h);
+        } else {
+          if (h == HABIT_FOCUS) snprintf(v, sizeof v, "%u / %u min", habitToday(h), c.goal);
+          else snprintf(v, sizeof v, "%u / %u", habitToday(h), c.goal);
+          met = habitToday(h) >= c.goal;
+        }
+        bool due = habitDue(h);
+        g.drawRect(X + 9, y + 2, 11, 11, INK);
+        if (met) tick(g, X + 9, y + 2, DONE);
+        else if (due) g.fillRect(X + 13, y + 6, 3, 3, DUE);
+        drawHabitIcon(g, h, X + 40, y + 7, 6);
+        textAt(g, X + 52, y + 2, 1, met ? PENCIL : due ? DUE : INK, HABIT_NAMES[h]);
+        if (met) g.fillRect(X + 50, y + 8, textW(HABIT_NAMES[h], 1) + 4, 1, PEN);
+        textRight(g, X + W - 8, y + 2, 1, due ? DUE : PENCIL, v);
+        y += ROW;
       }
-      y += 6;
-      uint16_t w = petWakeMinute(), sl = petSleepMinute();
-      snprintf(s, sizeof s, "Awake %02d:%02d - %02d:%02d", w / 60, w % 60, sl / 60, sl % 60);
-      line(col::WHITE, s);
-      snprintf(s, sizeof s, petSchedule().n ? "  learned from %d night%s" : "  (default until it sleeps in bed)",
-               petSchedule().n, petSchedule().n == 1 ? "" : "s");
-      line(col::MID, s);
-      if (petAsleep()) line(col::ACCENT, "Asleep in the bedroom");
+
+    uint16_t w = petWakeMinute(), sl = petSleepMinute();
+    if (petAlive()) {
+      if (petAsleep()) snprintf(s, sizeof s, "Asleep, wakes at %02d:%02d", w / 60, w % 60);
+      else snprintf(s, sizeof s, "Up %02d:%02d - %02d:%02d", w / 60, w % 60, sl / 60, sl % 60);
+      textAt(g, X + 34, y + 2, 1, INK, s);
+      if (petSchedule().n) snprintf(s, sizeof s, "learned");
+      else snprintf(s, sizeof s, "guessed");
+      textRight(g, X + W - 8, y + 2, 1, PENCIL, s);
+      y += ROW;
     }
-    y += 8;
     int pct = hal_battery_pct(), mv = hal_battery_mv();
-    if (pct >= 0) snprintf(s, sizeof s, "Battery %d%% (%d.%02d V)%s", pct, mv / 1000, mv % 1000 / 10,
-                           hal_charging() ? ", charging" : "");
-    else snprintf(s, sizeof s, "Battery: unknown");
-    line(col::GREY, s);
-    drawHint(g, "Click or A: back");
+    if (pct >= 0) snprintf(s, sizeof s, "Battery %d%%", pct);
+    else snprintf(s, sizeof s, "Battery unknown");
+    textAt(g, X + 34, y + 2, 1, INK, s);
+    if (pct >= 0) { if (hal_charging()) snprintf(s, sizeof s, "charging"); else snprintf(s, sizeof s, "%d.%02d V", mv / 1000, mv % 1000 / 10); textRight(g, X + W - 8, y + 2, 1, PENCIL, s); }
+    drawKeys(g, "click", "close", "A", "back");
   }
 } statusScreen;
 
