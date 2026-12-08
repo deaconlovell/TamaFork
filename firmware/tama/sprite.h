@@ -49,3 +49,5 @@ bool spriteFootprint(const Sprite &s, uint8_t a, uint8_t f, int &left, int &righ
 
 // Draws frame f of action a, centred on cx with its feet on groundY, at an integer scale.
 void spriteDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, int scale);
+// Tints every spriteDraw after it (the room's light): 256 = unchanged. Set it back when done.
+void spriteTint(int r, int g, int b);

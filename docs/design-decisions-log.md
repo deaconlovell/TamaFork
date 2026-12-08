@@ -70,3 +70,6 @@ Decisions made while reviewing the original six design docs (Doc 1 Core Architec
 49. **The screen stays off when the sleep timer runs out**: the pet wakes quietly; the next button press shows Home.
 50. **Stage names**: Baby, Little guy, Adult (were cub, juvenile, adult).
 51. **Art before transitions**: replace the placeholder art first, then build the transition animations on top of it.
+52. **Home room style**: H2's look (striped wallpaper, white wainscoting, hardwood), built in layers so the shop can sell wallpapers and floors, and colourways of them as palette swaps. A window with curtains is part of the room (left wall), not a decor slot.
+53. **Light through the day**: dawn 06-08 and dusk 18-20 are golden, 08-18 is day, the rest is night. The window shows the sky, light falls through its panes onto the floor, and the pet is tinted gently. The weather's sunrise and sunset may move these later.
+54. **Floor plan**: a cut-away dollhouse of tan brick on a glassy red background, with live miniatures of each room so zooming looks like flying into the room. Tilt reflections on the glass come last, if cheap.

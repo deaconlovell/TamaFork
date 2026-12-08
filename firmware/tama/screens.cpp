@@ -3,6 +3,7 @@
 #include "ui.h"
 #include "pet.h"
 #include "habits.h"
+#include "room.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -148,12 +149,31 @@ static void drawShadow(Canvas &g, int cx, int y, int rx) {
 
 // A shadow fitted to the frame's feet: as wide as what touches the ground, under it, and
 // smaller and fainter while the pet is in the air. Falls back to a plain oval.
-static void drawPetShadow(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY) {
+// A see-through shadow for a lit floor: darkens what is under it.
+static void drawSoftShadow(Canvas &g, int cx, int y, int rx) {
+  uint16_t *fb = g.getFramebuffer();
+  for (int dy = -3; dy <= 3; dy++) {
+    int w = rx * (16 - dy * dy) / 16, sy = y + dy;
+    if (sy < 0 || sy >= SCREEN_H) continue;
+    for (int x = cx - w; x < cx + w; x++) {
+      if (x < 0 || x >= SCREEN_W) continue;
+      uint16_t p = fb[sy * SCREEN_W + x];
+      // each channel times 5/8
+      fb[sy * SCREEN_W + x] = (uint16_t)((((p >> 11) * 5 >> 3) << 11) | ((((p >> 5) & 63) * 5 >> 3) << 5) | ((p & 31) * 5 >> 3));
+    }
+  }
+}
+
+static void drawPetShadow(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, bool soft = false) {
   int l, r, lift;
-  if (!spriteFootprint(s, a, f, l, r, lift)) { drawShadow(g, cx, groundY + 1, 30); return; }
-  int rx = (r - l) / 2 + 4 - lift / 2;
-  if (rx < 8) rx = 8;
-  drawShadow(g, cx + (l + r) / 2, groundY + 1, rx);
+  int sx = cx, rx = 30;
+  if (spriteFootprint(s, a, f, l, r, lift)) {
+    rx = (r - l) / 2 + 4 - lift / 2;
+    if (rx < 8) rx = 8;
+    sx = cx + (l + r) / 2;
+  }
+  if (soft) drawSoftShadow(g, sx, groundY + 1, rx);
+  else drawShadow(g, sx, groundY + 1, rx);
 }
 
 static void drawGround(Canvas &g, int groundY, int bottom) {
@@ -174,6 +194,7 @@ static bool cheerPending = false;  // a room log cleared a need: the pet cheers 
 // ---------------------------------------------------------------- Home
 struct HomeScreen : Screen {
   static const int GROUND = 262;      // where the pet's feet are
+  static const uint16_t OUTLINE = 0x28A4;  // dark plum, around text on the wallpaper
   static const int MIN_X = 70, MAX_X = 170;
   // what the pet is doing right now
   uint8_t act = ACT_IDLE;
@@ -290,27 +311,34 @@ struct HomeScreen : Screen {
 
   void draw(Canvas &g) override {
     char line[48];
-    // name, stage and the cycle's progress
+    // the room, lit for the time of day
+    Light light = app_time_ok() ? lightAt(app_now()) : LIGHT_DAY;
+    roomDraw(g, HUD_H, light);
+    // name, stage and the cycle's progress, outlined so they read on the wallpaper
     if (petAlive()) {
-      textCentre(g, HUD_H + 6, 2, col::WHITE, petName());
+      textCentreOutlined(g, HUD_H + 6, 2, col::WHITE, OUTLINE, petName());
       snprintf(line, sizeof line, "%s - day %d of %d", STAGE_NAMES[petStage()], petDay(), CYCLE_DAYS);
-      textCentre(g, HUD_H + 26, 1, col::GREY, line);
+      textCentreOutlined(g, HUD_H + 26, 1, col::WHITE, OUTLINE, line);
       int bx = 20, by = HUD_H + 38, bw = (SCREEN_W - 40) / CYCLE_DAYS;
+      g.fillRect(bx - 1, by - 3, bw * CYCLE_DAYS + 1, 10, OUTLINE);
       for (int d = 1; d <= CYCLE_DAYS; d++) {
         uint16_t c = d < petDay() ? col::ACCENT : d == petDay() ? col::WHITE : col::DARK;
         g.fillRect(bx + (d - 1) * bw, by, bw - 1, 4, c);
         if (d == 10 || d == 20) g.fillRect(bx + d * bw - 1, by - 2, 1, 8, col::GREY);  // stage marks
       }
     } else {
-      textCentre(g, HUD_H + 6, 2, col::WHITE, "An egg");
-      textCentre(g, HUD_H + 26, 1, col::WARN, "Set the clock and it will hatch");
+      textCentreOutlined(g, HUD_H + 6, 2, col::WHITE, OUTLINE, "An egg");
+      textCentreOutlined(g, HUD_H + 26, 1, col::WARN, OUTLINE, "Set the clock and it will hatch");
     }
-    drawGround(g, GROUND, HINT_Y);
     const Sprite &s = petSprite();
     if (petAlive() && !petNeedsHatch() && s.loaded) {
       uint8_t fr = s.frameAt(act, lastT - actStart);
-      drawPetShadow(g, s, act, fr, (int)x, GROUND);
+      drawPetShadow(g, s, act, fr, (int)x, GROUND, true);
+      int tr, tg, tb;
+      lightSpriteTint(light, tr, tg, tb);
+      spriteTint(tr, tg, tb);
       spriteDraw(g, s, act, fr, (int)x, GROUND, 1);
+      spriteTint(256, 256, 256);
       if (petAsleep() && act != ACT_SLEEP) {  // the art's own sleep animation has its Zs
         textAt(g, (int)x + 30, GROUND - 120, 2, col::GREY, "z");
         textAt(g, (int)x + 42, GROUND - 140, 3, col::GREY, "Z");

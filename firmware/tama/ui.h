@@ -11,6 +11,9 @@ const uint16_t BLACK = 0x0000, WHITE = 0xFFFF, GREY = 0x8410, DARK = 0x2124, MID
 int textW(const char *s, int size);                       // width in pixels
 void textAt(Canvas &g, int x, int y, int size, uint16_t c, const char *s);
 void textCentre(Canvas &g, int y, int size, uint16_t c, const char *s);
+// Text with a 1-pixel outline all round, to read on a patterned wall
+void textOutlined(Canvas &g, int x, int y, int size, uint16_t c, uint16_t outline, const char *s);
+void textCentreOutlined(Canvas &g, int y, int size, uint16_t c, uint16_t outline, const char *s);
 void textRight(Canvas &g, int xRight, int y, int size, uint16_t c, const char *s);
 void drawTitle(Canvas &g, const char *title);             // bar under the HUD
 void drawHint(Canvas &g, const char *line1, const char *line2 = nullptr);  // bottom of screen

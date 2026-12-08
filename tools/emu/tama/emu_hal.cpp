@@ -98,6 +98,8 @@ bool hal_sd_ok() {
   if (f) fclose(f);
   return f != nullptr;
 }
+void *hal_big_alloc(size_t n) { return malloc(n); }
+
 bool hal_file_exists(const char *path) {
   if (emu.sdPath.empty()) return false;
   FILE *f = fopen((emu.sdPath + path).c_str(), "rb");

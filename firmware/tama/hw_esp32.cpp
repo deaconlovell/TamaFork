@@ -154,6 +154,8 @@ void hal_save(const char *key, const void *buf, size_t len) { prefs.putBytes(key
 // flush and file reads simply take turns.
 static bool sdOk = false;
 bool hal_sd_ok() { return sdOk; }
+void *hal_big_alloc(size_t n) { return ps_malloc(n); }
+
 bool hal_file_exists(const char *path) { return sdOk && SD.exists(path); }
 void hal_file_free(uint8_t *p) { free(p); }
 

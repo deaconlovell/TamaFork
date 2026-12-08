@@ -110,8 +110,22 @@ bool spriteFootprint(const Sprite &s, uint8_t a, uint8_t f, int &left, int &righ
   return true;
 }
 
+static int tintR = 256, tintG = 256, tintB = 256;
+void spriteTint(int r, int g, int b) { tintR = r; tintG = g; tintB = b; }
+
 void spriteDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, int scale) {
   if (!s.has(a)) return;
+  // the palette in the room's light (spriteTint), worked out once per draw
+  uint16_t pal[256];
+  bool tinted = tintR != 256 || tintG != 256 || tintB != 256;
+  for (int i = 0; i < s.palCount && i < 256; i++) {
+    uint16_t c = s.pal[i];
+    if (tinted) {
+      int r = (c >> 11) * tintR >> 8, gg = ((c >> 5) & 63) * tintG >> 8, b = (c & 31) * tintB >> 8;
+      c = (uint16_t)(((r > 31 ? 31 : r) << 11) | ((gg > 63 ? 63 : gg) << 5) | (b > 31 ? 31 : b));
+    }
+    pal[i] = c;
+  }
   const SpriteAct &act = s.acts[a];
   if (f >= act.frames) f = 0;
   const uint8_t *src = act.data + (uint32_t)f * act.w * act.h;
@@ -122,7 +136,7 @@ void spriteDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int gr
     for (int c = 0; c < act.w; c++) {
       uint8_t i = src[r * act.w + c];
       if (i == 0xFF || i >= s.palCount) continue;
-      uint16_t col = s.pal[i];
+      uint16_t col = pal[i];
       for (int dy = 0; dy < scale; dy++) {
         int y = y0 + r * scale + dy;
         if (y < 0 || y >= H) continue;

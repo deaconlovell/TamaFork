@@ -13,6 +13,7 @@
 #include "pet.h"
 #include "habits.h"
 #include "sprite.h"
+#include "room.h"
 #include <vector>
 #include <cstdlib>
 #include <filesystem>
@@ -684,6 +685,36 @@ static void testBedAndFocus() {
   CHECK(app_top() == scrHome);
 }
 
+// The Home room: the light by the hour, and that the room really is darker at night.
+static void testRoom() {
+  auto L = [](int h, int m) { DateTime t = {2026, 12, 7, (int8_t)h, (int8_t)m, 0}; return lightAt(t); };
+  CHECK(L(5, 59) == LIGHT_NIGHT && L(6, 0) == LIGHT_GOLDEN && L(7, 59) == LIGHT_GOLDEN && L(8, 0) == LIGHT_DAY);
+  CHECK(L(17, 59) == LIGHT_DAY && L(18, 0) == LIGHT_GOLDEN && L(19, 59) == LIGHT_GOLDEN && L(20, 0) == LIGHT_NIGHT);
+  CHECK(L(0, 30) == LIGHT_NIGHT && L(23, 59) == LIGHT_NIGHT);
+  Canvas &g = hal_canvas();
+  long sum[LIGHT_COUNT][3] = {};
+  for (int l = 0; l < LIGHT_COUNT; l++) {
+    roomDraw(g, HUD_H, (Light)l);
+    const uint16_t *fb = g.getFramebuffer();
+    for (int y = HUD_H; y < HUD_H + roomHeight(); y++)
+      for (int x = 0; x < SCREEN_W; x++) {
+        uint16_t c = fb[y * SCREEN_W + x];
+        sum[l][0] += c >> 11; sum[l][1] += (c >> 5) & 63; sum[l][2] += c & 31;
+      }
+  }
+  CHECK(sum[LIGHT_NIGHT][1] < sum[LIGHT_DAY][1] * 6 / 10);                                       // night is dark
+  CHECK(sum[LIGHT_GOLDEN][2] * 100 / sum[LIGHT_GOLDEN][0] < sum[LIGHT_DAY][2] * 100 / sum[LIGHT_DAY][0]);  // dusk is warmer
+  // a colourway changes the wall, not the floor's shape
+  roomDraw(g, HUD_H, LIGHT_DAY);
+  uint16_t a = g.getFramebuffer()[(HUD_H + 120) * SCREEN_W + 200];
+  roomStyle(1, 0);
+  roomDraw(g, HUD_H, LIGHT_DAY);
+  uint16_t b = g.getFramebuffer()[(HUD_H + 120) * SCREEN_W + 200];
+  roomStyle(0, 0);
+  CHECK(a != b);
+  CHECK(roomWallpaperCount() >= 1 && roomFloorCount() >= 1 && !strcmp(roomWallpaperName(0), "Cream"));
+}
+
 static void testHomeWithPet() {
   emu = EmuState();
   emu.manualTime = true;
@@ -815,16 +846,19 @@ static void testHabits() {
 }
 
 // Frames of an animation for tools/emu/tama/make_gifs.py: shots/film-<name>/NNN.png every `every` ms.
-static void film(const char *name, uint32_t ms, uint32_t every = 80) {
+// `first` numbers the frames on from an earlier call, to join several scenes into one film.
+static uint32_t film(const char *name, uint32_t ms, uint32_t every = 80, uint32_t first = 0) {
   std::string dir = shots + "/film-" + name;
   std::error_code ec;
   std::filesystem::create_directories(dir, ec);
-  for (uint32_t t = 0, n = 0; t < ms; t += every, n++) {
+  uint32_t n = first;
+  for (uint32_t t = 0; t < ms; t += every, n++) {
     run(every);
     char f[32];
     snprintf(f, sizeof f, "/%03u.png", (unsigned)n);
     emuSavePng((dir + f).c_str());
   }
+  return n;
 }
 
 // With a folder and the real sprites: record the hatch and both evolutions as frames.
@@ -860,6 +894,24 @@ static void testFilms() {
   film("evolve-adult", 4600);
   press(BTN_PUSH);
   film("home-adult", 6000, 100);
+  {  // the room through the day, then its sample colourways
+    DateTime d = {2026, 12, 7, 13, 0, 0}, k = {2026, 12, 7, 18, 30, 0}, nt = {2026, 12, 7, 22, 0, 0};
+    uint32_t n = 0;
+    hal_rtc_write(d); app_time_changed(); n = film("home-light", 2400, 100, n);
+    shot("19a-home-day");
+    hal_rtc_write(k); app_time_changed(); n = film("home-light", 2400, 100, n);
+    shot("19b-home-dusk");
+    hal_rtc_write(nt); app_time_changed(); n = film("home-light", 2400, 100, n);
+    shot("19c-home-night");
+    hal_rtc_write(d); app_time_changed();
+    n = 0;
+    for (int w = 0; w < roomWallpaperCount(); w++) {
+      roomStyle(w, w % roomFloorCount());
+      n = film("home-colours", 1500, 100, n);
+    }
+    roomStyle(0, 0);
+    hal_rtc_write(start); app_time_changed();
+  }
   openRoom("Kitchen");             // log a glass of water, then three coffees to the goal
   press(BTN_PUSH);
   film("kitchen", 1600);
@@ -887,6 +939,7 @@ int main(int argc, char **argv) {
   testApp();
   testRooms();
   testBedAndFocus();
+  testRoom();
   testHomeWithPet();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);

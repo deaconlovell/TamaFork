@@ -117,3 +117,14 @@ void drawRow(Canvas &g, int y, bool selected, bool editing, const char *label, c
     textRight(g, SCREEN_W - 8, y + 10, 1, fg, v);
   }
 }
+
+void textOutlined(Canvas &g, int x, int y, int size, uint16_t c, uint16_t outline, const char *s) {
+  for (int dy = -1; dy <= 1; dy++)
+    for (int dx = -1; dx <= 1; dx++)
+      if (dx || dy) textAt(g, x + dx, y + dy, size, outline, s);
+  textAt(g, x, y, size, c, s);
+}
+
+void textCentreOutlined(Canvas &g, int y, int size, uint16_t c, uint16_t outline, const char *s) {
+  textOutlined(g, (SCREEN_W - textW(s, size)) / 2, y, size, c, outline, s);
+}
