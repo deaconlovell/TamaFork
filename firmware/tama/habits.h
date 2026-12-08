@@ -63,6 +63,7 @@ const HabitState &habitState();
 void habitLog(HabitID h, const DateTime &now, uint16_t amount = 1);   // +1 (or minutes / steps)
 bool habitUndo();                          // take back the last habitLog (true if there was one)
 void habitSetToday(HabitID h, uint16_t count);  // edit today's count by hand
+void habitSetLast(HabitID h, uint32_t ts);       // shower / tidy: when the last one was, by hand
 
 bool habitDue(HabitID h);                  // needs doing now (reminders on, awake, in waking hours)
 HabitID habitTopNeed();                    // the most pressing due habit, or HABIT_NONE

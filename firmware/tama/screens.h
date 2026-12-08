@@ -13,3 +13,5 @@ extern Screen *scrName;       // naming a new pet (or renaming from Settings)
 extern Screen *scrEvolve;     // cub -> juvenile, juvenile -> adult
 extern Screen *scrHabits;     // Settings > Habits: the list
 extern Screen *scrHabitEdit;  // one habit: on/off, reminders, how much or how often
+extern Screen *scrHabitRoom;  // Kitchen, Bathroom, Living Room: log habits
+const char *habitRoomName();  // which of them is open

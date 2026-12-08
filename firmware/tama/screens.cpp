@@ -157,6 +157,17 @@ static void drawGround(Canvas &g, int groundY, int bottom) {
   g.fillRect(0, groundY + 2, SCREEN_W, bottom - groundY - 2, GROUND_COL);
 }
 
+// A grimy speckle over the room: tidying is overdue (spec 5.4).
+static void drawMessOverlay(Canvas &g) {
+  for (int y = HUD_H + 50; y < HINT_Y; y += 7)
+    for (int x = (y * 3) % 11; x < SCREEN_W; x += 11) {
+      g.drawPixel(x, y, 0x6A20);
+      if ((x + y) % 5 == 0) g.fillRect(x, y, 3, 2, 0x4180);
+    }
+}
+
+static bool cheerPending = false;  // a room log cleared a need: the pet cheers on Home (spec 10)
+
 // ---------------------------------------------------------------- Home
 struct HomeScreen : Screen {
   static const int GROUND = 262;      // where the pet's feet are
@@ -218,6 +229,10 @@ struct HomeScreen : Screen {
     if (!s.loaded) return false;
     if (petAsleep()) act = ACT_SLEEP;
     else {
+      if (cheerPending && s.has(ACT_HAPPY)) {  // a need was just met: a happy moment (spec 10)
+        cheerPending = false;
+        start(ACT_HAPPY, now, 1500);
+      }
       if (act == ACT_SLEEP || (int32_t)(now - actUntil) >= 0) decide(now);
       if (act == ACT_WALKL || act == ACT_WALKR) {
         float step = dt * 0.04f;  // 40 pixels a second
@@ -245,14 +260,6 @@ struct HomeScreen : Screen {
         g.drawPixel(bx + dx + 1, GROUND - 70 - y, 0x2585);
       }
     }
-  }
-  // A grimy speckle over the room: tidying is overdue (spec 5.4).
-  void drawMess(Canvas &g) {
-    for (int y = HUD_H + 50; y < HINT_Y; y += 7)
-      for (int x = (y * 3) % 11; x < SCREEN_W; x += 11) {
-        g.drawPixel(x, y, 0x6A20);
-        if ((x + y) % 5 == 0) g.fillRect(x, y, 3, 2, 0x4180);
-      }
   }
   // A thought cloud with the most pressing need (spec 10), joined to the pet by little puffs.
   void drawBubble(Canvas &g, int cx, HabitID h) {
@@ -301,7 +308,7 @@ struct HomeScreen : Screen {
         textAt(g, (int)x + 42, GROUND - 140, 3, col::GREY, "Z");
       }
       if (habitSmelly()) drawStink(g, (int)x);
-      if (habitMessy()) drawMess(g);
+      if (habitMessy()) drawMessOverlay(g);
       // while it pulls a need face, the cloud shows the need behind that face
       HabitID need = act == habitFaceAction() ? habitFaceNeed() : habitTopNeed();
       if (need != HABIT_NONE && act != ACT_SLEEP) drawBubble(g, (int)x, need);
@@ -607,7 +614,7 @@ struct EvolveScreen : Screen {
 enum Room : uint8_t { R_BEDROOM, R_BATHROOM, R_KITCHEN, R_ATTIC, R_LIVING, R_LIBRARY, R_DOOR, R_COUNT };
 static const char *const ROOM_NAMES[R_COUNT] = {"Bedroom", "Bathroom", "Kitchen", "Attic",
                                                 "Living Room", "Library", "Front Door"};
-static const char *const ROOM_WHAT[R_COUNT] = {"Wardrobe, sleep", "Bathe, teeth", "Water, coffee", "Settings",
+static const char *const ROOM_WHAT[R_COUNT] = {"Wardrobe, sleep", "Bathe, teeth", "Water, food, coffee", "Settings",
                                                "Tidy up", "Focus timer", "Carnival, market"};
 // clockwise around the house
 static const Room RING[R_COUNT] = {R_BEDROOM, R_BATHROOM, R_ATTIC, R_LIBRARY, R_DOOR, R_LIVING, R_KITCHEN};
@@ -624,6 +631,263 @@ struct RoomScreen : Screen {
   }
 } roomScreen;
 
+// The habits logged in each room (only the enabled ones are shown).
+static const HabitID ROOM_HABITS[R_COUNT][3] = {
+    {HABIT_NONE, HABIT_NONE, HABIT_NONE},          // Bedroom: sleep (next)
+    {HABIT_SHOWER, HABIT_TEETH, HABIT_NONE},       // Bathroom
+    {HABIT_WATER, HABIT_FOOD, HABIT_COFFEE},       // Kitchen
+    {HABIT_NONE, HABIT_NONE, HABIT_NONE},          // Attic: settings
+    {HABIT_TIDY, HABIT_NONE, HABIT_NONE},          // Living room
+    {HABIT_FOCUS, HABIT_NONE, HABIT_NONE},         // Library: focus timer (next)
+    {HABIT_ENTERTAIN, HABIT_NONE, HABIT_NONE}};    // Front door: carnival (step 6)
+static const char *const LOG_VERB[HABIT_COUNT] = {"Drink water", "Eat", "Have a coffee", "Brush teeth",
+                                                 "Bathe", "Tidy up!", "Focus", "Play", "Steps"};
+static const char *const LOG_DONE[HABIT_COUNT] = {"Water +1", "Meal +1", "Coffee +1", "Teeth brushed!",
+                                                 "Squeaky clean!", "All tidy!", "Focus logged", "Played!", "Steps"};
+static bool timedHabit(HabitID h) { return h == HABIT_SHOWER || h == HABIT_TIDY; }
+
+// "Today", "Yesterday", "2 days ago", "3+ days ago", or "Never" (spec 14.6), by the 4 am day.
+static const char *daysAgoText(uint32_t ts) {
+  if (!ts || !app_time_ok()) return "Never";
+  int32_t d = tamaDay(app_now()) - (int32_t)((ts - DAY_START_HOUR * 3600) / 86400);
+  return d <= 0 ? "Today" : d == 1 ? "Yesterday" : d == 2 ? "2 days ago" : "3+ days ago";
+}
+
+// A habit's log line: "Today: 4 / 9", or "Last: 5 h ago" for shower and tidy.
+static void habitStatusText(HabitID h, char *out, int n) {
+  if (timedHabit(h)) {
+    uint32_t ts = habitLastTs(h);
+    if (!ts || !app_time_ok()) { snprintf(out, n, "Last: never"); return; }
+    uint32_t now = dtSecs(app_now()), hrs = now > ts ? (now - ts) / 3600 : 0;
+    if (hrs < 1) snprintf(out, n, "Last: just now");
+    else if (hrs < 48) snprintf(out, n, "Last: %lu h ago", (unsigned long)hrs);
+    else snprintf(out, n, "Last: %s", daysAgoText(ts));
+  } else {
+    snprintf(out, n, "Today: %u / %u", habitToday(h), habitConfig(h).goal);
+  }
+}
+
+// Kitchen, Bathroom, Living Room (spec 14.4-14.6). One row per enabled habit.
+//   Click   logs +1 at once, with a little effect and an "Undo" prompt for 3 s (A undoes)
+//   B       edits the selected habit by hand: today's count, or for shower and tidy how
+//           long ago the last one was
+// Bathroom and Living Room go back to the floor plan once the prompt has gone (spec).
+struct HabitRoomScreen : Screen {
+  static const uint32_t TOAST_MS = 3000, FX_MS = 1400;
+  Room room = R_KITCHEN;
+  HabitID items[3];
+  int n = 0, sel = 0;
+  uint32_t nowMs = 0;
+  // the effect and the undo prompt after a log
+  HabitID fxH = HABIT_NONE, toastH = HABIT_NONE;
+  int lastKey = -1;
+  uint32_t fxAt = 0, toastAt = 0;
+  bool toastOn = false, undone = false, goalHit = false, cheered = false;
+  // editing by hand (B)
+  bool editing = false;
+  int editVal = 0;
+
+  HabitRoomScreen() : Screen("Room") {}
+  void enter() override {
+    n = 0;
+    for (HabitID h : ROOM_HABITS[room])
+      if (h != HABIT_NONE && habitConfig(h).enabled) items[n++] = h;
+    sel = 0;
+    toastOn = editing = false;
+    fxH = HABIT_NONE;
+  }
+  bool returns() const { return room != R_KITCHEN; }  // one log and done
+  HabitID cur() const { return n ? items[sel] : HABIT_NONE; }
+
+  void logIt() {
+    HabitID h = cur();
+    bool wasDue = habitDue(h);
+    habitLog(h, app_now());
+    app_time_changed();  // needs are re-checked straight away
+    cheered = wasDue && !habitDue(h);
+    if (cheered) cheerPending = true;
+    const HabitConfig &c = habitConfig(h);
+    goalHit = !timedHabit(h) && habitToday(h) == c.goal;
+    fxH = toastH = h; fxAt = toastAt = nowMs;
+    toastOn = true; undone = false;
+  }
+  void undo() {
+    habitUndo();
+    app_time_changed();
+    if (cheered) cheerPending = false;
+    undone = true; goalHit = false;
+    fxH = HABIT_NONE;
+    toastAt = nowMs - TOAST_MS + 1200;  // "Undone" shows a moment, and we stay
+  }
+  void startEdit() {
+    HabitID h = cur();
+    editing = true;
+    if (timedHabit(h)) {
+      uint32_t ts = habitLastTs(h), now = dtSecs(app_now());
+      editVal = ts && now > ts ? (int)((now - ts) / 3600) : 0;
+    } else editVal = habitToday(h);
+  }
+  void saveEdit() {
+    HabitID h = cur();
+    if (timedHabit(h)) habitSetLast(h, dtSecs(app_now()) - (uint32_t)editVal * 3600);
+    else habitSetToday(h, (uint16_t)editVal);
+    app_time_changed();
+    editing = false;
+  }
+
+  bool event(Ev e) override {
+    if (editing) {
+      int maxV = timedHabit(cur()) ? 240 : 99;
+      if (e == EV_CW && editVal < maxV) editVal++;
+      else if (e == EV_CCW && editVal > 0) editVal--;
+      else if (e == EV_CLICK || e == EV_B) saveEdit();
+      else if (e == EV_A) editing = false;
+      return true;
+    }
+    if (toastOn && !undone && e == EV_A) { undo(); return true; }
+    if (!n) return false;  // nothing here: A goes back
+    if (e == EV_CW || e == EV_CCW) { sel = (sel + n + (e == EV_CW ? 1 : -1)) % n; return true; }
+    if (e == EV_CLICK) {
+      if (returns() && toastOn && !undone) return true;  // already done: on its way out
+      logIt();
+      return true;
+    }
+    if (e == EV_B) { toastOn = false; startEdit(); return true; }
+    return false;
+  }
+
+  bool animate(uint32_t now) override {
+    nowMs = now;
+    bool redraw = false;
+    if (fxH != HABIT_NONE) {
+      if (now - fxAt > FX_MS) fxH = HABIT_NONE;
+      redraw = true;
+    }
+    if (toastOn && now - toastAt > TOAST_MS) {
+      toastOn = false;
+      redraw = true;
+      if (returns() && !undone) { app_pop(); return true; }
+    }
+    int key = (int)(now / 40);  // the prompt's time bar: 25 frames a second
+    if (toastOn && key != lastKey) { lastKey = key; redraw = true; }
+    return redraw;
+  }
+
+  // ---- drawing
+  void drawRowFor(Canvas &g, int i, int y, int h) {
+    HabitID hb = items[i];
+    bool s = i == sel;
+    const HabitConfig &c = habitConfig(hb);
+    bool met = !timedHabit(hb) && habitToday(hb) >= c.goal;
+    bool flash = goalHit && hb == fxH && ((nowMs - fxAt) / 150) % 2 == 0;
+    uint16_t bg = flash ? col::GOLD : s ? col::ACCENT_DK : col::DARK;
+    g.fillRoundRect(8, y, SCREEN_W - 16, h - 6, 8, bg);
+    if (s) g.drawRoundRect(8, y, SCREEN_W - 16, h - 6, 8, col::ACCENT);
+    drawHabitIcon(g, hb, 30, y + (h - 6) / 2, 13);
+    textAt(g, 52, y + 9, 2, flash ? col::BLACK : col::WHITE, LOG_VERB[hb]);
+    char line[32];
+    habitStatusText(hb, line, sizeof line);
+    uint16_t lc = flash ? col::BLACK : habitDue(hb) ? col::WARN : met ? col::GOOD : col::GREY;
+    textAt(g, 52, y + 30, 1, lc, line);
+    if (habitDue(hb)) textRight(g, SCREEN_W - 18, y + 30, 1, flash ? col::BLACK : col::WARN, HABIT_NEED[hb]);
+    else if (met) textRight(g, SCREEN_W - 18, y + 30, 1, flash ? col::BLACK : col::GOOD, "Done!");
+    if (!timedHabit(hb)) {  // a progress bar toward the goal
+      int bw = SCREEN_W - 70 - 18, fill = c.goal ? bw * (habitToday(hb) > c.goal ? c.goal : habitToday(hb)) / c.goal : 0;
+      g.fillRect(52, y + 42, bw, 3, col::MID);
+      g.fillRect(52, y + 42, fill, 3, met ? col::GOOD : col::ACCENT);
+    }
+  }
+
+  // The effect after a log: bubbles (bathe), glints (teeth), dust puffs and sparkle (tidy),
+  // or the icon floating up with "+1" (kitchen).
+  void drawFx(Canvas &g, int rowY) {
+    uint32_t t = nowMs - fxAt;
+    float k = t / (float)FX_MS;
+    if (fxH == HABIT_SHOWER) {
+      for (int i = 0; i < 14; i++) {
+        int x = 20 + (i * 37) % (SCREEN_W - 40) + (int)(6 * sinf(t / 150.0f + i));
+        int y = HINT_Y - 10 - (int)((t * (0.12f + (i % 4) * 0.03f))) - (i * 13) % 40;
+        if (y < BODY_Y) continue;
+        int r = 3 + i % 4;
+        g.drawCircle(x, y, r, col::WHITE);
+        g.drawPixel(x - r / 2, y - r / 2, col::WHITE);
+      }
+    } else if (fxH == HABIT_TEETH) {
+      drawSparkles(g, SCREEN_W / 2, 200, t);
+    } else if (fxH == HABIT_TIDY) {
+      for (int i = 0; i < 8; i++) {  // dust swept off to the side
+        int x = (int)(SCREEN_W / 2 + (i - 4) * 14 + k * 200 * ((i % 2) ? 1 : -1));
+        int y = 220 - (int)(k * 40) + (i * 7) % 20;
+        g.fillCircle(x, y, 5 - (int)(k * 4), col::GREY);
+      }
+      drawSparkles(g, SCREEN_W / 2, 200, t);
+    } else {  // the row's icon bounces and "+1" rises beside the count
+      int bounce = (int)(5 * sinf(3.14159f * (k < 0.4f ? k / 0.4f : 1)));
+      drawHabitIcon(g, fxH, 30, rowY + 25 - bounce, 13 + bounce / 2);
+      char line[32];
+      habitStatusText(fxH, line, sizeof line);
+      textAt(g, 52 + textW(line, 1) + 6, rowY + 30 - (int)(k * 10), 1, col::GOLD, "+1");
+    }
+  }
+
+  void drawToast(Canvas &g) {
+    int y = HINT_Y - 34;
+    g.fillRoundRect(16, y, SCREEN_W - 32, 28, 8, col::HUD);
+    g.drawRoundRect(16, y, SCREEN_W - 32, 28, 8, undone ? col::MID : col::GOOD);
+    if (undone) { textCentre(g, y + 10, 1, col::WHITE, "Undone"); return; }
+    textAt(g, 26, y + 10, 1, col::WHITE, goalHit ? "Goal reached!" : LOG_DONE[toastH]);
+    textRight(g, SCREEN_W - 26, y + 10, 1, col::GOLD, "A: undo");
+    int w = (SCREEN_W - 48) * (int)(TOAST_MS - (nowMs - toastAt)) / (int)TOAST_MS;  // time left
+    if (w > 0) g.fillRect(24, y + 23, w, 2, col::GOOD);
+  }
+
+  void drawEdit(Canvas &g) {
+    HabitID h = cur();
+    g.fillRoundRect(16, 90, SCREEN_W - 32, 130, 10, col::HUD);
+    g.drawRoundRect(16, 90, SCREEN_W - 32, 130, 10, col::ACCENT);
+    char v[24];
+    if (timedHabit(h)) {
+      textCentre(g, 102, 1, col::GREY, h == HABIT_SHOWER ? "Last bath or shower" : "Last tidy");
+      if (editVal == 0) snprintf(v, sizeof v, "Now");
+      else snprintf(v, sizeof v, "%d h ago", editVal);
+    } else {
+      snprintf(v, sizeof v, "%s today", HABIT_NAMES[h]);
+      textCentre(g, 102, 1, col::GREY, v);
+      snprintf(v, sizeof v, "%d", editVal);
+    }
+    textCentre(g, 135, 4, col::WHITE, v);
+    textCentre(g, 180, 1, col::GREY, "Turn to change");
+    textCentre(g, 196, 1, col::GREY, "Click: save   A: cancel");
+  }
+
+  void draw(Canvas &g) override {
+    drawTitle(g, ROOM_NAMES[room]);
+    if (room == R_LIVING && habitMessy()) drawMessOverlay(g);
+    if (!n) {
+      textCentre(g, 130, 2, col::GREY, "Nothing to do here");
+      textCentre(g, 155, 1, col::GREY, "(turn habits on in the Attic)");
+      drawHint(g, "A: back");
+      return;
+    }
+    const int RH = 56;
+    int y0 = BODY_Y + 8, fxRow = y0;
+    for (int i = 0; i < n; i++) {
+      drawRowFor(g, i, y0 + i * RH, RH);
+      if (items[i] == fxH) fxRow = y0 + i * RH;
+    }
+    if (room == R_LIVING) {  // spec 14.6
+      if (habitMessy()) textCentre(g, y0 + RH + 10, 2, col::WARN, "What a mess!");
+      char s[32];
+      snprintf(s, sizeof s, "Last tidied: %s", daysAgoText(habitLastTs(HABIT_TIDY)));
+      textCentre(g, y0 + RH + 34, 1, col::GREY, s);
+    }
+    if (fxH != HABIT_NONE && !editing) drawFx(g, fxRow);
+    if (editing) drawEdit(g);
+    else if (toastOn) drawToast(g);
+    drawHint(g, n > 1 ? "Turn: pick   Click: log it" : "Click: log it", "B: edit by hand   A: back");
+  }
+} habitRoomScreen;
+
 struct FloorPlanScreen : Screen {
   int pos = 0;  // index into RING
   FloorPlanScreen() : Screen("Floor plan") {}
@@ -632,6 +896,7 @@ struct FloorPlanScreen : Screen {
     if (e == EV_CLICK) {
       Room r = RING[pos];
       if (r == R_ATTIC) app_push(scrSettings);
+      else if (r == R_KITCHEN || r == R_BATHROOM || r == R_LIVING) { habitRoomScreen.room = r; app_push(&habitRoomScreen); }
       else { roomScreen.room = r; app_push(&roomScreen); }
       return true;
     }
@@ -645,6 +910,14 @@ struct FloorPlanScreen : Screen {
     int cy = y + h / 2;
     textAt(g, x + (w - textW(ROOM_NAMES[r], 1)) / 2, cy - 10, 1, sel ? col::GOLD : col::WHITE, ROOM_NAMES[r]);
     textAt(g, x + (w - textW(ROOM_WHAT[r], 1)) / 2, cy + 4, 1, col::GREY, ROOM_WHAT[r]);
+    // the room's due needs, top right (spec 14.2; placeholder icons)
+    int ix = x + w - 12;
+    for (int i = 2; i >= 0; i--) {
+      HabitID hb = ROOM_HABITS[r][i];
+      if (hb == HABIT_NONE || !habitDue(hb)) continue;
+      drawHabitIcon(g, hb, ix, y + 12, 6);
+      ix -= 15;
+    }
   }
   void draw(Canvas &g) override {
     const int top = HUD_H + 4, cw = SCREEN_W / 2, ch = 68;
@@ -893,3 +1166,5 @@ Screen *scrName = &nameScreen;
 Screen *scrEvolve = &evolveScreen;
 Screen *scrHabits = &habitListScreen;
 Screen *scrHabitEdit = &habitEditScreen;
+Screen *scrHabitRoom = &habitRoomScreen;
+const char *habitRoomName() { return ROOM_NAMES[habitRoomScreen.room]; }

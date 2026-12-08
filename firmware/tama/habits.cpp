@@ -201,6 +201,14 @@ void habitSetToday(HabitID h, uint16_t count) {
   saveState();
 }
 
+void habitSetLast(HabitID h, uint32_t ts) {
+  if (h == HABIT_SHOWER) st.lastShower = ts;
+  else if (h == HABIT_TIDY) st.lastTidy = ts;
+  else return;
+  lastLog.valid = false;
+  saveState();
+}
+
 bool habitDue(HabitID h) { return h < HABIT_COUNT && due[h]; }
 HabitID habitTopNeed() {
   for (HabitID h : HABIT_PRIORITY)

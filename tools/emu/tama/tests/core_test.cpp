@@ -429,6 +429,99 @@ static void testPet() {
 }
 
 // With the real sprites (if unpacked here): the pet on Home, for the screenshots.
+// Home > floor plan > a habit room (Kitchen, Bathroom, Living Room)
+static void openRoom(const char *name) {
+  if (app_top() != scrFloorPlan) zoom(-1);
+  CHECK(app_top() == scrFloorPlan);
+  for (int i = 0; i < 8; i++) {
+    press(BTN_PUSH);
+    if (app_top() == scrHabitRoom && !strcmp(habitRoomName(), name)) return;
+    if (app_top() != scrFloorPlan) press(BTN_A);
+    turn(1);
+  }
+  CHECK(!"room not found");
+}
+
+static void testRooms() {
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emu.rtcFixedTime = 0;
+  emuClearStore();
+  DateTime start = {2026, 12, 7, 13, 0, 0};
+  hal_rtc_write(start);
+  app_setup();
+  onboard();
+  run(1500);
+
+  // Kitchen: a click logs a glass at once; A in the next 3 s takes it back
+  openRoom("Kitchen");
+  shot("13a-kitchen");
+  CHECK(habitToday(HABIT_WATER) == 0);
+  press(BTN_PUSH);
+  CHECK(habitToday(HABIT_WATER) == 1);
+  run(200);
+  shot("13b-kitchen-logged");
+  press(BTN_A);                    // undo
+  CHECK(habitToday(HABIT_WATER) == 0 && app_top() == scrHabitRoom);
+  press(BTN_PUSH);
+  run(3500);                       // the prompt goes; the Kitchen stays open
+  CHECK(habitToday(HABIT_WATER) == 1 && app_top() == scrHabitRoom);
+  press(BTN_A);                    // no prompt now: A leaves
+  CHECK(app_top() == scrFloorPlan);
+  openRoom("Kitchen");
+  turn(1);                         // Food
+  press(BTN_B);                    // edit today's meals by hand: 0 -> 4
+  turn(4);
+  shot("13c-kitchen-edit");
+  press(BTN_PUSH);
+  CHECK(habitToday(HABIT_FOOD) == 4);
+  turn(1); press(BTN_B); turn(-3); press(BTN_A);   // Coffee: an edit cancelled with A
+  CHECK(habitToday(HABIT_COFFEE) == 0);
+  for (int i = 0; i < 3; i++) press(BTN_PUSH);     // three coffees: the goal
+  run(150);
+  shot("13d-kitchen-goal");
+  CHECK(habitToday(HABIT_COFFEE) == 3);
+  run(3500);
+  press(BTN_A);
+
+  // Bathroom: a bath logs, then it goes back to the floor plan by itself
+  openRoom("Bathroom");
+  uint32_t before = habitLastTs(HABIT_SHOWER);
+  press(BTN_PUSH);
+  run(300);
+  shot("14a-bathroom-bathe");
+  CHECK(habitLastTs(HABIT_SHOWER) > before && habitToday(HABIT_SHOWER) == 1);
+  run(3500);
+  CHECK(app_top() == scrFloorPlan);
+  openRoom("Bathroom");
+  press(BTN_B);                    // the last bath was really 5 h ago
+  turn(5);
+  press(BTN_PUSH);
+  uint32_t ago = dtSecs(app_now()) - habitLastTs(HABIT_SHOWER);
+  CHECK(ago >= 5 * 3600 && ago < 5 * 3600 + 60);
+  turn(1);                         // teeth, then undo it: the room stays open
+  press(BTN_PUSH);
+  press(BTN_A);
+  CHECK(habitToday(HABIT_TEETH) == 0 && app_top() == scrHabitRoom);
+  run(1500);
+  CHECK(app_top() == scrHabitRoom);
+  press(BTN_A);
+
+  // Living Room: tidy up
+  openRoom("Living Room");
+  shot("15a-living");
+  press(BTN_PUSH);
+  run(400);
+  shot("15b-living-tidy");
+  CHECK(habitToday(HABIT_TIDY) == 1);
+  run(3500);
+  CHECK(app_top() == scrFloorPlan);
+  shot("16-floorplan-needs");
+  press(BTN_A);
+  CHECK(app_top() == scrHome);
+}
+
 static void testHomeWithPet() {
   emu = EmuState();
   emu.manualTime = true;
@@ -602,6 +695,15 @@ static void testFilms() {
   film("evolve-adult", 4600);
   press(BTN_PUSH);
   film("home-adult", 6000, 100);
+  openRoom("Kitchen");             // log a glass of water, then three coffees to the goal
+  press(BTN_PUSH);
+  film("kitchen", 1600);
+  turn(2); press(BTN_PUSH); press(BTN_PUSH); press(BTN_PUSH);
+  film("kitchen-goal", 3200);
+  press(BTN_A);
+  openRoom("Bathroom");
+  press(BTN_PUSH);
+  film("bathroom", 3400);
 }
 
 int main(int argc, char **argv) {
@@ -613,6 +715,7 @@ int main(int argc, char **argv) {
   testPet();
   testHabits();
   testApp();
+  testRooms();
   testHomeWithPet();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);
