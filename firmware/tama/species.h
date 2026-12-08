@@ -4,7 +4,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SPECIES_COUNT 325
+#define SPECIES_COUNT 385
 
 static const char *const SPECIES_NAME[SPECIES_COUNT + 1] = {
   "?",
@@ -333,4 +333,64 @@ static const char *const SPECIES_NAME[SPECIES_COUNT + 1] = {
   "Magellanic Penguin",  // 323
   "Pigeon Guillemot",  // 324
   "Giant Petrel",  // 325
+  "La Madremonte",  // 326
+  "La Patasola",  // 327
+  "El Mohan",  // 328
+  "El Silbon",  // 329
+  "La Llorona",  // 330
+  "La Candileja",  // 331
+  "El Sombreron",  // 332
+  "Hombre Caiman",  // 333
+  "Mula Herrada",  // 334
+  "Caballo Tres Patas",  // 335
+  "Pollo Maligno",  // 336
+  "Bracamonte",  // 337
+  "Serpiente Bachue",  // 338
+  "Aves Chiminigagua",  // 339
+  "Rana Muisca",  // 340
+  "Walekeru",  // 341
+  "Aguila San Agustin",  // 342
+  "Murcielago Tayrona",  // 343
+  "Marimonda",  // 344
+  "Torito Carnaval",  // 345
+  "Guaco",  // 346
+  "Anaconda Ancestral",  // 347
+  "Kukulkan",  // 348
+  "Balam",  // 349
+  "Camazotz",  // 350
+  "Muan Owl",  // 351
+  "Spirit Deer",  // 352
+  "Itzam Cab Ain",  // 353
+  "Xolotl",  // 354
+  "Ahuizotl",  // 355
+  "Cipactli",  // 356
+  "Huitzilin",  // 357
+  "Huehuecoyotl",  // 358
+  "Amaru",  // 359
+  "Yacumama",  // 360
+  "Apu Condor",  // 361
+  "Ccoa",  // 362
+  "Boitata",  // 363
+  "Encantado",  // 364
+  "Mapinguari",  // 365
+  "Bigfoot",  // 366
+  "Loch Ness Monster",  // 367
+  "Yeti",  // 368
+  "Kraken",  // 369
+  "Chupacabra",  // 370
+  "Jackalope",  // 371
+  "Pegasus",  // 372
+  "Griffin",  // 373
+  "Cerberus",  // 374
+  "Hydra",  // 375
+  "Phoenix",  // 376
+  "Unicorn",  // 377
+  "Sphinx",  // 378
+  "Anubis Jackal",  // 379
+  "Fenrir",  // 380
+  "Sleipnir",  // 381
+  "Kitsune",  // 382
+  "Qilin",  // 383
+  "Garuda",  // 384
+  "White Whale",  // 385
 };

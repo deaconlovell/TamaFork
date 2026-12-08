@@ -125,6 +125,10 @@ int hal_battery_mv() {
   return (int)(mv / 8 * 3);  // the board divides the battery voltage by 3 before the ADC
 }
 
+// No PMU and no charge-status pin: USB being plugged in to a computer stands in for
+// "charging" (spec 2.4, TBD: a wall charger without data is not seen).
+bool hal_charging() { return Serial.isPlugged(); }
+
 int hal_battery_pct() {
   // A typical LiPo under light load: millivolts -> percent, straight lines in between.
   static const int16_t mv[] = {3300, 3500, 3600, 3700, 3750, 3800, 3900, 4000, 4100, 4180};

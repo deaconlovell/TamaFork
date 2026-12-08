@@ -22,6 +22,14 @@ int32_t dayNumber(int y, int m, int d) {
   return n + d - 1;
 }
 
+int32_t tamaDay(const DateTime &t) {
+  return dayNumber(t.y, t.mo, t.d) - (t.h < DAY_START_HOUR ? 1 : 0);
+}
+
+uint32_t dtSecs(const DateTime &t) {
+  return (uint32_t)dayNumber(t.y, t.mo, t.d) * 86400u + t.h * 3600u + t.mi * 60u + t.s;
+}
+
 bool dtValid(const DateTime &t) {
   return t.y >= 2000 && t.y <= 2099 && t.mo >= 1 && t.mo <= 12 && t.d >= 1 &&
          t.d <= daysInMonth(t.y, t.mo) && t.h >= 0 && t.h <= 23 && t.mi >= 0 && t.mi <= 59 &&

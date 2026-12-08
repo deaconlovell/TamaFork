@@ -1,4 +1,4 @@
-// Headless test of the step-2 core: no window, no board. Time only moves when
+// Headless tests of the core and the pet: no window, no board. Time only moves when
 // the test says so. Pass a folder to also get a PNG of each screen.
 //
 //   bash tools/emu/tama/build.sh test        (builds and runs this)
@@ -55,6 +55,47 @@ static void testCalendar() {
   t.d = 32; CHECK(!dtValid(t));
 }
 
+
+static void longPress() { emu.buttons |= BTN_PUSH; run(700); emu.buttons &= ~BTN_PUSH; run(60); }
+
+// A new pet: watch it hatch (a click skips ahead), then name it "A" and finish with a long click.
+static void onboard() {
+  run(100);
+  CHECK(app_top() == scrHatch);
+  press(BTN_PUSH);                 // skip to the reveal
+  run(1500);
+  shot("hatch-reveal");
+  press(BTN_PUSH);                 // on to naming
+  run(50);
+  CHECK(app_top() == scrName && !petNamed());
+  longPress();                     // nothing typed yet: refused
+  CHECK(app_top() == scrName && !petNamed());
+  press(BTN_PUSH);                 // "A"
+  turn(1); press(BTN_PUSH);        // "B"
+  press(BTN_A);                    // delete the B
+  turn(2); press(BTN_PUSH);        // "D"
+  shot("name");
+  longPress();
+  CHECK(app_top() == scrHome && petNamed() && !strcmp(petName(), "AD"));
+}
+
+// Home > floor plan > Attic = Settings
+static void openSettings() {
+  zoom(-1);
+  CHECK(app_top() == scrFloorPlan);
+  for (int i = 0; i < 7; i++) {    // the floor plan remembers the last room: go round to the Attic
+    press(BTN_PUSH);
+    if (app_top() == scrSettings) break;
+    press(BTN_A);
+    turn(1);
+  }
+  CHECK(app_top() == scrSettings);
+}
+// A until Home (a new pet's hatching and naming can't be backed out of)
+static void backHome() {
+  for (int i = 0; i < 6 && app_top() != scrHome && app_top() != scrHatch && app_top() != scrName; i++) press(BTN_A);
+}
+
 static void testDecoder() {
   InputDecoder in;
   uint32_t t = 0;
@@ -79,6 +120,15 @@ static void testDecoder() {
   CHECK(in.next() == EV_NONE);                                     // and no click after zooming
   in.update(t, -1, 0);
   CHECK(in.next() == EV_CCW);
+  // a long press without turning is a long click; a long press with a turn is still only zoom
+  in.update(t, 0, BTN_PUSH); t += 25; in.update(t, 0, BTN_PUSH);
+  t += 700; in.update(t, 0, BTN_PUSH);
+  CHECK(in.next() == EV_NONE);                                     // sent on release, not while held
+  in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
+  CHECK(in.next() == EV_LONG_CLICK);
+  in.update(t, 0, BTN_PUSH); t += 25; in.update(t, 1, BTN_PUSH);
+  t += 700; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
+  CHECK(in.next() == EV_NONE);
 }
 
 static void testApp() {
@@ -91,28 +141,44 @@ static void testApp() {
   hal_rtc_write(start);
 
   app_setup();
-  run(50);
-  CHECK(app_top() == scrHome);
   CHECK(emu.backlight == settingsBacklight());
   CHECK(app_time_ok() && app_now().h == 9 && app_now().mi == 41);
+  onboard();                       // the clock is set, so a pet hatches straight away
   shot("1-home");
 
-  // Settings: click opens it, brightness down one step, A twice comes back
+  // Click on Home: the status card
   press(BTN_PUSH);
-  CHECK(app_top() == scrSettings);
-  shot("2-settings");
+  CHECK(app_top() == scrStatus);
+  shot("2-status");
+  press(BTN_A);
+  CHECK(app_top() == scrHome);
+
+  // Settings live in the Attic: brightness down one step, then back home
+  openSettings();
+  shot("3-settings");
+  turn(1);                         // past "Pet name"
   press(BTN_PUSH);                 // edit brightness
   turn(-1);
   CHECK(settings.brightness == 70);
   CHECK(emu.backlight == settingsBacklight());   // applied straight away
-  shot("3-settings-editing");
   press(BTN_A);                    // done editing
   CHECK(app_top() == scrSettings);
-  press(BTN_A);                    // back to Home
+  press(BTN_A);                    // back to the floor plan
+  CHECK(app_top() == scrFloorPlan);
+  press(BTN_A);                    // and home
   CHECK(app_top() == scrHome);
   Settings copy = settings;        // it was saved: loading gives the same back
   settingsLoad();
   CHECK(settings.brightness == 70 && !memcmp(&copy, &settings, sizeof copy));
+
+  // Rename from Settings: A on an empty name cancels, and the old name stays
+  openSettings();
+  press(BTN_PUSH);
+  CHECK(app_top() == scrName);
+  press(BTN_A); press(BTN_A);      // delete both letters
+  press(BTN_A);                    // empty: cancel
+  CHECK(app_top() == scrSettings && !strcmp(petName(), "AD"));
+  backHome();
 
   // Zoom: in to Mood, out past Home to the floor plan, A goes home
   zoom(+1);
@@ -123,18 +189,21 @@ static void testApp() {
   shot("5-floorplan");
   zoom(-1);
   CHECK(app_top() == scrFloorPlan);   // already the furthest out
+  turn(1); press(BTN_PUSH);           // a room that isn't built yet
+  CHECK(app_top() != scrFloorPlan && app_depth() == 2);
+  press(BTN_A);
   press(BTN_A);
   CHECK(app_top() == scrHome);
 
   // Zoom is only at the bottom of the stack
   press(BTN_PUSH);
   zoom(+1);
-  CHECK(app_top() == scrSettings);
+  CHECK(app_top() == scrStatus);
   press(BTN_A);
 
-  // Set the clock: Settings > Date & time, year +1, then click through to save
-  press(BTN_PUSH);
-  turn(4);                         // down to "Date & time"
+  // Set the clock: Attic > Settings > Date & time, year +1, then click through to save
+  openSettings();
+  turn(5);                         // down to "Date & time"
   press(BTN_PUSH);
   CHECK(app_top() == scrSetClock);
   turn(1);                         // 2027
@@ -143,7 +212,11 @@ static void testApp() {
   CHECK(app_top() == scrSettings);
   run(1100);
   CHECK(app_now().y == 2027 && app_now().mo == 12 && app_now().d == 7 && app_now().h == 9);
-  press(BTN_A);
+  backHome();
+  run(200);
+  if (app_top() != scrHome) {       // a year later the old pet has moved out: name the new one
+    onboard();
+  }
 
   // Screen sleep after 30 s idle; the press that wakes it does nothing else
   CHECK(app_top() == scrHome && !app_asleep());
@@ -151,13 +224,13 @@ static void testApp() {
   CHECK(!app_asleep());
   run(1500);
   CHECK(app_asleep() && emu.backlight == 0);
-  press(BTN_PUSH);                 // would open Settings if it weren't waking
+  press(BTN_PUSH);                 // would open the status card if it weren't waking
   run(300);
   CHECK(!app_asleep() && app_top() == scrHome);
   CHECK(emu.backlight == settingsBacklight());
 
   // Any input wakes to Home, even from deep in a menu
-  press(BTN_PUSH); turn(4); press(BTN_PUSH);
+  openSettings(); turn(5); press(BTN_PUSH);
   CHECK(app_top() == scrSetClock);
   run(31000);
   CHECK(app_asleep());
@@ -185,9 +258,9 @@ static void testApp() {
   press(BTN_A); run(300);
 
   // B can be set to open Settings instead
-  press(BTN_PUSH); turn(2); press(BTN_PUSH); turn(1); press(BTN_PUSH);
+  openSettings(); turn(3); press(BTN_PUSH); turn(1); press(BTN_PUSH);
   CHECK(settings.bAction == B_SETTINGS);
-  press(BTN_A);
+  backHome();
   press(BTN_B);
   CHECK(app_top() == scrSettings);
   press(BTN_A);
@@ -228,6 +301,7 @@ static void testSprite() {
   if (hal_sd_ok()) {
     CHECK(s.load(1, 0) && s.dex == 1 && s.stage == 0 && s.has(ACT_SLEEP) && s.has(ACT_HAPPY));
     CHECK(s.load(325, 2) && s.dex == 325);
+    CHECK(s.load(SPECIES_COUNT, 2) && s.dex == SPECIES_COUNT);   // the last fantasy creature
   } else {
     printf("(no tools/emu/tama/sdcard: skipping the real-sprite checks)\n");
   }
@@ -248,27 +322,61 @@ static void testPet() {
   CHECK(petAlive() && petDay() == 1 && petStage() == 0 && petCycles() == 1);
   int first = petSpecies();
   CHECK(first >= 1 && first <= SPECIES_COUNT && petRaised(first));
-  CHECK(!petAsleep());
-  t.h = 23; petUpdate(t, true); CHECK(petAsleep());
-  t.h = 6;  petUpdate(t, true); CHECK(petAsleep());
-  t.h = 7;  petUpdate(t, true); CHECK(!petAsleep());
+  // a new pet hatches, then is named
+  CHECK(petNeedsHatch() && !petNamed() && !strcmp(petName(), petSpeciesName()));
+  petHatchShown();
+  CHECK(!petNeedsHatch() && !petNeedsEvolve());
+  petSetName("BERTIE");
+  CHECK(petNamed() && !strcmp(petName(), "BERTIE"));
+  // no mood until one is logged, and no needs of its own
+  CHECK(petMood() == MOOD_NONE);
+  petLogMood(MOOD_CALM);
+  CHECK(petMood() == MOOD_CALM && moodAction(MOOD_CALM) == ACT_BREATH);
+  // it never falls asleep by itself, even late at night
+  t.h = 23; petUpdate(t, true); CHECK(!petAsleep());
+  t.h = 12;
 
-  // the stages follow the calendar, across a month end
+  // the stages follow the calendar, across a month end; days start at 4 am
   auto at = [&](int y, int m, int d) { t.y = y; t.mo = m; t.d = d; petUpdate(t, true); };
   at(2026, 12, 16); CHECK(petDay() == 10 && petStage() == 0);
-  at(2026, 12, 17); CHECK(petDay() == 11 && petStage() == 1);
-  at(2026, 12, 27); CHECK(petDay() == 21 && petStage() == 2);
+  t.h = 3; at(2026, 12, 17); CHECK(petDay() == 10);   // 3 am still belongs to the day before
+  t.h = 4; at(2026, 12, 17); CHECK(petDay() == 11 && petStage() == 1);
+  t.h = 12;
+  CHECK(petNeedsEvolve());                      // grew: the animation is due
+  petEvolveShown();
+  CHECK(!petNeedsEvolve());
+  at(2026, 12, 27); CHECK(petDay() == 21 && petStage() == 2 && petNeedsEvolve());
+  petEvolveShown();
+
+  // bedtime: asleep until the time is up (across midnight and 4 am); the waking hours are learned from it
+  DateTime bed = t; bed.h = 23; bed.mi = 30;    // Dec 27, 23:30, for 8 hours
+  petPutToBed(bed, 8 * 60);
+  CHECK(petAsleep());
+  DateTime later = bed; later.d = 28; later.h = 7; later.mi = 0;
+  petUpdate(later, true);
+  CHECK(petAsleep());                           // 7:00 < 7:30
+  later.mi = 31;
+  petUpdate(later, true);
+  CHECK(!petAsleep() && petSchedule().n == 1);
+  CHECK(petSleepMinute() == 23 * 60 + 30 && petWakeMinute() == 7 * 60 + 31);
+  uint16_t across[] = {23 * 60 + 30, 30};       // 23:30 and 00:30 average to midnight
+  CHECK(circularMean(across, 2) == 0);
+  uint16_t morning[] = {6 * 60, 8 * 60, 7 * 60};
+  CHECK(circularMean(morning, 3) == 7 * 60);
   at(2027, 1, 5);   CHECK(petDay() == 30 && petStage() == 2 && petSpecies() == first);
-  at(2027, 1, 6);   // day 31: moves out, the next one hatches today
+
+  at(2027, 1, 6);   // day 31: moved out, the next one hatched today, unnamed and moodless
   CHECK(petDay() == 1 && petSpecies() != first && petCycles() == 2);
+  CHECK(petNeedsHatch() && !petNamed() && petMood() == MOOD_NONE);
 
   // saved and loaded back
   int second = petSpecies();
   petBegin();
   petUpdate(t, true);
   CHECK(petSpecies() == second && petDay() == 1 && petCycles() == 2 && petRaised(first));
+  CHECK(petSchedule().n == 1);                  // waking hours carry over to the next pet
 
-  // a new animal every time until every one has been raised
+  // a new creature every time until every one has been raised
   bool seen[SPECIES_COUNT + 1] = {};
   seen[first] = seen[second] = true;
   bool repeat = false;
@@ -278,13 +386,24 @@ static void testPet() {
     seen[petSpecies()] = true;
   }
   CHECK(!repeat);
-  petNewCycle(t);                               // all 325 raised: the list starts over
+  petNewCycle(t);                               // all raised: the list starts over
   CHECK(petAlive() && petSpecies() >= 1);
 
   // the clock going backwards doesn't break the day count
   petJumpToDay(5, t);
   at(2027, 1, 1);
   CHECK(petDay() == 1);
+
+  // a save from step 3 (before names) is brought over, not lost
+  struct { uint8_t version, alive; int16_t species; int32_t bornDay; uint16_t cycles; uint8_t raised[41]; } v1 = {};
+  v1.version = 1; v1.alive = 1; v1.species = 133; v1.bornDay = tamaDay(t) - 2; v1.cycles = 1;
+  v1.raised[133 / 8] = 1 << (133 % 8);
+  emuClearStore();
+  hal_save("pet", &v1, sizeof v1);
+  petBegin();
+  petUpdate(t, true);
+  CHECK(petAlive() && petSpecies() == 133 && petDay() == 3 && petRaised(133));
+  CHECK(!petNeedsHatch() && !petNamed() && !petNeedsEvolve());
 }
 
 // With the real sprites (if unpacked here): the pet on Home, for the screenshots.
@@ -298,16 +417,33 @@ static void testHomeWithPet() {
   DateTime start = {2026, 12, 7, 15, 20, 0};
   hal_rtc_write(start);
   app_setup();
+  onboard();
   run(3000);
   CHECK(petAlive() && petSprite().loaded && app_top() == scrHome);
   shot("8-home-cub");
-  petJumpToDay(14, app_now()); app_time_changed(); run(3000);
-  CHECK(petStage() == 1 && petSprite().stage == 1);
+  petJumpToDay(14, app_now()); app_time_changed(); run(100);
+  CHECK(app_top() == scrEvolve);
+  run(700);
+  shot("9a-evolve-shake");
+  run(2500);
+  shot("9b-evolve-done");
+  press(BTN_PUSH);
+  run(3000);
+  CHECK(app_top() == scrHome && petStage() == 1 && petSprite().stage == 1);
   shot("9-home-juvenile");
-  petJumpToDay(25, app_now()); app_time_changed(); petSetMood(MOOD_HAPPY); run(1500);
-  CHECK(petStage() == 2 && petSprite().stage == 2);
-  shot("10-home-adult-happy");
-  petSetMood(MOOD_FINE);
+  petJumpToDay(25, app_now()); app_time_changed(); run(100);
+  CHECK(app_top() == scrEvolve);
+  run(3500);
+  press(BTN_PUSH);
+  petLogMood(MOOD_HAPPY);
+  run(1500);
+  CHECK(petStage() == 2 && petSprite().stage == 2 && app_top() == scrHome);
+  shot("10-home-adult");
+  emu.charging = true;              // the battery shows in the HUD only when charging or low
+  app_dirty(); run(100);
+  shot("11-home-charging");
+  zoom(-1);
+  shot("12-floorplan");
 }
 
 int main(int argc, char **argv) {

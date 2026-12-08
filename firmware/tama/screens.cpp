@@ -3,16 +3,29 @@
 #include "ui.h"
 #include "pet.h"
 #include <stdio.h>
+#include <string.h>
 
-// ---------------------------------------------------------------- Home
-static void drawEgg(Canvas &g, int cx, int groundY) {
+static const uint16_t GROUND_COL = 0x0961;
+
+// ---------------------------------------------------------------- shared drawing
+// An egg standing on groundY, leaning by `tilt` pixels at the top, with 0-3 cracks.
+static void drawEgg(Canvas &g, int cx, int groundY, int tilt, int cracks) {
   int cy = groundY - 44;
-  g.fillCircle(cx, cy + 8, 34, col::CREAM);
-  g.fillCircle(cx, cy - 12, 26, col::CREAM);
-  g.fillRect(cx - 26, cy - 12, 53, 20, col::CREAM);
-  g.drawLine(cx - 20, cy, cx - 8, cy - 8, col::WARN);
-  g.drawLine(cx - 8, cy - 8, cx + 2, cy + 2, col::WARN);
-  g.drawLine(cx + 2, cy + 2, cx + 14, cy - 6, col::WARN);
+  for (int y = -48; y <= 42; y++) {  // an egg: wider at the bottom
+    float t = (y + 48) / 90.0f;
+    float r = y < 0 ? 26 + 8 * t * 2 : 34 - (y * y) / 60.0f;
+    if (r < 0) continue;
+    int shift = tilt * (42 - y) / 90;
+    g.drawFastHLine(cx - (int)r + shift, cy + y, 2 * (int)r, col::CREAM);
+  }
+  g.fillCircle(cx - 12 + tilt / 2, cy - 14, 5, 0xE6B0);  // spots
+  g.fillCircle(cx + 10 + tilt / 3, cy + 6, 6, 0xE6B0);
+  g.fillCircle(cx - 4 + tilt / 4, cy + 24, 4, 0xE6B0);
+  uint16_t c = 0x6180;
+  int x0 = cx + tilt / 2;
+  if (cracks >= 1) { g.drawLine(x0 - 18, cy - 6, x0 - 8, cy - 14, c); g.drawLine(x0 - 8, cy - 14, x0, cy - 4, c); }
+  if (cracks >= 2) { g.drawLine(x0, cy - 4, x0 + 10, cy - 16, c); g.drawLine(x0 + 10, cy - 16, x0 + 20, cy - 6, c); }
+  if (cracks >= 3) { g.drawLine(x0 - 8, cy - 14, x0 - 4, cy - 30, c); g.drawLine(x0 + 10, cy - 16, x0 + 6, cy - 32, c); }
 }
 
 static void drawShadow(Canvas &g, int cx, int y, int rx) {
@@ -22,6 +35,11 @@ static void drawShadow(Canvas &g, int cx, int y, int rx) {
   }
 }
 
+static void drawGround(Canvas &g, int groundY, int bottom) {
+  g.fillRect(0, groundY + 2, SCREEN_W, bottom - groundY - 2, GROUND_COL);
+}
+
+// ---------------------------------------------------------------- Home
 struct HomeScreen : Screen {
   static const int GROUND = 262;      // where the pet's feet are
   static const int MIN_X = 70, MAX_X = 170;
@@ -33,7 +51,7 @@ struct HomeScreen : Screen {
 
   HomeScreen() : Screen("Home") {}
   bool event(Ev e) override {
-    if (e == EV_CLICK) { app_push(scrSettings); return true; }
+    if (e == EV_CLICK) { app_push(scrStatus); return true; }
     return false;
   }
   void enter() override { lastFrame = -1; actUntil = 0; }
@@ -43,13 +61,18 @@ struct HomeScreen : Screen {
     actStart = now;
     actUntil = now + ms;
   }
-  // Pick the next thing to do: mostly stand about, sometimes wander or do a little move.
+  // Pick the next thing to do: mostly stand about, sometimes wander (not cubs) or do a
+  // little move. A logged mood shows now and then; the pet has no needs of its own.
   void decide(uint32_t now) {
     const Sprite &s = petSprite();
+    bool canWalk = petStage() > 0 && s.has(ACT_WALKL);
+    uint8_t moodAct = petMood() != MOOD_NONE ? moodAction(petMood()) : ACT_IDLE;
     uint32_t r = hal_random(100);
-    if (r < 55 || !s.has(ACT_WALKL)) {
+    if (moodAct != ACT_IDLE && r < 35 && s.has(moodAct)) {
+      start(moodAct, now, s.loopMs(moodAct) * 2);
+    } else if (r < 60) {
       start(ACT_IDLE, now, 2000 + hal_random(3000));
-    } else if (r < 80) {
+    } else if (r < 82 && canWalk) {
       targetX = MIN_X + hal_random(MAX_X - MIN_X);
       start(targetX < x ? ACT_WALKL : ACT_WALKR, now, 8000);
     } else {
@@ -59,20 +82,21 @@ struct HomeScreen : Screen {
       start(a, now, s.loopMs(a) * (1 + hal_random(2)));
     }
   }
-  uint8_t moodAct() const {
-    static const uint8_t m[] = {ACT_IDLE, ACT_HAPPY, ACT_SAD, ACT_TIRED, ACT_HUNGRY, ACT_DIRTY, ACT_SICK};
-    return m[petMood()];
-  }
 
   bool animate(uint32_t now) override {
+    // a new pet hatches and gets a name; a growing one shows its evolution (not while asleep)
+    if (petAlive() && !app_asleep()) {
+      if (petNeedsHatch()) { app_push(scrHatch); return true; }
+      if (!petNamed()) { app_push(scrName); return true; }
+      if (petNeedsEvolve() && !petAsleep()) { app_push(scrEvolve); return true; }
+    }
     const Sprite &s = petSprite();
     uint32_t dt = lastT ? now - lastT : 0;
     lastT = now;
     if (!s.loaded) return false;
     if (petAsleep()) act = ACT_SLEEP;
-    else if (petMood() != MOOD_FINE) act = moodAct();
     else {
-      if (act == ACT_SLEEP || act >= ACT_SAD || (int32_t)(now - actUntil) >= 0) decide(now);
+      if (act == ACT_SLEEP || (int32_t)(now - actUntil) >= 0) decide(now);
       if (act == ACT_WALKL || act == ACT_WALKR) {
         float step = dt * 0.04f;  // 40 pixels a second
         if (act == ACT_WALKL) x = x - step < targetX ? targetX : x - step;
@@ -103,10 +127,9 @@ struct HomeScreen : Screen {
       textCentre(g, HUD_H + 6, 2, col::WHITE, "An egg");
       textCentre(g, HUD_H + 26, 1, col::WARN, "Set the clock and it will hatch");
     }
-    // the ground
-    g.fillRect(0, GROUND + 2, SCREEN_W, HINT_Y - GROUND - 2, 0x0961);
+    drawGround(g, GROUND, HINT_Y);
     const Sprite &s = petSprite();
-    if (petAlive() && s.loaded) {
+    if (petAlive() && !petNeedsHatch() && s.loaded) {
       drawShadow(g, (int)x, GROUND + 1, 34);
       spriteDraw(g, s, act, s.frameAt(act, lastT - actStart), (int)x, GROUND, 1);
       if (act == ACT_SLEEP) {
@@ -114,20 +137,314 @@ struct HomeScreen : Screen {
         textAt(g, (int)x + 42, GROUND - 140, 3, col::GREY, "Z");
       }
     } else {
-      drawEgg(g, SCREEN_W / 2, GROUND);
-      if (petAlive()) {
+      drawEgg(g, SCREEN_W / 2, GROUND, 0, 0);
+      if (petAlive() && !petNeedsHatch()) {
         snprintf(line, sizeof line, hal_sd_ok() ? "No picture of #%d on the card" : "No SD card: no pictures",
                  petSpecies());
         textCentre(g, GROUND + 12, 1, col::WARN, line);
       }
     }
-    char hint[48];
-    snprintf(hint, sizeof hint, "Click: settings   B: %s", B_ACTION_NAMES[settings.bAction]);
-    drawHint(g, hint, "Hold click + turn: zoom");
+    drawHint(g, "Click: status", "Hold click + turn: zoom");
   }
 } homeScreen;
 
-// ---------------------------------------------------------------- zoom placeholders
+// ---------------------------------------------------------------- Status card (click on Home)
+struct StatusScreen : Screen {
+  StatusScreen() : Screen("Status") {}
+  bool event(Ev e) override {
+    if (e == EV_CLICK) { app_pop(); return true; }
+    return false;
+  }
+  void draw(Canvas &g) override {
+    drawTitle(g, petAlive() ? petName() : "No pet yet");
+    char s[48];
+    int y = BODY_Y + 10;
+    auto line = [&](uint16_t c, const char *t) { textAt(g, 10, y, 1, c, t); y += 16; };
+    if (petAlive()) {
+      snprintf(s, sizeof s, "%s, %s", petSpeciesName(), STAGE_NAMES[petStage()]);
+      line(col::WHITE, s);
+      snprintf(s, sizeof s, "Day %d of %d", petDay(), CYCLE_DAYS);
+      line(col::WHITE, s);
+      if (petMood() != MOOD_NONE) snprintf(s, sizeof s, "Mood: %s", MOOD_LABELS[petMood()]);
+      else snprintf(s, sizeof s, "Mood: none logged yet");
+      line(col::WHITE, s);
+      y += 8;
+      line(col::GREY, "Today's habits");
+      line(col::MID, "  (they arrive in step 4)");
+      y += 8;
+      uint16_t w = petWakeMinute(), sl = petSleepMinute();
+      snprintf(s, sizeof s, "Awake %02d:%02d - %02d:%02d", w / 60, w % 60, sl / 60, sl % 60);
+      line(col::WHITE, s);
+      snprintf(s, sizeof s, petSchedule().n ? "  learned from %d night%s" : "  (default until it sleeps in bed)",
+               petSchedule().n, petSchedule().n == 1 ? "" : "s");
+      line(col::MID, s);
+      if (petAsleep()) line(col::ACCENT, "Asleep in the bedroom");
+    }
+    y += 8;
+    int pct = hal_battery_pct(), mv = hal_battery_mv();
+    if (pct >= 0) snprintf(s, sizeof s, "Battery %d%% (%d.%02d V)%s", pct, mv / 1000, mv % 1000 / 10,
+                           hal_charging() ? ", charging" : "");
+    else snprintf(s, sizeof s, "Battery: unknown");
+    line(col::GREY, s);
+    drawHint(g, "Click or A: back");
+  }
+} statusScreen;
+
+// ---------------------------------------------------------------- Hatching (a new pet)
+struct HatchScreen : Screen {
+  static const int GROUND = 230;
+  static const uint32_t WOBBLE_MS = 3200, FLASH_MS = 350;
+  uint32_t t0 = 0, t = 0;
+  int lastKey = -1;
+  HatchScreen() : Screen("Hatch") {}
+  bool showHud() const override { return false; }
+  bool zoomable() const override { return false; }
+  void enter() override { t0 = 0; lastKey = -1; }
+  bool revealed() const { return t >= WOBBLE_MS + FLASH_MS; }
+  bool event(Ev e) override {
+    if (e == EV_CLICK && revealed()) {
+      petHatchShown();
+      app_pop();  // Home asks for a name next
+    } else if (e == EV_CLICK) {
+      t0 -= WOBBLE_MS + FLASH_MS - t;  // impatient: skip to the reveal
+    }
+    return true;  // nothing else to do while hatching
+  }
+  bool animate(uint32_t now) override {
+    if (!t0) t0 = now;
+    t = now - t0;
+    int key = (int)(t / 40);  // 25 frames a second
+    if (key == lastKey) return false;
+    lastKey = key;
+    return true;
+  }
+  void draw(Canvas &g) override {
+    drawGround(g, GROUND, SCREEN_H);
+    if (t < WOBBLE_MS) {
+      float k = (float)t / WOBBLE_MS;                    // 0..1, wobbling harder
+      int amp = (int)(2 + 10 * k);
+      int phase = (int)(t / (k < 0.5f ? 160 : 90)) % 4;  // and faster
+      int tilt = phase == 0 ? amp : phase == 2 ? -amp : 0;
+      int cracks = t > 2600 ? 3 : t > 1900 ? 2 : t > 1000 ? 1 : 0;
+      drawShadow(g, SCREEN_W / 2, GROUND + 1, 30);
+      drawEgg(g, SCREEN_W / 2, GROUND, tilt, cracks);
+      textCentre(g, 60, 2, col::WHITE, t < 1000 ? "An egg..." : "It's hatching!");
+    } else if (t < WOBBLE_MS + FLASH_MS) {
+      g.fillScreen(col::WHITE);
+    } else {
+      const Sprite &s = petSprite();
+      uint32_t rt = t - WOBBLE_MS - FLASH_MS;
+      uint8_t a = s.has(ACT_HAPPY) ? ACT_HAPPY : ACT_IDLE;
+      if (s.loaded) {
+        drawShadow(g, SCREEN_W / 2, GROUND + 1, 34);
+        spriteDraw(g, s, a, s.frameAt(a, rt), SCREEN_W / 2, GROUND, 1);
+      } else {
+        drawEgg(g, SCREEN_W / 2, GROUND, 0, 3);
+      }
+      textCentre(g, 40, 2, col::WHITE, "It's a");
+      textCentre(g, 62, 2, col::GOLD, petSpeciesName());
+      if (rt > 1000) textCentre(g, 290, 1, col::GREY, "Click: give it a name");
+    }
+  }
+} hatchScreen;
+
+// ---------------------------------------------------------------- Naming (letter picker, spec 8.3)
+static const char NAME_CHARS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ";
+static const int NAME_NCH = sizeof(NAME_CHARS) - 1;
+static bool nameRenaming = false;  // from Settings (A on an empty name cancels) vs. a new pet
+
+struct NameScreen : Screen {
+  char buf[NAME_MAX + 1];
+  int len = 0, cur = 0;
+  bool warnEmpty = false;
+  NameScreen() : Screen("Name") {}
+  bool showHud() const override { return nameRenaming; }
+  bool zoomable() const override { return false; }
+  void enter() override {
+    memset(buf, 0, sizeof buf);
+    len = 0;
+    cur = 0;
+    warnEmpty = false;
+    if (nameRenaming && petNamed()) {
+      strncpy(buf, petName(), NAME_MAX);
+      len = (int)strlen(buf);
+    }
+  }
+  bool event(Ev e) override {
+    warnEmpty = false;
+    if (e == EV_CW || e == EV_CCW) { cur = (cur + NAME_NCH + (e == EV_CW ? 1 : -1)) % NAME_NCH; return true; }
+    if (e == EV_CLICK) {
+      if (len < NAME_MAX) buf[len++] = NAME_CHARS[cur];
+      return true;
+    }
+    if (e == EV_A) {
+      if (len) buf[--len] = 0;
+      else if (nameRenaming) app_pop();
+      return true;
+    }
+    if (e == EV_LONG_CLICK) {
+      while (len && buf[len - 1] == ' ') buf[--len] = 0;  // no trailing spaces
+      int start = 0;
+      while (buf[start] == ' ') start++;
+      if (!buf[start]) { warnEmpty = true; return true; }
+      petSetName(buf + start);
+      nameRenaming = false;
+      app_pop();
+      return true;
+    }
+    return true;  // B: no shortcut while typing
+  }
+  void draw(Canvas &g) override {
+    int top = nameRenaming ? HUD_H : 0;
+    textCentre(g, top + 14, 2, col::WHITE, nameRenaming ? "Rename your pet" : "Name your pet");
+    const Sprite &s = petSprite();
+    if (s.loaded) spriteDraw(g, s, ACT_IDLE, 0, SCREEN_W / 2, top + 156, 1);
+    // the name so far, with the letter being chosen in the next box
+    const int BW = 26, x0 = (SCREEN_W - NAME_MAX * BW) / 2, y = top + 172;
+    for (int i = 0; i < NAME_MAX; i++) {
+      int x = x0 + i * BW;
+      bool here = i == len;
+      g.fillRect(x + 2, y + 26, BW - 4, 2, here ? col::GOLD : col::MID);
+      char c[2] = {(char)(i < len ? buf[i] : here ? NAME_CHARS[cur] : 0), 0};
+      if (c[0] == ' ' && here) c[0] = '_';
+      if (c[0]) textAt(g, x + 7, y + 4, 2, here ? col::GOLD : col::WHITE, c);
+    }
+    // the letter wheel
+    if (len < NAME_MAX) {
+      int wy = y + 44;
+      for (int k = -3; k <= 3; k++) {
+        char c[2] = {NAME_CHARS[(cur + k + NAME_NCH) % NAME_NCH], 0};
+        if (c[0] == ' ') c[0] = '_';
+        int sz = k == 0 ? 3 : 2;
+        textAt(g, SCREEN_W / 2 + k * 28 - 3 * sz, wy + (k == 0 ? 0 : 4), sz, k == 0 ? col::GOLD : col::MID, c);
+      }
+    } else {
+      textCentre(g, y + 48, 1, col::GREY, "That's the most letters a name can have");
+    }
+    if (warnEmpty) textCentre(g, y + 76, 1, col::WARN, "Add at least one letter first");
+    drawHint(g, "Turn: letter  Click: add  A: delete", "Hold click, let go: done");
+  }
+} nameScreen;
+
+// ---------------------------------------------------------------- Evolution (spec 7.3)
+struct EvolveScreen : Screen {
+  static const int GROUND = 230;
+  static const uint32_t BEFORE_MS = 1400, FLASH_MS = 300;
+  Sprite before;  // the stage it grew out of
+  uint8_t toStage = 1;
+  uint32_t t0 = 0, t = 0;
+  int lastKey = -1;
+  EvolveScreen() : Screen("Evolve") {}
+  bool showHud() const override { return false; }
+  bool zoomable() const override { return false; }
+  void enter() override {
+    toStage = petStage();
+    before.load(petSpecies(), toStage - 1);
+    t0 = 0;
+    lastKey = -1;
+  }
+  void leave() override { before.unload(); }
+  bool event(Ev e) override {
+    if (e == EV_CLICK && t > BEFORE_MS + FLASH_MS + 800) {
+      petEvolveShown();
+      app_pop();
+    }
+    return true;
+  }
+  bool animate(uint32_t now) override {
+    if (!t0) t0 = now;
+    t = now - t0;
+    int key = (int)(t / 40);
+    if (key == lastKey) return false;
+    lastKey = key;
+    return true;
+  }
+  void draw(Canvas &g) override {
+    drawGround(g, GROUND, SCREEN_H);
+    int cx = SCREEN_W / 2;
+    if (t < BEFORE_MS) {
+      if (toStage == 1) {
+        cx += (int)((t / 50) % 2 ? 3 : -3) * (int)(1 + t / 500);  // the cub shakes, harder and harder
+      } else {
+        int r = 40 + (int)((t / 60) % 6) * 4;                    // the juvenile glows and pulses
+        g.fillCircle(cx, GROUND - 50, r + 8, 0x4208);
+        g.fillCircle(cx, GROUND - 50, r, 0x8410);
+      }
+      drawShadow(g, SCREEN_W / 2, GROUND + 1, 34);
+      if (before.loaded) spriteDraw(g, before, ACT_IDLE, before.frameAt(ACT_IDLE, t), cx, GROUND, 1);
+      textCentre(g, 50, 2, col::WHITE, "Huh?");
+    } else if (t < BEFORE_MS + FLASH_MS) {
+      g.fillScreen(col::WHITE);
+    } else {
+      const Sprite &s = petSprite();
+      uint32_t rt = t - BEFORE_MS - FLASH_MS;
+      uint8_t a = s.has(ACT_HAPPY) ? ACT_HAPPY : ACT_IDLE;
+      drawShadow(g, cx, GROUND + 1, 34);
+      if (s.loaded) spriteDraw(g, s, a, s.frameAt(a, rt), cx, GROUND, 1);
+      textCentre(g, 40, 2, col::GOLD, petName());
+      textCentre(g, 62, 2, col::WHITE, toStage == 1 ? "is growing up!" : "is almost fully grown!");
+      if (rt > 800) textCentre(g, 290, 1, col::GREY, "Click: continue");
+    }
+  }
+} evolveScreen;
+
+// ---------------------------------------------------------------- Floor plan (zoomed out, spec 14.2)
+enum Room : uint8_t { R_BEDROOM, R_BATHROOM, R_KITCHEN, R_ATTIC, R_LIVING, R_LIBRARY, R_DOOR, R_COUNT };
+static const char *const ROOM_NAMES[R_COUNT] = {"Bedroom", "Bathroom", "Kitchen", "Attic",
+                                                "Living Room", "Library", "Front Door"};
+static const char *const ROOM_WHAT[R_COUNT] = {"Wardrobe, sleep", "Bathe, teeth", "Water, coffee", "Settings",
+                                               "Tidy up", "Focus timer", "Carnival, market"};
+// clockwise around the house
+static const Room RING[R_COUNT] = {R_BEDROOM, R_BATHROOM, R_ATTIC, R_LIBRARY, R_DOOR, R_LIVING, R_KITCHEN};
+
+// A room that isn't built yet.
+struct RoomScreen : Screen {
+  Room room = R_BEDROOM;
+  RoomScreen() : Screen("Room") {}
+  void draw(Canvas &g) override {
+    drawTitle(g, ROOM_NAMES[room]);
+    textCentre(g, 120, 2, col::WHITE, ROOM_WHAT[room]);
+    textCentre(g, 150, 2, col::GREY, "(coming in step 4)");
+    drawHint(g, "A: back to the floor plan");
+  }
+} roomScreen;
+
+struct FloorPlanScreen : Screen {
+  int pos = 0;  // index into RING
+  FloorPlanScreen() : Screen("Floor plan") {}
+  bool event(Ev e) override {
+    if (e == EV_CW || e == EV_CCW) { pos = (pos + R_COUNT + (e == EV_CW ? 1 : -1)) % R_COUNT; return true; }
+    if (e == EV_CLICK) {
+      Room r = RING[pos];
+      if (r == R_ATTIC) app_push(scrSettings);
+      else { roomScreen.room = r; app_push(&roomScreen); }
+      return true;
+    }
+    return false;
+  }
+  void cell(Canvas &g, Room r, int x, int y, int w, int h) {
+    bool sel = RING[pos] == r;
+    g.fillRect(x + 2, y + 2, w - 4, h - 4, col::DARK);
+    if (sel) for (int i = 0; i < 3; i++) g.drawRect(x + i, y + i, w - 2 * i, h - 2 * i, col::GOLD);
+    else g.drawRect(x + 2, y + 2, w - 4, h - 4, col::MID);
+    int cy = y + h / 2;
+    textAt(g, x + (w - textW(ROOM_NAMES[r], 1)) / 2, cy - 10, 1, sel ? col::GOLD : col::WHITE, ROOM_NAMES[r]);
+    textAt(g, x + (w - textW(ROOM_WHAT[r], 1)) / 2, cy + 4, 1, col::GREY, ROOM_WHAT[r]);
+  }
+  void draw(Canvas &g) override {
+    const int top = HUD_H + 4, cw = SCREEN_W / 2, ch = 68;
+    cell(g, R_BEDROOM, 0, top, cw, ch);
+    cell(g, R_BATHROOM, cw, top, cw, ch);
+    cell(g, R_KITCHEN, 0, top + ch, cw, ch);
+    cell(g, R_ATTIC, cw, top + ch, cw, ch);
+    cell(g, R_LIVING, 0, top + 2 * ch, cw, ch);
+    cell(g, R_LIBRARY, cw, top + 2 * ch, cw, ch);
+    cell(g, R_DOOR, 0, top + 3 * ch, SCREEN_W, HINT_Y - top - 3 * ch - 2);
+    drawHint(g, "Turn: room   Click: go in", "A or hold click + turn: home");
+  }
+} floorPlan;
+
+// ---------------------------------------------------------------- zoomed in (step 5)
 struct PlaceholderScreen : Screen {
   const char *what, *when;
   PlaceholderScreen(const char *t, const char *w, const char *n) : Screen(t), what(w), when(n) {}
@@ -138,15 +455,14 @@ struct PlaceholderScreen : Screen {
     drawHint(g, "Hold click + turn: zoom", "A: home");
   }
 };
-static PlaceholderScreen floorPlan("Floor plan", "Rooms go here", "(step 4)");
 static PlaceholderScreen mood("Mood & cycle", "Forms go here", "(step 5)");
 
 // ---------------------------------------------------------------- Settings
 struct SettingsScreen : Screen {
-  enum { BRIGHT, SLEEP, BKEY, CLOCK, SETTIME, COUNT };
+  enum { NAME, BRIGHT, SLEEP, BKEY, CLOCK, SETTIME, COUNT };
   int sel = 0;
   bool editing = false;
-  SettingsScreen() : Screen("Settings") {}
+  SettingsScreen() : Screen("Attic: Settings") {}
   void enter() override { sel = 0; editing = false; }
   void leave() override { settingsSave(); }
 
@@ -172,6 +488,7 @@ struct SettingsScreen : Screen {
     if (e == EV_CW || e == EV_CCW) { sel = (sel + COUNT + (e == EV_CW ? 1 : -1)) % COUNT; return true; }
     if (e == EV_CLICK) {
       if (sel == SETTIME) app_push(scrSetClock);
+      else if (sel == NAME) { if (petAlive()) { nameRenaming = true; app_push(scrName); } }
       else editing = true;
       return true;
     }
@@ -182,7 +499,8 @@ struct SettingsScreen : Screen {
     char v[16];
     int y = BODY_Y + 8;
     snprintf(v, sizeof v, "%d%%", settings.brightness);
-    drawRow(g, y, sel == BRIGHT, editing && sel == BRIGHT, "Brightness", v);
+    drawRow(g, y, sel == NAME, false, "Pet name", petAlive() ? petName() : "-");
+    drawRow(g, y += ROW_H, sel == BRIGHT, editing && sel == BRIGHT, "Brightness", v);
     drawRow(g, y += ROW_H, sel == SLEEP, editing && sel == SLEEP, "Screen off", SLEEP_NAMES[settings.sleepIdx]);
     drawRow(g, y += ROW_H, sel == BKEY, editing && sel == BKEY, "B button", B_ACTION_NAMES[settings.bAction]);
     drawRow(g, y += ROW_H, sel == CLOCK, editing && sel == CLOCK, "Clock", settings.clock24 ? "24 h" : "12 h");
@@ -192,7 +510,7 @@ struct SettingsScreen : Screen {
     if (mv > 0) snprintf(bat, sizeof bat, "Battery %d.%02d V", mv / 1000, mv % 1000 / 10);
     else snprintf(bat, sizeof bat, "Battery: unknown");
     textCentre(g, 260, 1, col::GREY, bat);
-    textCentre(g, 274, 1, col::MID, "Tama core v0.2");
+    textCentre(g, 274, 1, col::MID, "Tama v0.3");
     if (editing) drawHint(g, "Turn: change value", "Click or A: done");
     else drawHint(g, "Turn: move   Click: change", "A: back");
   }
@@ -263,3 +581,7 @@ Screen *scrFloorPlan = &floorPlan;
 Screen *scrMood = &mood;
 Screen *scrSettings = &settingsScreen;
 Screen *scrSetClock = &setClockScreen;
+Screen *scrStatus = &statusScreen;
+Screen *scrHatch = &hatchScreen;
+Screen *scrName = &nameScreen;
+Screen *scrEvolve = &evolveScreen;

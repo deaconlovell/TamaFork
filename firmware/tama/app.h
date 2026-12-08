@@ -41,6 +41,7 @@ void app_block_sleep(bool on);  // the focus timer keeps the screen on
 Screen *app_top();
 int app_depth();
 bool app_asleep();
+uint32_t app_coins();     // the wallet (step 6); 0 until then
 bool app_time_ok();
 const DateTime &app_now();
 void app_time_changed();  // re-read the clock now (after setting it)

@@ -34,7 +34,7 @@ int main(int argc, char **argv) {
   SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);
 
   printf("Keys: arrows = turn, Enter = click (hold + arrows = zoom), Z = A, X = B, P = screenshot, Esc = quit\n"
-         "      N = new pet, D = next day, M = next mood\n");
+         "      N = new pet, D = next day, M = next mood, B = bed (1 min) / wake; hold Enter = long click\n");
   app_setup();
 
   bool run = true;
@@ -59,7 +59,15 @@ int main(int argc, char **argv) {
       else if (k == SDLK_ESCAPE) run = false;
       else if (k == SDLK_n) { petNewCycle(app_now()); app_time_changed(); }
       else if (k == SDLK_d) { petJumpToDay(petDay() + 1, app_now()); app_time_changed(); }
-      else if (k == SDLK_m) { petSetMood((PetMood)((petMood() + 1) % MOOD_COUNT)); printf("mood: %s\n", MOOD_NAMES[petMood()]); }
+      else if (k == SDLK_m) {  // next mood; after the last, none
+        PetMood m = petMood() == MOOD_NONE ? MOOD_HAPPY : petMood() + 1 < MOOD_COUNT ? (PetMood)(petMood() + 1) : MOOD_NONE;
+        petLogMood(m);
+        printf("mood: %s\n", m == MOOD_NONE ? "none" : MOOD_NAMES[m]);
+        app_dirty();
+      } else if (k == SDLK_b) {  // bed for 1 minute / wake
+        if (petAsleep()) petWake(app_now()); else petPutToBed(app_now(), 1);
+        app_dirty();
+      }
       else if (k == SDLK_p) {
         char name[256];
         snprintf(name, sizeof name, "%s/shots/shot-%ld.png", dir.c_str(), (long)time(nullptr));

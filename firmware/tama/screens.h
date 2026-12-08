@@ -2,8 +2,12 @@
 #pragma once
 #include "app.h"
 
-extern Screen *scrHome;       // the pet (step 3) and the time
-extern Screen *scrFloorPlan;  // zoomed out: the rooms (step 4)
+extern Screen *scrHome;       // the pet and the time
+extern Screen *scrFloorPlan;  // zoomed out: the rooms (Attic = Settings; the rest arrive in step 4)
 extern Screen *scrMood;       // zoomed in: mood and cycle forms (step 5)
-extern Screen *scrSettings;
+extern Screen *scrSettings;   // in the Attic
 extern Screen *scrSetClock;
+extern Screen *scrStatus;     // click on Home: the pet and today at a glance
+extern Screen *scrHatch;      // a new pet hatches from its egg
+extern Screen *scrName;       // naming a new pet (or renaming from Settings)
+extern Screen *scrEvolve;     // cub -> juvenile, juvenile -> adult

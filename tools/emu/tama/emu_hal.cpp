@@ -31,6 +31,7 @@ void hal_backlight(uint8_t level) { emu.backlight = level; }
 int hal_enc_take() { int n = emu.clicks; emu.clicks = 0; return n; }
 uint8_t hal_buttons() { return emu.buttons; }
 int hal_battery_pct() { return emu.batteryPct; }
+bool hal_charging() { return emu.charging; }
 uint32_t hal_random(uint32_t n) {
   emu.seed = emu.seed * 1103515245u + 12345u;
   return n ? (emu.seed >> 8) % n : 0;

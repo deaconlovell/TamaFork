@@ -33,35 +33,47 @@ void drawHint(Canvas &g, const char *line1, const char *line2) {
   if (line2) textAt(g, 4, HINT_Y + 13, 1, col::GREY, line2);
 }
 
-static void drawBattery(Canvas &g, int xRight, int y) {
+// A battery outline, 22x11 with a nub, filled to the level; a "+" over it while charging.
+static void drawBattery(Canvas &g, int x, int y) {
   int pct = hal_battery_pct();
-  // the outline of a battery, 22x10, with a nub on the right
-  int x = xRight - 24;
   g.drawRect(x, y, 22, 11, col::WHITE);
   g.fillRect(x + 22, y + 3, 2, 5, col::WHITE);
   if (pct >= 0) {
     uint16_t c = pct > 40 ? col::GOOD : pct > 15 ? col::WARN : col::BAD;
     g.fillRect(x + 2, y + 2, 18 * pct / 100, 7, c);
-    char s[12];
-    snprintf(s, sizeof s, "%d%%", pct);
-    textRight(g, x - 4, y + 2, 1, col::WHITE, s);
-  } else {
-    textAt(g, x + 8, y + 2, 1, col::GREY, "?");
+  }
+  if (hal_charging()) {
+    g.fillRect(x + 7, y + 5, 9, 1, col::WHITE);
+    g.fillRect(x + 11, y + 2, 1, 7, col::WHITE);
   }
 }
 
+void drawCoin(Canvas &g, int cx, int cy, int r) {
+  g.fillCircle(cx, cy, r, col::GOLD);
+  g.drawCircle(cx, cy, r, col::GOLD_DK);
+  g.drawFastVLine(cx, cy - r / 2, r, col::GOLD_DK);
+}
+
+// The HUD (spec 5.2): coins on the left, the most pressing need in the middle,
+// time and date on the right. The battery only shows when it's low or charging.
 void drawHud(Canvas &g) {
   g.fillRect(0, 0, SCREEN_W, HUD_H, col::HUD);
   char s[24];
+  drawCoin(g, 9, 10, 5);
+  snprintf(s, sizeof s, "%lu", (unsigned long)app_coins());
+  textAt(g, 18, 6, 1, col::WHITE, s);
+  int pct = hal_battery_pct();
+  if (hal_charging() || (pct >= 0 && pct < 20)) drawBattery(g, 50, 4);
+  // centre: the top need (step 4)
   if (app_time_ok()) {
-    dtFormatTime(app_now(), settings.clock24, s, sizeof s);
-    textAt(g, 6, 6, 1, col::WHITE, s);
-    dtFormatDate(app_now(), s, sizeof s);
-    textCentre(g, 6, 1, col::WHITE, s);
+    const DateTime &t = app_now();
+    int h = t.h;
+    if (!settings.clock24) h = h % 12 ? h % 12 : 12;
+    snprintf(s, sizeof s, settings.clock24 ? "%02d:%02d %02d/%02d" : "%d:%02d %02d/%02d", h, t.mi, t.mo, t.d);
+    textRight(g, SCREEN_W - 5, 6, 1, col::WHITE, s);
   } else {
-    textAt(g, 6, 6, 1, col::WARN, "--:--  set the clock");
+    textRight(g, SCREEN_W - 5, 6, 1, col::WARN, "set clock");
   }
-  drawBattery(g, SCREEN_W - 4, 4);
 }
 
 void drawRow(Canvas &g, int y, bool selected, bool editing, const char *label, const char *value) {

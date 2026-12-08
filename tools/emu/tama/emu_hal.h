@@ -9,6 +9,7 @@ struct EmuState {
   uint8_t backlight = 0;        // what the app last set
   bool frameReady = false;      // hal_present() was called
   int batteryPct = 87;
+  bool charging = false;
   bool manualTime = false;      // tests: time only moves with emuAdvance()
   uint32_t manualMs = 0;
   long long rtcOffset = 0;      // seconds added to the PC's clock (set by "Date & time")

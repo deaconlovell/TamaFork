@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes firmware/tama/species.h: the names of the animals a pet can be (dex 1-325),
+"""Writes firmware/tama/species.h: the names of the creatures a pet can be (dex 1-385: real animals, then fantasy legends),
 taken from upstream's dex.h (itself generated from tools/gen/animals.json).
 
     python tools/sd/gen_species.py
@@ -7,7 +7,7 @@ taken from upstream's dex.h (itself generated from tools/gen/animals.json).
 import os, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-MAX_DEX = 325
+MAX_DEX = 385
 
 names = {}
 for m in re.finditer(r'\{ "([^"]+)", [^}]*\},\s*// (\d+)', open(os.path.join(ROOT, "dex.h"), encoding="utf-8").read()):

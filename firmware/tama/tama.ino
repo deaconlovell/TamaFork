@@ -17,7 +17,11 @@ static void help() {
       "  cw | ccw | click | a | b | zin | zout   pretend to use the controls\n"
       "  time YYYY-MM-DD HH:MM:SS                set the clock\n"
       "  sleep                                   screen off now\n"
-      "  pet | pet day N | pet new | mood NAME   the pet (mood: fine happy sad tired hungry dirty sick)\n"
+      "  pet | pet day N | pet new | name X      the pet\n"
+      "  mood NAME | mood none                   happy sad angry anxious calm excited tired bored\n"
+      "                                          grateful stressed loved meh\n"
+      "  bed MINUTES | wake                      put the pet to bed / wake it\n"
+      "  long                                    pretend to long-click the knob\n"
       "  LS                                      list the sprites on the card\n"
       "  state                                   what is on screen, settings, battery\n"
       "  SHOT                                    send the screen as raw pixels (tools/remote/screen.py)");
@@ -44,13 +48,16 @@ static void handle(String s) {
   Serial.printf("> %s\n", s.c_str());
   static const struct { const char *name; Ev ev; } evs[] = {
       {"cw", EV_CW}, {"ccw", EV_CCW}, {"click", EV_CLICK}, {"a", EV_A},
-      {"b", EV_B},   {"zin", EV_ZOOM_IN}, {"zout", EV_ZOOM_OUT}};
+      {"b", EV_B},   {"zin", EV_ZOOM_IN}, {"zout", EV_ZOOM_OUT}, {"long", EV_LONG_CLICK}};
   for (auto &e : evs)
     if (s == e.name) { app_inject(e.ev); return; }
   if (s == "pet") {
-    Serial.printf("[pet] %s (#%d), %s, day %d of %d, mood %s%s, pet number %d, sprite %s\n", petName(),
-                  petSpecies(), STAGE_NAMES[petStage()], petDay(), CYCLE_DAYS, MOOD_NAMES[petMood()],
-                  petAsleep() ? ", asleep" : "", petCycles(), petSprite().loaded ? "loaded" : "MISSING");
+    Serial.printf("[pet] %s, a %s (#%d), %s, day %d of %d, mood %s%s, pet number %d, sprite %s\n", petName(),
+                  petSpeciesName(), petSpecies(), STAGE_NAMES[petStage()], petDay(), CYCLE_DAYS,
+                  petMood() == MOOD_NONE ? "none" : MOOD_NAMES[petMood()], petAsleep() ? ", asleep" : "",
+                  petCycles(), petSprite().loaded ? "loaded" : "MISSING");
+    Serial.printf("[pet] awake %02d:%02d-%02d:%02d (from %d nights)\n", petWakeMinute() / 60, petWakeMinute() % 60,
+                  petSleepMinute() / 60, petSleepMinute() % 60, petSchedule().n);
   } else if (s.startsWith("pet day ")) {
     petJumpToDay(s.substring(8).toInt(), app_now());
     app_time_changed();
@@ -59,7 +66,18 @@ static void handle(String s) {
     app_time_changed();
   } else if (s.startsWith("mood ")) {
     for (int m = 0; m < MOOD_COUNT; m++)
-      if (s.substring(5) == MOOD_NAMES[m]) petSetMood((PetMood)m);
+      if (s.substring(5) == MOOD_NAMES[m]) petLogMood((PetMood)m);
+    if (s == "mood none") petLogMood(MOOD_NONE);
+    app_dirty();
+  } else if (s.startsWith("name ")) {
+    petSetName(s.substring(5).c_str());
+    app_dirty();
+  } else if (s.startsWith("bed ")) {
+    petPutToBed(app_now(), s.substring(4).toInt());
+    app_dirty();
+  } else if (s == "wake") {
+    petWake(app_now());
+    app_dirty();
   } else if (s == "help") help();
   else if (s == "sleep") app_sleep_now();
   else if (s == "state") {

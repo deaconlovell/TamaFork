@@ -25,6 +25,7 @@ static int lastMinute = -1, lastBatPct = -2;
 Screen *app_top() { return depth ? stack[depth - 1] : nullptr; }
 int app_depth() { return depth; }
 bool app_asleep() { return asleep; }
+uint32_t app_coins() { return 0; }
 bool app_time_ok() { return timeOk; }
 const DateTime &app_now() { return now; }
 void app_dirty() { dirty = true; }
@@ -94,6 +95,7 @@ static void doBShortcut() {
 static void dispatch(Ev e) {
   Screen *top = app_top();
   if (top->event(e)) { dirty = true; return; }
+  if (e == EV_LONG_CLICK) { dispatch(EV_CLICK); return; }  // screens without a long click: a normal click
   switch (e) {
     case EV_A:
       if (depth > 1) app_pop();

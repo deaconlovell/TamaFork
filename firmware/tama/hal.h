@@ -30,6 +30,7 @@ uint32_t hal_random(uint32_t n);  // 0 .. n-1
 
 int hal_battery_pct();    // 0..100, or -1 if unknown
 int hal_battery_mv();     // battery millivolts, or -1
+bool hal_charging();        // USB power present (approximation: see hw_esp32.cpp)
 
 // Small saved records (NVS on the board, a file in the emulator)
 size_t hal_load(const char *key, void *buf, size_t len);  // bytes read, 0 if none

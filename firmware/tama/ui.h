@@ -5,7 +5,7 @@
 namespace col {
 const uint16_t BLACK = 0x0000, WHITE = 0xFFFF, GREY = 0x8410, DARK = 0x2124, MID = 0x4208,
                HUD = 0x10A2, ACCENT = 0x05FF, ACCENT_DK = 0x0213, GOOD = 0x07E0, WARN = 0xFD20,
-               BAD = 0xF800, CREAM = 0xFF9A;
+               BAD = 0xF800, CREAM = 0xFF9A, GOLD = 0xFEA0, GOLD_DK = 0xC460;
 }
 
 int textW(const char *s, int size);                       // width in pixels
@@ -15,6 +15,7 @@ void textRight(Canvas &g, int xRight, int y, int size, uint16_t c, const char *s
 void drawTitle(Canvas &g, const char *title);             // bar under the HUD
 void drawHint(Canvas &g, const char *line1, const char *line2 = nullptr);  // bottom of screen
 void drawHud(Canvas &g);
+void drawCoin(Canvas &g, int cx, int cy, int r);
 
 // A list of rows with one selected; used by Settings and later menus.
 // Returns the y of the first row.

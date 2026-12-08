@@ -10,6 +10,7 @@ const char *evName(Ev e) {
     case EV_B: return "b";
     case EV_ZOOM_IN: return "zoom-in";
     case EV_ZOOM_OUT: return "zoom-out";
+    case EV_LONG_CLICK: return "long-click";
     default: return "none";
   }
 }
@@ -32,10 +33,10 @@ void InputDecoder::update(uint32_t now, int clicks, uint8_t raw) {
   if (raw != stable && now - rawSince >= DEBOUNCE_MS) {
     uint8_t pressed = raw & ~stable, released = stable & ~raw;
     stable = raw;
-    if (pressed & BTN_PUSH) pushUsed = false;
+    if (pressed & BTN_PUSH) { pushUsed = false; pushedAt = now; }
     if (pressed & BTN_A) push(EV_A);
     if (pressed & BTN_B) push(EV_B);
-    if ((released & BTN_PUSH) && !pushUsed) push(EV_CLICK);
+    if ((released & BTN_PUSH) && !pushUsed) push(now - pushedAt >= LONG_MS ? EV_LONG_CLICK : EV_CLICK);
   }
   // Knob: while the push is held, turning means zoom, one step per ZOOM_CLICKS
   // clicks in the same direction (so a nudge doesn't change screens).

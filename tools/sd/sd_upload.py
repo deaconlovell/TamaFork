@@ -3,7 +3,7 @@
 
 The sprites come from upstream's packs in web/: the HD paintings (web/hd/*.pak.gz)
 first, then the drawn pixel art (web/sprites-*.pak) for any species or stage the
-HD set lacks. Only real animals (dex 1-325) are taken; legends and memes are not.
+HD set lacks. Real animals (dex 1-325) and fantasy legends (326-385) are taken; memes are not.
 
     python tools/sd/sd_upload.py --out tools/emu/tama/sdcard     # for the emulator
     python tools/sd/sd_upload.py --port COM3                      # over USB to the board
@@ -14,7 +14,7 @@ are there at the right size, so an interrupted run picks up where it stopped.
 import argparse, glob, gzip, os, re, struct, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-MAX_DEX = 325
+MAX_DEX = 385
 NAME_RE = re.compile(r"^animals/([cjp])(s?)(\d{3})\.bin$")
 
 
