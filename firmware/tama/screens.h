@@ -16,4 +16,5 @@ extern Screen *scrHabitEdit;  // one habit: on/off, reminders, how much or how o
 extern Screen *scrHabitRoom;  // Kitchen, Bathroom, Living Room: log habits
 const char *habitRoomName();  // which of them is open
 extern Screen *scrBedroom, *scrSleepPick, *scrGoodnight;  // put the pet to bed
+extern Screen *scrSetup;                                  // the very first time (spec 8.1)
 extern Screen *scrLibrary, *scrFocus;                     // the focus timer

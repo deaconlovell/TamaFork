@@ -220,6 +220,11 @@ struct HomeScreen : Screen {
   }
 
   bool animate(uint32_t now) override {
+    // the very first time: set up habits and the clock (spec 8.1); a pet from before skips it
+    if (!settings.setupDone && !app_asleep()) {
+      if (petNamed()) { settings.setupDone = 1; settingsSave(); }
+      else { app_push(scrSetup); return true; }
+    }
     // a new pet hatches and gets a name; a growing one shows its evolution (not while asleep)
     if (petAlive() && !app_asleep()) {
       if (petNeedsHatch()) { app_push(scrHatch); return true; }
@@ -1444,6 +1449,179 @@ struct SetClockScreen : Screen {
   }
 } setClockScreen;
 
+// ---------------------------------------------------------------- First setup (spec 8.1)
+// Welcome -> check the clock -> choose habits -> set their goals -> waking hours -> the egg.
+// Click does the thing on each page (toggle, edit, set the clock); B goes on; A goes back.
+// Cycle tracking is asked when it's built (step 5).
+struct SetupScreen : Screen {
+  enum Page { WELCOME, TIME, HABITS, GOALS, HOURS, PAGES };
+  int page = WELCOME, sel = 0;
+  bool editing = false;
+  uint32_t nowMs = 0;
+  int lastKey = -1;
+  SetupScreen() : Screen("Setup") {}
+  bool showHud() const override { return false; }
+  bool zoomable() const override { return false; }
+  void enter() override { page = WELCOME; sel = 0; editing = false; }
+  void go(int p) { page = p; sel = 0; editing = false; }
+  int enabledList(HabitID *out) const {
+    int n = 0;
+    for (int i = 0; i < HABIT_COUNT; i++)
+      if (habitConfig((HabitID)i).enabled) out[n++] = (HabitID)i;
+    return n;
+  }
+  void finish() {
+    settings.setupDone = 1;
+    settingsSave();
+    app_time_changed();
+    app_pop();  // Home: the egg hatches next
+  }
+  bool event(Ev e) override {
+    if (e == EV_LONG_CLICK) e = EV_CLICK;
+    if (e == EV_A) {
+      if (editing) editing = false;
+      else if (page > WELCOME) go(page - 1);
+      return true;  // nowhere to go back to before setup
+    }
+    switch (page) {
+      case WELCOME:
+        if (e == EV_CLICK || e == EV_B) go(TIME);
+        return true;
+      case TIME:
+        if (e == EV_CLICK || (e == EV_B && !app_time_ok())) app_push(scrSetClock);
+        else if (e == EV_B) go(HABITS);
+        return true;
+      case HABITS:
+        if (e == EV_CW || e == EV_CCW) sel = (sel + HABIT_COUNT + (e == EV_CW ? 1 : -1)) % HABIT_COUNT;
+        else if (e == EV_CLICK) {
+          HabitConfig c = habitConfig((HabitID)sel);
+          c.enabled = !c.enabled;
+          c.reminders = c.enabled;
+          habitSetConfig((HabitID)sel, c);
+        } else if (e == EV_B) go(GOALS);
+        return true;
+      case GOALS: {
+        HabitID list[HABIT_COUNT];
+        int n = enabledList(list);
+        if (!n) { if (e == EV_B) go(HOURS); return true; }
+        if (sel >= n) sel = n - 1;
+        HabitID h = list[sel];
+        if (editing && (e == EV_CW || e == EV_CCW)) {
+          HabitConfig c = habitConfig(h);
+          const HabitGoalRange &r = habitGoalRange(h);
+          int v = (int)c.goal + (e == EV_CW ? r.step : -(int)r.step);
+          c.goal = v < r.min ? r.min : v > r.max ? r.max : v;
+          habitSetConfig(h, c);
+        } else if (e == EV_CW || e == EV_CCW) sel = (sel + n + (e == EV_CW ? 1 : -1)) % n;
+        else if (e == EV_CLICK) editing = !editing;
+        else if (e == EV_B) go(HOURS);
+        return true;
+      }
+      case HOURS:
+        if (e == EV_CLICK || e == EV_B) finish();
+        return true;
+    }
+    return true;
+  }
+  bool animate(uint32_t now) override {
+    nowMs = now;
+    if (page != WELCOME && page != TIME) return false;
+    int key = (int)(now / 100);  // the egg wobbles; the clock ticks
+    if (key == lastKey) return false;
+    lastKey = key;
+    return true;
+  }
+  void dots(Canvas &g) {  // which page of how many
+    for (int i = 0; i < PAGES; i++)
+      g.fillCircle(SCREEN_W / 2 - (PAGES - 1) * 7 + i * 14, HINT_Y - 10, i == page ? 4 : 2, i == page ? col::GOLD : col::MID);
+  }
+  void draw(Canvas &g) override {
+    char v[40];
+    if (page == WELCOME) {
+      textCentre(g, 46, 3, col::GOLD, "Ber's Tama");
+      textCentre(g, 84, 1, col::WHITE, "A little creature that lives");
+      textCentre(g, 98, 1, col::WHITE, "on your real habits.");
+      g.fillRect(0, 232, SCREEN_W, HINT_Y - 232, GROUND_COL);
+      drawShadow(g, SCREEN_W / 2, 231, 30);
+      drawEgg(g, SCREEN_W / 2, 230, 4 * sinf(nowMs / 300.0f), 0);
+      dots(g);
+      drawHint(g, "Click: let's set it up");
+      return;
+    }
+    if (page == TIME) {
+      drawTitle(g, "The clock");
+      if (app_time_ok()) {
+        const DateTime &t = app_now();
+        dtFormatTime(t, settings.clock24, v, sizeof v);
+        textCentre(g, 100, 4, col::WHITE, v);
+        dtFormatDate(t, v, sizeof v);
+        snprintf(v + strlen(v), sizeof v - strlen(v), " %d", t.y);
+        textCentre(g, 146, 2, col::GREY, v);
+        textCentre(g, 190, 1, col::WHITE, "Is this right?");
+        dots(g);
+        drawHint(g, "B: yes, next   Click: change it", "A: back");
+      } else {
+        textCentre(g, 110, 2, col::WARN, "Not set yet");
+        textCentre(g, 140, 1, col::GREY, "The egg hatches once it knows");
+        textCentre(g, 154, 1, col::GREY, "the date and time.");
+        dots(g);
+        drawHint(g, "Click: set the clock", "A: back");
+      }
+      return;
+    }
+    if (page == HABITS) {
+      drawTitle(g, "Your habits");
+      const int RH = 24;
+      int y = BODY_Y + 2;
+      for (int i = 0; i < HABIT_COUNT; i++, y += RH) {
+        HabitID h = (HabitID)i;
+        bool on = habitConfig(h).enabled, s = i == sel;
+        g.fillRect(0, y, SCREEN_W, RH - 2, s ? col::ACCENT : col::BLACK);
+        drawHabitIcon(g, h, 14, y + RH / 2 - 1, 7);
+        textAt(g, 28, y + 4, 2, s ? col::BLACK : on ? col::WHITE : col::MID, HABIT_NAMES[h]);
+        // a switch: on = green, knob right
+        int sx = SCREEN_W - 40, sy = y + 4;
+        g.fillRoundRect(sx, sy, 30, 14, 7, on ? col::GOOD : col::MID);
+        g.fillCircle(on ? sx + 22 : sx + 7, sy + 7, 5, col::WHITE);
+      }
+      drawHint(g, "Click: on/off   B: next", "A: back");
+      return;
+    }
+    if (page == GOALS) {
+      drawTitle(g, "Goals");
+      HabitID list[HABIT_COUNT];
+      int n = enabledList(list);
+      if (!n) textCentre(g, 130, 1, col::GREY, "No habits on: B goes on");
+      const int RH = 26;
+      int y = BODY_Y + 2;
+      for (int i = 0; i < n; i++, y += RH) {
+        HabitID h = list[i];
+        bool s = i == sel;
+        uint16_t bg = s && editing ? col::WARN : s ? col::ACCENT : col::BLACK;
+        g.fillRect(0, y, SCREEN_W, RH - 2, bg);
+        uint16_t fg = s ? col::BLACK : col::WHITE;
+        drawHabitIcon(g, h, 14, y + RH / 2 - 1, 7);
+        habitGoalText(h, habitConfig(h).goal, v, sizeof v);
+        bool tight = textW(HABIT_NAMES[h], 2) + 34 + textW(v, 1) > SCREEN_W - 8;
+        if (tight) { char *d = strstr(v, " a day"); if (d) *d = 0; }
+        textAt(g, 28, y + 5, 2, fg, HABIT_NAMES[h]);
+        textRight(g, SCREEN_W - 8, y + 9, 1, fg, v);
+      }
+      drawHint(g, editing ? "Turn: change   Click: done" : "Click: change   B: next", "A: back");
+      return;
+    }
+    // HOURS
+    drawTitle(g, "Waking hours");
+    textCentre(g, 90, 3, col::WHITE, "07:00-23:00");
+    textCentre(g, 136, 1, col::GREY, "Reminders only come while you're up.");
+    textCentre(g, 156, 1, col::GREY, "When you put the pet to bed in the");
+    textCentre(g, 170, 1, col::GREY, "Bedroom, it learns your real hours.");
+    textCentre(g, 210, 2, col::GOLD, "Ready for an egg?");
+    dots(g);
+    drawHint(g, "B: let's go!", "A: back");
+  }
+} setupScreen;
+
 Screen *scrHome = &homeScreen;
 Screen *scrFloorPlan = &floorPlan;
 Screen *scrMood = &mood;
@@ -1461,4 +1639,5 @@ Screen *scrSleepPick = &sleepPickScreen;
 Screen *scrGoodnight = &goodnightScreen;
 Screen *scrLibrary = &libraryScreen;
 Screen *scrFocus = &focusScreen;
+Screen *scrSetup = &setupScreen;
 const char *habitRoomName() { return ROOM_NAMES[habitRoomScreen.room]; }

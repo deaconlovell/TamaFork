@@ -61,8 +61,18 @@ static void testCalendar() {
 static void longPress() { emu.buttons |= BTN_PUSH; run(700); emu.buttons &= ~BTN_PUSH; run(60); }
 
 // A new pet: watch it hatch (a click skips ahead), then name it and confirm with B.
+static void skipSetup() {
+  if (app_top() != scrSetup) return;  // the very first time: setup, all defaults
+  press(BTN_PUSH);                 // welcome
+  press(BTN_B);                    // the clock is right
+  press(BTN_B);                    // habits
+  press(BTN_B);                    // goals
+  press(BTN_B);                    // waking hours: let's go
+  run(20);
+}
 static void onboard() {
   run(100);
+  skipSetup();
   CHECK(app_top() == scrHatch);
   press(BTN_PUSH);                 // skip to the burst
   run(2600);
@@ -131,6 +141,55 @@ static void testDecoder() {
   in.update(t, 0, BTN_PUSH); t += 25; in.update(t, 1, BTN_PUSH);
   t += 700; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
   CHECK(in.next() == EV_NONE);
+}
+
+// First setup: welcome, clock, habits on/off, goals, hours; then the egg. A pet from an
+// older version skips it.
+static void testSetup() {
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emu.rtcFixedTime = 0;
+  emuClearStore();
+  DateTime start = {2026, 12, 7, 9, 0, 0};
+  hal_rtc_write(start);
+  app_setup();
+  run(100);
+  CHECK(app_top() == scrSetup);
+  shot("0a-setup-welcome");
+  press(BTN_A);                    // nothing before the welcome
+  CHECK(app_top() == scrSetup);
+  press(BTN_PUSH);
+  shot("0b-setup-clock");
+  press(BTN_PUSH);                 // change the clock: back to setup when done
+  CHECK(app_top() == scrSetClock);
+  for (int i = 0; i < 5; i++) press(BTN_PUSH);
+  CHECK(app_top() == scrSetup);
+  press(BTN_B);
+  // habits: Coffee off, Steps on
+  turn(2); press(BTN_PUSH);
+  turn(-3); press(BTN_PUSH);
+  CHECK(!habitConfig(HABIT_COFFEE).enabled && habitConfig(HABIT_STEPS).enabled);
+  shot("0c-setup-habits");
+  press(BTN_B);
+  // goals (Coffee isn't listed): Water 9 -> 8
+  press(BTN_PUSH); turn(-1); press(BTN_PUSH);
+  CHECK(habitConfig(HABIT_WATER).goal == 8);
+  shot("0d-setup-goals");
+  press(BTN_A);                    // back to habits and forward again keeps it all
+  press(BTN_B);
+  CHECK(habitConfig(HABIT_WATER).goal == 8 && !habitConfig(HABIT_COFFEE).enabled);
+  press(BTN_B);
+  shot("0e-setup-hours");
+  CHECK(!settings.setupDone);
+  press(BTN_B);
+  run(100);
+  CHECK(settings.setupDone && app_top() == scrHatch);
+
+  // restart: setup doesn't come back
+  app_setup();
+  run(100);
+  CHECK(app_top() != scrSetup);
 }
 
 static void testApp() {
@@ -781,6 +840,9 @@ static void testFilms() {
   hal_rtc_write(start);
   app_setup();
   run(20);
+  CHECK(app_top() == scrSetup);
+  film("setup-welcome", 1500);
+  skipSetup();
   CHECK(app_top() == scrHatch);
   film("hatch", 7000);
   press(BTN_PUSH);                 // to naming: type "BER" and confirm with B
@@ -821,6 +883,7 @@ int main(int argc, char **argv) {
   testSprite();
   testPet();
   testHabits();
+  testSetup();
   testApp();
   testRooms();
   testBedAndFocus();

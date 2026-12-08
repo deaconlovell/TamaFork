@@ -31,6 +31,7 @@ void settingsLoad() {
     if (s.sleepIdx < SLEEP_COUNT) settings.sleepIdx = s.sleepIdx;
     if (s.bAction < B_ACTION_COUNT) settings.bAction = s.bAction;
     settings.clock24 = s.clock24 ? 1 : 0;
+    settings.setupDone = s.setupDone ? 1 : 0;
   }
   saved = settings;
 }

@@ -10,7 +10,8 @@ struct Settings {
   uint8_t sleepIdx;     // index into SLEEP_SECS
   uint8_t bAction;      // what button B does when the screen doesn't use it
   uint8_t clock24;      // 1 = 24-hour clock
-  uint8_t reserved[3];
+  uint8_t setupDone;    // first setup finished (spec 8.1)
+  uint8_t reserved[2];
 };
 
 extern Settings settings;
