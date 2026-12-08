@@ -193,12 +193,12 @@ static bool cheerPending = false;  // a room log cleared a need: the pet cheers 
 
 // ---------------------------------------------------------------- Home
 struct HomeScreen : Screen {
-  static const int GROUND = 262;      // where the pet's feet are
+  static const int GROUND = HUD_H + HOME_FEET;  // where the pet's feet are
   static const uint16_t OUTLINE = 0x28A4;  // dark plum, around text on the wallpaper
   static const int MIN_X = 70, MAX_X = 170;
   // what the pet is doing right now
   uint8_t act = ACT_IDLE;
-  uint32_t actStart = 0, actUntil = 0, lastT = 0;
+  uint32_t actStart = 0, actUntil = 0, lastT = 0, lastPrep = 0;
   float x = SCREEN_W / 2, targetX = SCREEN_W / 2;
   int lastFrame = -1, lastX = -1, lastWave = -1;
 
@@ -255,6 +255,8 @@ struct HomeScreen : Screen {
     const Sprite &s = petSprite();
     uint32_t dt = lastT ? now - lastT : 0;
     lastT = now;
+    // keep the dollhouse ready in the background, a room at a time, so zooming out never stalls
+    if (now - lastPrep > 400) { lastPrep = now; housePrepare(app_time_ok() ? lightAt(app_now()) : LIGHT_DAY); }
     if (!s.loaded) return false;
     if (petAsleep()) act = ACT_SLEEP;
     else {
@@ -584,7 +586,7 @@ struct NameScreen : Screen {
 // Gold rings pulse out of the pet (faster and faster; a baby also trembles), light bursts
 // out of it, the screen goes white, and the white fades to show the new stage with sparkles.
 struct EvolveScreen : Screen {
-  static const int GROUND = 262, MID_Y = GROUND - 45;  // in the Living Room, feet where Home has them
+  static const int GROUND = HUD_H + HOME_FEET, MID_Y = GROUND - 45;  // in the Living Room, feet where Home has them
   static const uint16_t OUTLINE = 0x28A4;
   Light light = LIGHT_DAY;
   static const uint32_t BURST_MS = 1800, WHITE_MS = 2200, REVEAL_MS = 2350, CLEAR_MS = 3150;
@@ -656,6 +658,23 @@ struct EvolveScreen : Screen {
     if (t > CLEAR_MS + 600) textCentreOutlined(g, 300, 1, col::WHITE, OUTLINE, "Click: continue");
   }
 } evolveScreen;
+
+// The pet as it stands on Home, placed for the zoom: t = 0 in the dollhouse's Living Room window,
+// t = 1 full size on Home (spec 5.5).
+static void drawHomePet(Canvas &g, Light light, float t) {
+  const Sprite &s = petSprite();
+  if (!petAlive() || petNeedsHatch() || !s.loaded) return;
+  uint8_t a = petAsleep() && s.has(ACT_SLEEP) ? ACT_SLEEP : ACT_IDLE;
+  int sx, sy;
+  float sc;
+  Rect16 clip;
+  zoomPlace(t, (int)homeScreen.x, HOME_FEET, sx, sy, sc, clip);
+  int tr, tg, tb;
+  lightSpriteTint(light, tr, tg, tb);
+  spriteTint(tr, tg, tb);
+  spriteDrawScaled(g, s, a, s.frameAt(a, hal_millis()), sx, sy, sc, clip.x, clip.y, clip.w, clip.h);
+  spriteTint(256, 256, 256);
+}
 
 // ---------------------------------------------------------------- Floor plan (zoomed out, spec 14.2)
 enum Room : uint8_t { R_BEDROOM, R_BATHROOM, R_KITCHEN, R_ATTIC, R_LIVING, R_LIBRARY, R_DOOR, R_COUNT };
@@ -1251,14 +1270,69 @@ struct FloorPlanScreen : Screen {
       ix -= 18;
     }
   }
+  int lastFrame = -1;
+  bool animate(uint32_t now) override {  // the pet breathes in its window
+    const Sprite &s = petSprite();
+    int f = s.loaded ? s.frameAt(petAsleep() ? ACT_SLEEP : ACT_IDLE, now) : -1;
+    if (f == lastFrame) return false;
+    lastFrame = f;
+    return true;
+  }
   void draw(Canvas &g) override {
-    houseDraw(g, app_time_ok() ? lightAt(app_now()) : LIGHT_DAY);
+    Light light = app_time_ok() ? lightAt(app_now()) : LIGHT_DAY;
+    houseDraw(g, light);
+    drawHomePet(g, light, 0);
     for (int r = 0; r < R_COUNT; r++) cell(g, (Room)r);
     char line[40];
     snprintf(line, sizeof line, "%s: %s", ROOM_NAMES[RING[pos]], ROOM_WHAT[RING[pos]]);
     drawHint(g, line, "Turn: room  Click: go in  A: home");
   }
 } floorPlan;
+
+// ---------------------------------------------------------------- the zoom between them
+// Flies into the dollhouse's Living Room window (Home) or back out of it. Sits on top of the
+// zoom level it is going to and leaves itself when done; input waits until then.
+struct ZoomScreen : Screen {
+  static const uint32_t MS = 650;
+  bool in = true;  // true: dollhouse -> Home
+  uint32_t t0 = 0;
+  float t = 0;
+  int frames = 0;  // drawn, for the log: how smooth it is on the board
+  uint32_t drawMs = 0;
+  ZoomScreen() : Screen("Zoom") {}
+  bool zoomable() const override { return false; }
+  void enter() override { t0 = 0; t = in ? 0 : 1; frames = 0; drawMs = 0; }
+  bool event(Ev e) override {  // another zoom: skip to the end and take it from there
+    if (e == EV_ZOOM_IN || e == EV_ZOOM_OUT) { app_pop(); app_inject(e); }
+    return true;
+  }
+  bool animate(uint32_t now) override {
+    if (!t0) t0 = now;
+    float u = (now - t0) / (float)MS;
+    if (u >= 1) {
+      hal_log("[zoom] %d frames in %u ms, drawing took %u ms\n", frames, (unsigned)MS, (unsigned)drawMs);
+      app_pop();
+      return true;
+    }
+    float e = u * u * (3 - 2 * u);  // ease in and out
+    t = in ? e : 1 - e;
+    return true;
+  }
+  void draw(Canvas &g) override {
+    Light light = app_time_ok() ? lightAt(app_now()) : LIGHT_DAY;
+    frames++;
+    uint32_t d0 = hal_millis();
+    zoomDraw(g, light, t);
+    drawHomePet(g, light, t);
+    drawMs += hal_millis() - d0;
+    drawHint(g, "");
+  }
+} zoomScreen;
+
+void zoomTransition(bool in) {
+  zoomScreen.in = in;
+  app_push(&zoomScreen);
+}
 
 // ---------------------------------------------------------------- zoomed in (step 5)
 struct PlaceholderScreen : Screen {

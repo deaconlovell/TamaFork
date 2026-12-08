@@ -19,7 +19,7 @@ for d in sorted(glob.glob(os.path.join(shots, "film-*"))):
     if not files:
         continue
     frames = [Image.open(f).convert("RGB") for f in files]
-    step = 100 if "home" in d else 80  # the ms between frames, as the test recorded them
+    step = 50 if "zoom" in d else 100 if "home" in d else 80  # the ms between frames, as the test recorded them
     out = os.path.join(shots, os.path.basename(d)[5:] + ".gif")
     frames[0].save(out, save_all=True, append_images=frames[1:], duration=step, loop=0, optimize=True)
     print(f"{out}: {len(frames)} frames, {os.path.getsize(out) // 1024} KB")

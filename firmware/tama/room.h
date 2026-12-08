@@ -7,8 +7,10 @@
 #include "clock.h"
 
 enum Light : uint8_t { LIGHT_DAY, LIGHT_GOLDEN, LIGHT_NIGHT, LIGHT_COUNT };
-// Which room: Home (the shop's wallpaper and floor) or the Living Room (fixed, with furniture).
-enum RoomKind : uint8_t { RK_HOME, RK_LIVING, RK_BEDROOM, RK_BATHROOM, RK_KITCHEN, RK_ATTIC, RK_LIBRARY };
+// Which room. Home is the Living Room: it wears the wallpaper and floor chosen in the shop.
+enum RoomKind : uint8_t { RK_LIVING, RK_BEDROOM, RK_BATHROOM, RK_KITCHEN, RK_ATTIC, RK_LIBRARY, RK_HOME = RK_LIVING };
+// Where the pet's feet are in Home, counted from the room's top (screen row = 20 + this).
+const int HOME_FEET = 236;
 
 // Dawn 06:00-07:59 and dusk 18:00-19:59 are golden, 08:00-17:59 is day, the rest is night.
 // (Later the weather's sunrise and sunset can move these.)
@@ -40,3 +42,13 @@ Rect16 houseSlot(int i);     // a room's opening, in screen coordinates
 Rect16 houseCrop();          // the part of a room (room coordinates) its miniature shows
 // Draws screen rows 20..295. Rebuilt only when the light or `shift` (the glass's shine) changes.
 void houseDraw(Canvas &g, Light l, int shift = 0);
+// Does one small step of rebuilding the house if it is out of date (call while idle, so the
+// first zoom out doesn't stall). True when it is up to date.
+bool housePrepare(Light l);
+
+// ---- The zoom between the dollhouse (t = 0) and Home (t = 1): the camera flies into the Living
+// Room's window while the window opens out to the whole screen. Draws screen rows 20..295.
+void zoomDraw(Canvas &g, Light l, float t);
+// Where a point of Home (room coordinates) lands at zoom t, how big it is there, and the window
+// it must stay inside (for drawing the pet).
+void zoomPlace(float t, int rx, int ry, int &sx, int &sy, float &scale, Rect16 &clip);

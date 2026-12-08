@@ -146,10 +146,8 @@ bool spriteFootprint(const Sprite &s, uint8_t a, uint8_t f, int &left, int &righ
 static int tintR = 256, tintG = 256, tintB = 256;
 void spriteTint(int r, int g, int b) { tintR = r; tintG = g; tintB = b; }
 
-void spriteDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, int scale) {
-  if (!s.has(a)) return;
-  // the palette in the room's light (spriteTint), worked out once per draw
-  uint16_t pal[256];
+// The palette in the room's light (spriteTint), worked out once per draw.
+static void tintedPalette(const Sprite &s, uint16_t *pal) {
   bool tinted = tintR != 256 || tintG != 256 || tintB != 256;
   for (int i = 0; i < s.palCount && i < 256; i++) {
     uint16_t c = s.pal[i];
@@ -159,6 +157,43 @@ void spriteDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int gr
     }
     pal[i] = c;
   }
+}
+
+void spriteDrawScaled(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, float scale,
+                      int clipX, int clipY, int clipW, int clipH) {
+  if (!s.has(a) || scale <= 0.05f) return;
+  const SpriteAct &act = s.acts[a];
+  if (f >= act.frames) f = 0;
+  const uint8_t *src = act.data + (uint32_t)f * act.w * act.h;
+  uint16_t pal[256];
+  tintedPalette(s, pal);
+  uint16_t *fb = g.getFramebuffer();
+  int W = g.width(), H = g.height();
+  int dw = (int)(act.w * scale), dh = (int)(act.h * scale);
+  int x0 = cx - dw / 2, y0 = groundY - (int)(act.base * scale);
+  int cx0 = clipX < 0 ? 0 : clipX, cy0 = clipY < 0 ? 0 : clipY;
+  int cx1 = clipX + clipW > W ? W : clipX + clipW, cy1 = clipY + clipH > H ? H : clipY + clipH;
+  int step = (int)(65536 / scale);  // source pixels per screen pixel, 16.16
+  for (int dy = 0; dy < dh; dy++) {
+    int y = y0 + dy;
+    if (y < cy0 || y >= cy1) continue;
+    int r = (dy * step) >> 16;
+    if (r >= act.h) continue;
+    for (int dx = 0; dx < dw; dx++) {
+      int x = x0 + dx;
+      if (x < cx0 || x >= cx1) continue;
+      int c = (dx * step) >> 16;
+      if (c >= act.w) continue;
+      uint8_t i = src[r * act.w + c];
+      if (i != 0xFF && i < s.palCount) fb[y * W + x] = pal[i];
+    }
+  }
+}
+
+void spriteDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, int scale) {
+  if (!s.has(a)) return;
+  uint16_t pal[256];
+  tintedPalette(s, pal);
   const SpriteAct &act = s.acts[a];
   if (f >= act.frames) f = 0;
   const uint8_t *src = act.data + (uint32_t)f * act.w * act.h;

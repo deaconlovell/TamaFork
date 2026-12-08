@@ -18,3 +18,6 @@ const char *habitRoomName();  // which of them is open
 extern Screen *scrBedroom, *scrSleepPick, *scrGoodnight;  // put the pet to bed
 extern Screen *scrSetup;                                  // the very first time (spec 8.1)
 extern Screen *scrLibrary, *scrFocus;                     // the focus timer
+
+// The fly-in/fly-out between the dollhouse and Home (in = toward Home).
+void zoomTransition(bool in);

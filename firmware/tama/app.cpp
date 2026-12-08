@@ -53,14 +53,17 @@ void app_pop() {
   dirty = true;
 }
 
-static void setZoom(int z) {
+// animate: fly between the dollhouse and Home (not when waking up)
+static void setZoom(int z, bool animate = false) {
   if (z < 0 || z > 2 || (z == zoomIdx && stack[0] == zoomLevels[z])) return;
   stack[0]->leave();
+  int from = zoomIdx;
   zoomIdx = z;
   stack[0] = zoomLevels[z];
   stack[0]->enter();
   hal_log("[ui] zoom to %s\n", stack[0]->title);
   dirty = true;
+  if (animate && depth == 1 && from + z == 1) zoomTransition(z == 1);  // floor plan <-> Home
 }
 
 void app_home() {
@@ -104,12 +107,12 @@ static void dispatch(Ev e) {
   switch (e) {
     case EV_A:
       if (depth > 1) app_pop();
-      else if (zoomIdx != 1) setZoom(1);
+      else if (zoomIdx != 1) setZoom(1, true);
       break;
     case EV_B: doBShortcut(); break;
     case EV_ZOOM_IN:
     case EV_ZOOM_OUT:
-      if (depth == 1 && top->zoomable()) setZoom(zoomIdx + (e == EV_ZOOM_IN ? 1 : -1));
+      if (depth == 1 && top->zoomable()) setZoom(zoomIdx + (e == EV_ZOOM_IN ? 1 : -1), true);
       break;
     default: break;
   }

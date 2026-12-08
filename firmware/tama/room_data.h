@@ -4434,45 +4434,44 @@ static const uint16_t DECOR_ARMCHAIR[2820] = {
 
 static const RoomDecor DECOR_LIST_LIVING[] = {
   {DECOR_PICTURE, 44, 34, 168, 66, -1, -1},
-  {DECOR_LAMP, 36, 100, 8, 122, 18, 16},
-  {DECOR_TV, 52, 67, 46, 156, -1, -1},
+  {DECOR_LAMP, 36, 100, 8, 140, 18, 16},
+  {DECOR_TV, 52, 67, 46, 160, -1, -1},
   {DECOR_RUG, 136, 38, 52, 230, -1, -1},
-  {DECOR_SOFA1, 87, 50, 146, 172, -1, -1},
+  {DECOR_SOFA1, 87, 50, 146, 174, -1, -1},
   {DECOR_PLANT, 46, 62, 196, 214, -1, -1},
 };
 static const RoomDecor DECOR_LIST_BEDROOM[] = {
   {DECOR_PICTURE, 44, 34, 140, 70, -1, -1},
-  {DECOR_NIGHTSTAND, 30, 48, 72, 176, 14, 6},
-  {DECOR_BED, 74, 60, 108, 164, -1, -1},
+  {DECOR_NIGHTSTAND, 30, 48, 72, 180, 14, 6},
+  {DECOR_BED, 74, 60, 108, 168, -1, -1},
 };
 static const RoomDecor DECOR_LIST_BATHROOM[] = {
-  {DECOR_SINK, 40, 90, 48, 134, -1, -1},
-  {DECOR_BATHTUB, 84, 52, 112, 172, -1, -1},
+  {DECOR_SINK, 40, 90, 48, 144, -1, -1},
+  {DECOR_BATHTUB, 84, 52, 112, 176, -1, -1},
 };
 static const RoomDecor DECOR_LIST_KITCHEN[] = {
-  {DECOR_FRIDGE, 42, 68, 32, 156, -1, -1},
-  {DECOR_STOVE, 71, 60, 80, 164, -1, -1},
-  {DECOR_PLANT, 46, 62, 172, 162, -1, -1},
+  {DECOR_FRIDGE, 42, 68, 32, 162, -1, -1},
+  {DECOR_STOVE, 71, 60, 80, 168, -1, -1},
+  {DECOR_PLANT, 46, 62, 172, 166, -1, -1},
 };
 static const RoomDecor DECOR_LIST_ATTIC[] = {
-  {DECOR_BOXES, 52, 64, 40, 160, -1, -1},
-  {DECOR_TRUNK, 60, 44, 116, 180, -1, -1},
+  {DECOR_BOXES, 52, 64, 40, 166, -1, -1},
+  {DECOR_TRUNK, 60, 44, 116, 184, -1, -1},
 };
 static const RoomDecor DECOR_LIST_LIBRARY[] = {
-  {DECOR_BOOKSHELF, 59, 94, 36, 130, -1, -1},
-  {DECOR_ARMCHAIR, 60, 47, 112, 177, -1, -1},
-  {DECOR_LAMP, 36, 100, 180, 122, 18, 16},
+  {DECOR_BOOKSHELF, 59, 94, 36, 142, -1, -1},
+  {DECOR_ARMCHAIR, 60, 47, 112, 181, -1, -1},
+  {DECOR_LAMP, 36, 100, 180, 140, 18, 16},
 };
 static const RoomLook ROOM_LOOKS[] = {
-  {-1, -1, nullptr, 0},  // HOME
-  {1, 1, DECOR_LIST_LIVING, 6},  // LIVING
+  {-1, -1, DECOR_LIST_LIVING, 6},  // LIVING
   {3, 0, DECOR_LIST_BEDROOM, 3},  // BEDROOM
   {2, 1, DECOR_LIST_BATHROOM, 2},  // BATHROOM
   {1, 0, DECOR_LIST_KITCHEN, 3},  // KITCHEN
   {0, 2, DECOR_LIST_ATTIC, 2},  // ATTIC
   {4, 2, DECOR_LIST_LIBRARY, 3},  // LIBRARY
 };
-#define ROOM_KINDS 7
+#define ROOM_KINDS 6
 
 static const uint16_t HOUSE_BRICK[1024] = {
   0xAC2D,0xAC2D,0xC510,0xC510,0xC510,0xCD30,0xA3EC,0xE696,0xA3CB,0xC510,0xC510,0xC510,0xCD30,0xCD51,0xCD30,0xCD30,
