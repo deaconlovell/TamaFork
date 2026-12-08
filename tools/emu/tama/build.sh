@@ -18,7 +18,7 @@ FONT="$ROOT/tools/emu/font.cpp"
 if [ "$1" = "test" ]; then
   g++ $COMMON -DTAMA_NO_SLEEP=0 -o core_test tests/core_test.cpp emu_hal.cpp $APP "$FONT"
   [ -n "$2" ] && mkdir -p "$2"
-  ./core_test $2
+  ./core_test $2 $3   # $3 = "films": also record animation frames (make_gifs.py turns them into GIFs)
   exit
 fi
 

@@ -14,6 +14,7 @@
 #include "sprite.h"
 #include <vector>
 #include <cstdlib>
+#include <filesystem>
 
 static int fails = 0, checks = 0;
 #define CHECK(cond)                                                       \
@@ -58,7 +59,7 @@ static void testCalendar() {
 
 static void longPress() { emu.buttons |= BTN_PUSH; run(700); emu.buttons &= ~BTN_PUSH; run(60); }
 
-// A new pet: watch it hatch (a click skips ahead), then name it "A" and finish with a long click.
+// A new pet: watch it hatch (a click skips ahead), then name it and confirm with B.
 static void onboard() {
   run(100);
   CHECK(app_top() == scrHatch);
@@ -68,14 +69,14 @@ static void onboard() {
   press(BTN_PUSH);                 // on to naming
   run(50);
   CHECK(app_top() == scrName && !petNamed());
-  longPress();                     // nothing typed yet: refused
+  press(BTN_B);                    // nothing typed yet: refused
   CHECK(app_top() == scrName && !petNamed());
   press(BTN_PUSH);                 // "A"
   turn(1); press(BTN_PUSH);        // "B"
   press(BTN_A);                    // delete the B
   turn(2); press(BTN_PUSH);        // "D"
   shot("name");
-  longPress();
+  press(BTN_B);                    // done
   CHECK(app_top() == scrHome && petNamed() && !strcmp(petName(), "AD"));
 }
 
@@ -446,14 +447,61 @@ static void testHomeWithPet() {
   shot("12-floorplan");
 }
 
+// Frames of an animation for tools/emu/tama/make_gifs.py: shots/film-<name>/NNN.png every `every` ms.
+static void film(const char *name, uint32_t ms, uint32_t every = 80) {
+  std::string dir = shots + "/film-" + name;
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  for (uint32_t t = 0, n = 0; t < ms; t += every, n++) {
+    run(every);
+    char f[32];
+    snprintf(f, sizeof f, "/%03u.png", (unsigned)n);
+    emuSavePng((dir + f).c_str());
+  }
+}
+
+// With a folder and the real sprites: record the hatch and both evolutions as frames.
+static void testFilms() {
+  if (shots.empty()) return;
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emu.sdPath = "sdcard";
+  if (!hal_sd_ok()) return;
+  emuClearStore();
+  DateTime start = {2026, 12, 7, 15, 20, 0};
+  hal_rtc_write(start);
+  app_setup();
+  run(20);
+  CHECK(app_top() == scrHatch);
+  film("hatch", 5600);
+  press(BTN_PUSH);                 // to naming: type "BER" and confirm with B
+  turn(1); press(BTN_PUSH); turn(3); press(BTN_PUSH); turn(13); press(BTN_PUSH);
+  film("name", 800);
+  press(BTN_B);
+  CHECK(app_top() == scrHome && !strcmp(petName(), "BER"));
+  film("home-cub", 4000, 100);
+  petJumpToDay(11, app_now()); app_time_changed(); run(20);
+  CHECK(app_top() == scrEvolve);
+  film("evolve-juvenile", 4000);
+  press(BTN_PUSH);
+  petJumpToDay(21, app_now()); app_time_changed(); run(20);
+  CHECK(app_top() == scrEvolve);
+  film("evolve-adult", 4000);
+  press(BTN_PUSH);
+  film("home-adult", 6000, 100);
+}
+
 int main(int argc, char **argv) {
   if (argc > 1) shots = argv[1];
+  bool films = argc > 2 && !strcmp(argv[2], "films");
   testCalendar();
   testDecoder();
   testSprite();
   testPet();
   testApp();
   testHomeWithPet();
+  if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;
 }

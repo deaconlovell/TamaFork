@@ -60,6 +60,10 @@ Decisions made while reviewing the original six design docs (Doc 1 Core Architec
 39. **Undo** prompt after each log, plus editing today's count where it is logged.
 40. **New needs don't wake the screen**; an LED blink may be added if the board has a usable LED.
 41. **Need icons on every floor-plan room**; placeholder art until a separate art tool is connected.
-42. **Focus timer** stays (it logs Focus minutes); whether both stopwatch and countdown are needed is open.
+42. **Focus timer** stays (it logs Focus minutes), with both an untimed count-up mode and a timed countdown mode.
 43. **Transition animations** come at the end of phase 4.
 44. **Wake/sleep smoothing**: do it if it's an easy win.
+45. **Naming confirm is B** (turn + click picks letters, A deletes). Long click stays in the input layer, unused.
+46. **Food is back** as a habit (reverses decision 1): Kitchen, 3 meals/day by default, slot reminders like water.
+47. **Need faces**: shower → dirty, water/food → hungry, coffee → tired; other needs only show their bubble/icon. More faces later (art pass, many species).
+48. **A due need's face wins over the logged mood.**

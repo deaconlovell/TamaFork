@@ -282,7 +282,7 @@ struct NameScreen : Screen {
       else if (nameRenaming) app_pop();
       return true;
     }
-    if (e == EV_LONG_CLICK) {
+    if (e == EV_B) {  // B confirms the name
       while (len && buf[len - 1] == ' ') buf[--len] = 0;  // no trailing spaces
       int start = 0;
       while (buf[start] == ' ') start++;
@@ -292,7 +292,7 @@ struct NameScreen : Screen {
       app_pop();
       return true;
     }
-    return true;  // B: no shortcut while typing
+    return true;  // nothing else (no shortcut, no zoom) while typing
   }
   void draw(Canvas &g) override {
     int top = nameRenaming ? HUD_H : 0;
@@ -322,7 +322,7 @@ struct NameScreen : Screen {
       textCentre(g, y + 48, 1, col::GREY, "That's the most letters a name can have");
     }
     if (warnEmpty) textCentre(g, y + 76, 1, col::WARN, "Add at least one letter first");
-    drawHint(g, "Turn: letter  Click: add  A: delete", "Hold click, let go: done");
+    drawHint(g, "Turn: letter  Click: add  A: delete", "B: done");
   }
 } nameScreen;
 
@@ -366,9 +366,15 @@ struct EvolveScreen : Screen {
       if (toStage == 1) {
         cx += (int)((t / 50) % 2 ? 3 : -3) * (int)(1 + t / 500);  // the cub shakes, harder and harder
       } else {
-        int r = 40 + (int)((t / 60) % 6) * 4;                    // the juvenile glows and pulses
-        g.fillCircle(cx, GROUND - 50, r + 8, 0x4208);
-        g.fillCircle(cx, GROUND - 50, r, 0x8410);
+        // the juvenile glows: gold rings pulse outward from it, faster and brighter
+        static const uint16_t ring[] = {col::GOLD, col::GOLD_DK, 0x8200, 0x4100};
+        uint32_t period = t < 700 ? 400 : 250;
+        for (int k = 0; k < 4; k++) {
+          int r = 20 + (int)(((t + k * period / 4) % period) * 60 / period);
+          int fade = r < 40 ? 0 : r < 55 ? 1 : r < 70 ? 2 : 3;
+          g.drawCircle(cx, GROUND - 40, r, ring[fade]);
+          g.drawCircle(cx, GROUND - 40, r + 1, ring[fade]);
+        }
       }
       drawShadow(g, SCREEN_W / 2, GROUND + 1, 34);
       if (before.loaded) spriteDraw(g, before, ACT_IDLE, before.frameAt(ACT_IDLE, t), cx, GROUND, 1);

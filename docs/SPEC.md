@@ -26,11 +26,14 @@ Items marked **[LATER]** are planned but out of scope for the first builds.
 | 11 | Undo / edit logs | After each habit log show a short **Undo** prompt; each logging screen also has a way to **edit today's count**. | §9.7 |
 | 12 | Need alerts | A new need **does not wake the screen**. A board LED blink is a possible later indicator (**[TBD]**: check whether the board has a programmable LED). | §6.3 |
 | 13 | Floor plan icons | **Every room cell shows need icons** when its habits are due. Placeholder graphics now; full art later from a separate art tool. | §14.2, §25 |
-| 14 | Focus timer | Purpose: logging Focus minutes. **[TBD]** whether both stopwatch and countdown modes are needed (ask when building the Library). | §14.7 |
+| 14 | Focus timer | Purpose: logging Focus minutes. **Keep both modes:** an untimed count-up stopwatch and a timed countdown. | §14.7 |
 | 15 | Transitions | Built as the **last part of phase 4**, once every room screen exists. | §5.5, §26 |
 | 16 | Sprites | HD Fauna Pals packs (112 px native, personal non-commercial licence) at `/animals/{c,j,p}NNN.bin` on the SD card; same on-screen size as 56 px × 2. | §3.2, §5.3, §23.2 |
-| 17 | Long click | Hold ≥ 600 ms without turning = LONG_CLICK; used to finish a name. | §4.2 |
+| 17 | Long click / naming | Hold ≥ 600 ms without turning = LONG_CLICK (available, unused for now). **Naming: turn + click picks letters, A deletes, B confirms the name.** | §4.2, §8.3 |
 | 18 | Shared UI parts | Toasts and pickers (§14.19) are built when the first feature needs them, not as a separate step. | §26 |
+| 19 | Food is back | **HABIT_FOOD** (reverses decision 1): logged in the Kitchen (Water / Coffee / Food), default goal **3 meals/day**, within-day slots like Water, enabled by default. Priority: Teeth > Shower > Water > Food > Coffee > Focus > Tidy > Entertainment. Scored like Water. Overlays **[TBD]** (art pass). | §9, §10, §11, §14.5 |
+| 20 | Need faces | While a need is active the pet shows: Shower → **dirty**, Water or Food → **hungry**, Coffee → **tired**. Other needs show only the bubble/icon (more faces in a later art pass). | §7.4, §10 |
+| 21 | Face priority | An active need's face **wins over** the logged mood; the mood shows when nothing is due. | §7.4 |
 
 ## Table of contents
 0. How to use this spec

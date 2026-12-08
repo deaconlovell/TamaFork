@@ -43,7 +43,7 @@ sprite loader with mood faces, gbsynth, the emulator and test harness). Battles 
 Avoid strapping pins 0, 3, 45, 46, the USB pins 19/20, and 33–37 (PSRAM).
 
 ## Controls
-Rotate = move/adjust. Click = select. Long click (hold ≥ 600 ms, no turning) = finish (e.g. a name).
+Rotate = move/adjust. Click = select. Long click (hold ≥ 600 ms, no turning) exists but is unused. Naming: B confirms.
 Hold click + rotate 4 clicks = zoom (floor plan ⇄ home ⇄ mood/cycle forms; disabled in games and text entry).
 A = back. B = shortcut, decided per room/function as we build them. Any input wakes the device and returns to Home.
 
