@@ -375,6 +375,74 @@ struct PickScreen : Screen {
   }
 } pickScreen;
 
+// ---------------------------------------------------------------- adjusting the fit by hand
+// Turn moves the accessory, click picks what turning does (left/right, up/down, size),
+// B goes to the next thing worn, a long click puts it back where it was worked out. Saved as it changes.
+struct FitScreen : Screen {
+  int slot = 0, axis = FIT_X;
+  FitScreen() : Screen("Adjust fit") {}
+  bool coversScreen() const override { return true; }
+  bool zoomable() const override { return false; }
+  // the first worn slot from `from` on; false if nothing is worn
+  bool open(int from) {
+    for (int k = 0; k < 3; k++) {
+      int s = (from + k) % 3;
+      if (itemWorn((ItemKind)s)) { slot = s; axis = FIT_X; return true; }
+    }
+    return false;
+  }
+  bool event(Ev e) override {
+    ItemKind k = (ItemKind)slot;
+    if (e == EV_CW || e == EV_CCW) {
+      int d = e == EV_CW ? 1 : -1;
+      if (axis == FIT_X) {   // the screen's left/right; saved as "forward" so it turns with the pet
+        const Sprite &s = petSprite();
+        if (s.loaded && spriteFacesLeft(s, ACT_IDLE)) d = -d;
+      } else if (axis == FIT_Y) d = -d;   // turning right lifts it
+      itemSetFit(k, (FitAxis)axis, itemFit(k, (FitAxis)axis) + d);
+      return true;
+    }
+    if (e == EV_CLICK) { axis = (axis + 1) % FIT_AXES; return true; }
+    if (e == EV_LONG_CLICK) { itemFitReset(k); return true; }
+    if (e == EV_B) { open(slot + 1); return true; }
+    if (e == EV_A) { app_pop(); return true; }
+    return true;
+  }
+  bool animate(uint32_t now) override {
+    static uint32_t last;
+    if (now / 100 != last) { last = now / 100; return true; }
+    return false;
+  }
+  void draw(Canvas &g) override {
+    backdrop(g, "Adjust fit");
+    drawPetWearing(g, SCREEN_W / 2, 196, 0);
+    const Item *it = itemById(itemWorn((ItemKind)slot));
+    panel(g, 8, 206, SCREEN_W - 16, 84, CREAM, STALL_BLUE);
+    if (it) {
+      thumb(g, *it, 30, 222, 22);
+      textAt(g, 48, 218, 1, PLUM, it->name);
+      textRight(g, SCREEN_W - 18, 218, 1, col::GREY, itemKindName((ItemKind)slot));
+    }
+    static const char *const NAME[FIT_AXES] = {"Left/right", "Up/down", "Size"};
+    for (int a = 0; a < FIT_AXES; a++) {
+      int x = 11 + a * 74, y = 238;
+      bool on = a == axis;
+      panel(g, x, y, 70, 30, on ? GOLD_ROW : CREAM, on ? INK : STALL_BLUE);
+      textAt(g, x + 35 - textW(NAME[a], 1) / 2, y + 5, 1, on ? INK : col::GREY, NAME[a]);
+      char v[12];
+      int n = itemFit((ItemKind)slot, (FitAxis)a);
+      if (a == FIT_Y) n = -n;   // shown as on screen: + is right and up
+      if (a == FIT_X && petSprite().loaded && spriteFacesLeft(petSprite(), ACT_IDLE)) n = -n;
+      if (a == FIT_SIZE) snprintf(v, sizeof v, "%d%%", 100 + 10 * n);
+      else if (n) snprintf(v, sizeof v, "%+d", n);
+      else snprintf(v, sizeof v, "auto");
+      textAt(g, x + 35 - textW(v, 1) / 2, y + 17, 1, PLUM, v);
+    }
+    textCentre(g, 274, 1, col::GREY, "Hold click: back to automatic");
+    drawKeys(g, "turn", "move", "click", "switch", "B", "next", "A", "done");
+  }
+} fitScreen;
+
 // ---------------------------------------------------------------- the wardrobe (spec 18.6)
 struct WardrobeScreen : Screen {
   int sel = 0;
@@ -387,6 +455,7 @@ struct WardrobeScreen : Screen {
     if (e == EV_CCW) { sel = (sel + 2) % 3; return true; }
     if (e == EV_A) { app_pop(); return true; }
     if (e == EV_CLICK) { pickScreen.open(PickScreen::WEAR, sel); app_push(&pickScreen); }
+    if (e == EV_B && fitScreen.open(sel)) app_push(&fitScreen);
     return true;
   }
   bool animate(uint32_t now) override {
@@ -409,7 +478,7 @@ struct WardrobeScreen : Screen {
         textAt(g, 102, y + 10, 1, PLUM, it->name);
       } else textAt(g, 102, y + 10, 1, col::GREY, "[ empty ]");
     }
-    drawKeys(g, "turn", "pick", "click", "change", "A", "back");
+    drawKeys(g, "turn", "pick", "click", "change", "B", "fit", "A", "back");
   }
 } wardrobeScreen;
 
@@ -418,6 +487,8 @@ struct WardrobeScreen : Screen {
 struct DecorateScreen : Screen {
   int sel = 0;   // the spots, then wallpaper, then flooring
   static const int N = SPOT_COUNT + 2;
+  // left to right along the wall, then the floor
+  static constexpr DecorSpot ORDER[SPOT_COUNT] = {SPOT_WALL, SPOT_WALL_R, SPOT_FLOOR_L, SPOT_FLOOR_R};
   DecorateScreen() : Screen("Decorate") {}
   bool coversScreen() const override { return true; }
   void enter() override { sel = 0; }
@@ -427,7 +498,7 @@ struct DecorateScreen : Screen {
     if (e == EV_CCW) { sel = (sel + N - 1) % N; return true; }
     if (e == EV_A) { app_pop(); return true; }
     if (e == EV_CLICK) {
-      if (sel < SPOT_COUNT) pickScreen.open(PickScreen::SPOT, sel);
+      if (sel < SPOT_COUNT) pickScreen.open(PickScreen::SPOT, ORDER[sel]);
       else pickScreen.open(sel == SPOT_COUNT ? PickScreen::WALLPAPER : PickScreen::FLOOR, 0);
       app_push(&pickScreen);
     }
@@ -442,15 +513,15 @@ struct DecorateScreen : Screen {
     Light light = app_time_ok() ? lightAt(app_now()) : LIGHT_DAY;
     roomDraw(g, HUD_H, light);
     // a bobbing marker over the chosen place
-    static const int16_t AT[N][2] = {{116, 104}, {26, 222}, {170, 222}, {200, 70}, {120, 236}};
+    static const int16_t AT[N][2] = {{116, 104}, {194, 54}, {26, 222}, {170, 222}, {150, 40}, {120, 236}};
     int bob = (int)((hal_millis() / 120) % 6);
     bob = bob < 3 ? bob : 6 - bob;
     int x = AT[sel][0], y = AT[sel][1] + HUD_H + bob * 2;
     g.fillTriangle(x - 11, y - 2, x + 11, y - 2, x, y + 12, INK);
     g.fillTriangle(x - 8, y, x + 8, y, x, y + 9, col::GOLD);
     const Inventory &v = inventory();
-    const char *what = sel < SPOT_COUNT ? spotName((DecorSpot)sel) : sel == SPOT_COUNT ? "Wallpaper" : "Flooring";
-    int id = sel < SPOT_COUNT ? v.spot[sel] : sel == SPOT_COUNT ? v.wallpaper : v.floor;
+    const char *what = sel < SPOT_COUNT ? spotName(ORDER[sel]) : sel == SPOT_COUNT ? "Wallpaper" : "Flooring";
+    int id = sel < SPOT_COUNT ? v.spot[ORDER[sel]] : sel == SPOT_COUNT ? v.wallpaper : v.floor;
     const Item *it = itemById(id);
     panel(g, 20, HUD_H + 6, SCREEN_W - 40, 44, CREAM, STALL_BLUE);
     textCentre(g, HUD_H + 13, 1, col::GREY, what);

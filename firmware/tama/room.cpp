@@ -47,11 +47,11 @@ void roomStyle(int w, int f) {
   if (f >= 0 && f < ROOM_FLOORS) flooring = f;
 }
 // the bought decor's spots: centre x and bottom y, in room coordinates
-static const int16_t SPOT_AT[3][2] = {{116, 156}, {26, 272}, {170, 272}};
-static int8_t spotArt[3] = {-1, -1, -1};
+static const int16_t SPOT_AT[4][2] = {{116, 156}, {26, 272}, {170, 272}, {194, 106}};
+static int8_t spotArt[4] = {-1, -1, -1, -1};
 static int decorGen = 0;  // part of each cache's key: a change recomposes the Living Room
 void roomDecor(int spot, int art) {
-  if (spot < 0 || spot >= 3) return;
+  if (spot < 0 || spot >= 4) return;
   if (art >= MARKET_ARTS) art = -1;
   if (spotArt[spot] == art) return;
   spotArt[spot] = (int8_t)art;
@@ -134,7 +134,7 @@ static uint16_t decorAt(RoomKind kind, int x, int y, bool &glowing) {
   glowing = false;
   if (kind >= ROOM_KINDS) return ROOM_WIN_KEY;
   if (kind == RK_LIVING)  // what was bought, in front of the furniture
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < 4; k++) {
       if (spotArt[k] < 0) continue;
       const MarketArt &m = MARKET_ART[spotArt[k]];
       int u = x - (SPOT_AT[k][0] - m.w / 2), v = y - (SPOT_AT[k][1] - m.h);

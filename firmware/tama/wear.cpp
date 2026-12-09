@@ -260,29 +260,35 @@ void wearDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int grou
   int ox = cx - act.w / 2, oy = groundY - act.base;   // the frame's top left, as spriteDraw puts it
   bool flip = spriteFacesLeft(s, a) != mirrored;      // art faces right as drawn: turn it with the pet
   auto art = [](int id) { const Item *it = itemById(id); return it ? it->art : -1; };
+  // Ber's nudge from the Wardrobe: forward (the way the pet faces), down, and size
+  auto fx = [&](ItemKind k) { return flip ? -itemFit(k, FIT_X) : itemFit(k, FIT_X); };
+  auto fy = [](ItemKind k) { return itemFit(k, FIT_Y); };
+  auto fs = [](ItemKind k) { return 1.0f + 0.1f * itemFit(k, FIT_SIZE); };
   if (neck) {
     int k = art(neck);
     if (k >= 0) {
       const MarketArt &m = MARKET_ART[k];
-      float sc = clampf(sp.neckW * 1.15f / m.w, 0.55f, 1.3f);
-      marketArtDraw(g, k, ox + sp.neckX, oy + sp.neckY + (int)(m.h * sc * 0.3f), sc, flip, tr, tg, tb);
+      float sc = clampf(sp.neckW * 1.15f / m.w, 0.55f, 1.3f) * fs(IK_NECK);
+      marketArtDraw(g, k, ox + sp.neckX + fx(IK_NECK), oy + sp.neckY + (int)(m.h * sc * 0.3f) + fy(IK_NECK), sc, flip,
+                    tr, tg, tb);
     }
   }
   if (eyes) {
     int k = art(eyes);
     if (k >= 0) {
       const MarketArt &m = MARKET_ART[k];
-      float sc = clampf(sp.headW * 0.85f / m.w, 0.5f, 1.2f);
-      marketArtDraw(g, k, ox + sp.eyeX, oy + sp.eyeY, sc, flip, tr, tg, tb);
+      float sc = clampf(sp.headW * 0.85f / m.w, 0.5f, 1.2f) * fs(IK_EYES);
+      marketArtDraw(g, k, ox + sp.eyeX + fx(IK_EYES), oy + sp.eyeY + fy(IK_EYES), sc, flip, tr, tg, tb);
     }
   }
   if (head) {
     int k = art(head);
     if (k >= 0) {
       const MarketArt &m = MARKET_ART[k];
-      float sc = clampf(sp.headW * 0.75f / m.w, 0.55f, 1.3f);
+      float sc = clampf(sp.headW * 0.75f / m.w, 0.55f, 1.3f) * fs(IK_HEAD);
       int hh = (int)(m.h * sc);
-      marketArtDraw(g, k, ox + sp.headX, oy + sp.headY - hh / 2 + hh / 5, sc, flip, tr, tg, tb);
+      marketArtDraw(g, k, ox + sp.headX + fx(IK_HEAD), oy + sp.headY - hh / 2 + hh / 5 + fy(IK_HEAD), sc, flip,
+                    tr, tg, tb);
     }
   }
 }

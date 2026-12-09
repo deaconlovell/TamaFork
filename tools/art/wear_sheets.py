@@ -13,7 +13,8 @@ from PIL import Image, ImageDraw
 shots, out = sys.argv[1], sys.argv[2]
 os.makedirs(out, exist_ok=True)
 names = re.findall(r'"([^"]*)"', open(os.path.join(os.path.dirname(__file__), "../../firmware/tama/species.h")).read())
-ITEMS = {3: "top-hat", 2: "sunglasses", 8: "bow-tie", 7: "gold-chain", 6: "scarf"}
+ITEMS = {1: "party-hat", 3: "top-hat", 4: "flower-crown", 5: "crown", 2: "sunglasses", 47: "heart-glasses",
+         6: "scarf", 8: "bow-tie", 7: "gold-chain"}
 DEX = [1, 5, 9, 33, 69, 81, 193, 205, 301, 377]
 STAGES = ["Baby", "Little guy", "Adult"]
 CW, CH, TOP, LEFT = 150, 170, 20, 70

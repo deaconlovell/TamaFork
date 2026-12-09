@@ -23,6 +23,7 @@ static const Item ITEMS[] = {
   {42, "Toy Box", IK_FLOORDECOR, 100, ART_TOY_BOX, -1},
   {43, "Teddy", IK_FLOORDECOR, 125, ART_PLUSH, -1},
   {44, "Arcade Cabinet", IK_FLOORDECOR, 300, ART_ARCADE, -1},
+  {49, "Landscape", IK_WALLDECOR, 0, ART_LANDSCAPE, -1},   // the room came with it
   {21, "Cream", IK_WALLPAPER, 0, -1, 0},
   {22, "Sky Blue", IK_WALLPAPER, 150, -1, 1},
   {23, "Forest Green", IK_WALLPAPER, 150, -1, 2},
@@ -33,7 +34,7 @@ static const Item ITEMS[] = {
   {46, "Walnut", IK_FLOOR, 150, -1, 2},
 };
 static const int N = sizeof ITEMS / sizeof ITEMS[0];
-static const int DEFAULT_WALL = 21, DEFAULT_FLOOR = 29;
+static const int DEFAULT_WALL = 21, DEFAULT_FLOOR = 29, DEFAULT_PICTURE = 49;
 
 int itemCount() { return N; }
 const Item &itemAt(int i) { return ITEMS[i < 0 ? 0 : i >= N ? N - 1 : i]; }
@@ -58,13 +59,13 @@ const char *itemKindName(ItemKind k) {
   return k < IK_COUNT ? n[k] : "?";
 }
 const char *spotName(DecorSpot s) {
-  static const char *const n[SPOT_COUNT] = {"Wall", "Floor, left", "Floor, right"};
+  static const char *const n[SPOT_COUNT] = {"Wall, middle", "Floor, left", "Floor, right", "Wall, right"};
   return s < SPOT_COUNT ? n[s] : "?";
 }
 
 // ---------------------------------------------------------------- inventory
 static const char *KEY = "items";
-static const uint8_t VERSION = 1;
+static const uint8_t VERSION = 2;
 static Inventory inv;
 
 static uint64_t idBit(int id) { return id > 0 && id < 64 ? 1ULL << id : 0; }
@@ -74,9 +75,26 @@ static void save() { hal_save(KEY, &inv, sizeof inv); }
 static void fresh() {
   memset(&inv, 0, sizeof inv);
   inv.version = VERSION;
-  inv.room = idBit(DEFAULT_WALL) | idBit(DEFAULT_FLOOR);
+  inv.room = idBit(DEFAULT_WALL) | idBit(DEFAULT_FLOOR) | idBit(DEFAULT_PICTURE);
   inv.wallpaper = DEFAULT_WALL;
   inv.floor = DEFAULT_FLOOR;
+  inv.spot[SPOT_WALL_R] = DEFAULT_PICTURE;
+}
+
+// Version 1 had three spots and no fit: keep what was bought, hang the landscape where it was.
+struct InventoryV1 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[3]; };
+static bool upgrade() {
+  InventoryV1 o;
+  if (hal_load(KEY, &o, sizeof o) != sizeof o || o.version != 1) return false;
+  fresh();
+  inv.room = o.room | idBit(DEFAULT_PICTURE);
+  inv.pet = o.pet;
+  memcpy(inv.wear, o.wear, sizeof inv.wear);
+  inv.wallpaper = o.wallpaper;
+  inv.floor = o.floor;
+  memcpy(inv.spot, o.spot, sizeof o.spot);
+  save();
+  return true;
 }
 
 void itemsApplyRoom() {
@@ -89,7 +107,7 @@ void itemsApplyRoom() {
 }
 
 void itemsBegin() {
-  if (hal_load(KEY, &inv, sizeof inv) != sizeof inv || inv.version != VERSION) fresh();
+  if ((hal_load(KEY, &inv, sizeof inv) != sizeof inv || inv.version != VERSION) && !upgrade()) fresh();
   itemsApplyRoom();
   int n = 0;
   for (auto &it : ITEMS) n += itemOwned(it.id);
@@ -118,7 +136,7 @@ bool itemBuy(int id) {
 bool itemFits(int id, DecorSpot s) {
   const Item *it = itemById(id);
   if (!it || s >= SPOT_COUNT) return false;
-  return s == SPOT_WALL ? it->kind == IK_WALLDECOR : it->kind == IK_FLOORDECOR;
+  return (s == SPOT_WALL || s == SPOT_WALL_R) ? it->kind == IK_WALLDECOR : it->kind == IK_FLOORDECOR;
 }
 
 bool itemPlace(DecorSpot s, int id) {
@@ -169,8 +187,23 @@ void itemTakeOff(ItemKind slot) {
 
 int itemWorn(ItemKind slot) { return slot <= IK_NECK ? inv.wear[slot] : 0; }
 
+int itemFitLimit(FitAxis a) { return a == FIT_SIZE ? 6 : 24; }
+int itemFit(ItemKind slot, FitAxis a) { return slot <= IK_NECK && a < FIT_AXES ? inv.fit[slot][a] : 0; }
+void itemSetFit(ItemKind slot, FitAxis a, int v) {
+  if (slot > IK_NECK || a >= FIT_AXES) return;
+  int m = itemFitLimit(a);
+  inv.fit[slot][a] = (int8_t)(v < -m ? -m : v > m ? m : v);
+  save();
+}
+void itemFitReset(ItemKind slot) {
+  if (slot > IK_NECK) return;
+  memset(inv.fit[slot], 0, sizeof inv.fit[slot]);
+  save();
+}
+
 void itemsNewPet() {
   inv.pet = 0;
   memset(inv.wear, 0, sizeof inv.wear);
+  memset(inv.fit, 0, sizeof inv.fit);
   save();
 }

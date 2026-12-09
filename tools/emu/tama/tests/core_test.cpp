@@ -3,6 +3,7 @@
 //
 //   bash tools/emu/tama/build.sh test        (builds and runs this)
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include "app.h"
@@ -1488,6 +1489,18 @@ static void testFilms() {
     step("wardrobe", 0, 1, 1200);               // back on
     step("wardrobe", BTN_PUSH, 0, 1500);
     CHECK(itemWorn(IK_NECK) == 8);
+    step("wardrobe", BTN_B, 0, 1500);           // adjust the fit of the bow tie
+    for (int k = 0; k < 4; k++) step("wardrobe", 0, 1, 250);
+    step("wardrobe", BTN_PUSH, 0, 600);         // up/down
+    for (int k = 0; k < 3; k++) step("wardrobe", 0, 1, 250);
+    step("wardrobe", BTN_PUSH, 0, 600);         // size
+    for (int k = 0; k < 2; k++) step("wardrobe", 0, 1, 400);
+    step("wardrobe", BTN_B, 0, 1200);           // on to the top hat
+    for (int k = 0; k < 3; k++) step("wardrobe", 0, -1, 250);
+    step("wardrobe", 0, 0, 800);
+    longPress(); n = film("wardrobe", 1200, 80, n);   // and back to automatic
+    step("wardrobe", BTN_A, 0, 800);
+    itemFitReset(IK_NECK);
     press(BTN_A); press(BTN_A);
     app_home(); run(20);
     n = 0;
@@ -1495,6 +1508,7 @@ static void testFilms() {
     n = film("decorate", 800);
     step("decorate", 0, -1, 1400);              // the Decorate bubble
     step("decorate", BTN_PUSH, 0, 1400);
+    step("decorate", 0, 1, 900);                // wall, right: the landscape
     step("decorate", 0, 1, 900);                // floor, left
     step("decorate", 0, 1, 900);                // floor, right
     step("decorate", BTN_PUSH, 0, 1000);
@@ -1527,8 +1541,24 @@ static void testItems() {
   CHECK(itemPlace(SPOT_FLOOR_R, 42) && inventory().spot[SPOT_FLOOR_R] == 42 && !inventory().spot[SPOT_FLOOR_L]);
   CHECK(!itemPlace(SPOT_WALL, 42));                           // floor decor doesn't hang on the wall
   CHECK(itemBuy(22) && itemUse(22) && inventory().wallpaper == 22);
+  itemSetFit(IK_HEAD, FIT_X, 99);
+  CHECK(itemFit(IK_HEAD, FIT_X) == itemFitLimit(FIT_X));       // clamped
   itemsNewPet();
   CHECK(!itemOwned(1) && !itemWorn(IK_HEAD) && itemOwned(42) && itemOwned(22));  // accessories go with the pet
+  CHECK(!itemFit(IK_HEAD, FIT_X));                              // and so does their fit
+  // the room's own picture is a decor item on the right of the wall, and can move or go
+  CHECK(itemOwned(49) && inventory().spot[SPOT_WALL_R] == 49 && itemFits(49, SPOT_WALL));
+  CHECK(itemPlace(SPOT_WALL, 49) && inventory().spot[SPOT_WALL] == 49 && !inventory().spot[SPOT_WALL_R]);
+  CHECK(itemPlace(SPOT_WALL_R, 49));
+  {  // a version-1 save (three spots, no fit) keeps what was bought and gains the landscape
+    struct V1 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[3]; } o = {};
+    o.version = 1; o.room = (1ULL << 21) | (1ULL << 29) | (1ULL << 42); o.pet = 1ULL << 3;
+    o.wear[IK_HEAD] = 3; o.wallpaper = 21; o.floor = 29; o.spot[SPOT_FLOOR_L] = 42;
+    hal_save("items", &o, sizeof o);
+    itemsBegin();
+    CHECK(itemOwned(42) && itemOwned(3) && itemWorn(IK_HEAD) == 3 && inventory().spot[SPOT_FLOOR_L] == 42);
+    CHECK(itemOwned(49) && inventory().spot[SPOT_WALL_R] == 49 && inventory().version == 2);
+  }
   // the look on a spread of creatures, for tuning where things sit
   if (!shots.empty()) {
     static const int DEX[] = {1, 33, 65, 97, 129, 161, 193, 225, 257, 289, 321, 385};
@@ -1556,7 +1586,7 @@ static void testItems() {
   // tools/art/wear_sheets.py to lay out (shots/ws/<item>-<dex>-<stage>.png)
   if (!shots.empty() && getenv("WEAR_SHEETS")) {
     static const int DEX[] = {1, 5, 9, 33, 69, 81, 193, 205, 301, 377};
-    static const int ACC[] = {3, 2, 8, 7, 6};   // top hat, sunglasses, bow tie, gold chain, scarf
+    static const int ACC[] = {1, 3, 4, 5, 2, 47, 6, 8, 7};   // every accessory
     Canvas &g = hal_canvas();
     std::error_code ec;
     std::filesystem::create_directories(shots + "/ws", ec);
@@ -1619,9 +1649,25 @@ static void testItems() {
   run(100); shot("26i-wardrobe-eyes");
   turn(-1); press(BTN_PUSH);                         // back to the Sunglasses
   CHECK(itemWorn(IK_EYES) == 2);
+  press(BTN_B);                                      // B: adjust the fit of the Sunglasses
+  CHECK(app_top() != scrWardrobe);
+  turn(3); press(BTN_PUSH);                          // 3 across, then up/down
+  turn(2); press(BTN_PUSH);                          // 2 up, then size
+  turn(1);                                           // 110%
+  CHECK(abs(itemFit(IK_EYES, FIT_X)) == 3 && itemFit(IK_EYES, FIT_Y) == -2 && itemFit(IK_EYES, FIT_SIZE) == 1);
+  run(100); shot("26i2-fit");
+  longPress();                                       // back to automatic
+  CHECK(!itemFit(IK_EYES, FIT_X) && !itemFit(IK_EYES, FIT_Y) && !itemFit(IK_EYES, FIT_SIZE));
+  press(BTN_B);                                      // the next thing worn: the Scarf
+  turn(-2);
+  CHECK(abs(itemFit(IK_NECK, FIT_X)) == 2);
+  press(BTN_A);
+  CHECK(app_top() == scrWardrobe);
   press(BTN_A);
   app_push(scrDecorate);
   run(100); shot("26j-decorate");
+  turn(1);
+  run(100); shot("26j2-decorate-right");             // the landscape's spot
   press(BTN_A);
   app_home(); run(300);
   shot("26k-home-decorated");
