@@ -171,6 +171,14 @@ void *hal_big_alloc(size_t n) { return ps_malloc(n); }
 static bool ffatOk = false;
 size_t hal_data_read(const char *path, void *buf, size_t len) {
   if (!ffatOk) return 0;
+  // a power cut between the remove and the rename below leaves only the new copy,
+  // which is complete: finish the swap. (A .new beside the real file is a half-written
+  // one from a cut during the write: ignore it, the next save replaces it.)
+  String tmp = String(path) + ".new";
+  if (!FFat.exists(path) && FFat.exists(tmp)) {
+    FFat.rename(tmp, path);
+    hal_log("[ffat] recovered %s\n", path);
+  }
   File f = FFat.open(path, FILE_READ);
   if (!f) return 0;
   size_t n = f.read((uint8_t *)buf, len);
