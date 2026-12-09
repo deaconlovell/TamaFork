@@ -47,7 +47,7 @@ void roomStyle(int w, int f) {
   if (f >= 0 && f < ROOM_FLOORS) flooring = f;
 }
 // the bought decor's spots: centre x and bottom y, in room coordinates
-static const int16_t SPOT_AT[3][2] = {{72, 156}, {26, 272}, {170, 272}};
+static const int16_t SPOT_AT[3][2] = {{116, 156}, {26, 272}, {170, 272}};
 static int8_t spotArt[3] = {-1, -1, -1};
 static int decorGen = 0;  // part of each cache's key: a change recomposes the Living Room
 void roomDecor(int spot, int art) {

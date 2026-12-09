@@ -1423,6 +1423,93 @@ static void testFilms() {
   press(BTN_PUSH); press(BTN_PUSH);
   film("goodnight", 3000);
   press(BTN_A);
+  // the Market: walk out the front door, buy and wear, decorate, then the grown-up wearing it all
+  {
+    itemsReset();
+    walletEarn(1500, "test");
+    run(3000);
+    if (petAsleep()) press(BTN_A);   // wake it from the goodnight above
+    run(400);
+    app_home(); run(20);
+    uint32_t n = 0;
+    auto step = [&](const char *name, uint8_t btn, int t, uint32_t ms) {
+      if (t) turn(t);
+      if (btn) press(btn);
+      n = film(name, ms, 80, n);
+    };
+    openScreen(scrOutdoor);
+    n = film("market-shop", 1200);
+    step("market-shop", 0, 1, 600);             // to the Market
+    step("market-shop", BTN_PUSH, 0, 1400);     // in
+    step("market-shop", BTN_PUSH, 0, 1000);     // Accessories
+    step("market-shop", 0, 1, 500);             // the Top Hat
+    step("market-shop", BTN_PUSH, 0, 1800);     // trying it on
+    step("market-shop", BTN_PUSH, 0, 1200);     // Buy
+    step("market-shop", BTN_PUSH, 0, 1200);     // Wear it now
+    step("market-shop", 0, 3, 600);             // the Sunglasses
+    step("market-shop", BTN_PUSH, 0, 1600);
+    step("market-shop", BTN_PUSH, 0, 1000);
+    step("market-shop", BTN_PUSH, 0, 1000);
+    step("market-shop", 0, 3, 600);             // the Bow Tie
+    step("market-shop", BTN_PUSH, 0, 1600);
+    step("market-shop", BTN_PUSH, 0, 1000);
+    step("market-shop", BTN_PUSH, 0, 1400);
+    CHECK(itemWorn(IK_HEAD) == 3 && itemWorn(IK_EYES) == 2 && itemWorn(IK_NECK) == 8);
+    n = 0;
+    step("market-decor", BTN_A, 0, 800);
+    step("market-decor", BTN_PUSH, 1, 1200);    // Decor & toys
+    step("market-decor", 0, 1, 500);            // the Wall Clock
+    step("market-decor", BTN_PUSH, 0, 1400);
+    step("market-decor", BTN_PUSH, 0, 1000);
+    step("market-decor", BTN_PUSH, 0, 1000);    // put it out
+    step("market-decor", 0, 3, 500);            // the Toy Box
+    step("market-decor", BTN_PUSH, 0, 1400);
+    step("market-decor", BTN_PUSH, 0, 1000);
+    step("market-decor", BTN_PUSH, 0, 1000);
+    step("market-decor", BTN_A, 0, 600);
+    step("market-decor", BTN_PUSH, 1, 1000);    // Wallpaper
+    step("market-decor", 0, 2, 500);            // Dusty Rose
+    step("market-decor", BTN_PUSH, 0, 1600);
+    step("market-decor", BTN_PUSH, 0, 1000);
+    step("market-decor", BTN_PUSH, 0, 1400);
+    CHECK(inventory().spot[SPOT_WALL] == 48 && inventory().wallpaper == 24);
+    press(BTN_A); press(BTN_A); press(BTN_A);
+    app_home(); run(20);
+    n = 0;
+    openScreen(scrBedroom);
+    n = film("wardrobe", 800);
+    step("wardrobe", 0, 1, 1000);               // the wardrobe
+    step("wardrobe", BTN_PUSH, 0, 1500);
+    step("wardrobe", 0, 2, 600);                // Neck
+    step("wardrobe", BTN_PUSH, 0, 1000);
+    step("wardrobe", 0, 1, 1200);               // take the bow tie off
+    step("wardrobe", BTN_PUSH, 0, 1500);
+    step("wardrobe", BTN_PUSH, 0, 1000);
+    step("wardrobe", 0, 1, 1200);               // back on
+    step("wardrobe", BTN_PUSH, 0, 1500);
+    CHECK(itemWorn(IK_NECK) == 8);
+    press(BTN_A); press(BTN_A);
+    app_home(); run(20);
+    n = 0;
+    openRoom("Living Room");
+    n = film("decorate", 800);
+    step("decorate", 0, -1, 1400);              // the Decorate bubble
+    step("decorate", BTN_PUSH, 0, 1400);
+    step("decorate", 0, 1, 900);                // floor, left
+    step("decorate", 0, 1, 900);                // floor, right
+    step("decorate", BTN_PUSH, 0, 1000);
+    step("decorate", 0, 1, 600);
+    step("decorate", BTN_PUSH, 0, 1400);        // the Toy Box moves across
+    step("decorate", 0, 1, 900);                // wallpaper
+    step("decorate", 0, 1, 900);                // flooring
+    step("decorate", 0, 1, 900);                // back to the wall
+    step("decorate", BTN_A, 0, 800);
+    step("decorate", BTN_A, 0, 400);
+    app_home(); run(20);
+    film("home-wearing", 6000, 100);
+    walletReset();
+    itemsReset();
+  }
 }
 
 // The Market's inventory, and accessories placed on very different creatures.
@@ -1463,6 +1550,32 @@ static void testItems() {
       snprintf(n, sizeof n, "26w%d-wear", page);
       shot(n);
     }
+    itemsNewPet();
+  }
+  // WEAR_SHEETS: each accessory alone on ten creatures at all three stages, for
+  // tools/art/wear_sheets.py to lay out (shots/ws/<item>-<dex>-<stage>.png)
+  if (!shots.empty() && getenv("WEAR_SHEETS")) {
+    static const int DEX[] = {1, 5, 9, 33, 69, 81, 193, 205, 301, 377};
+    static const int ACC[] = {3, 2, 8, 7, 6};   // top hat, sunglasses, bow tie, gold chain, scarf
+    Canvas &g = hal_canvas();
+    std::error_code ec;
+    std::filesystem::create_directories(shots + "/ws", ec);
+    for (int a : ACC)
+      for (int d : DEX)
+        for (int st = 0; st < 3; st++) {
+          itemsNewPet();
+          walletEarn(500, "test");
+          itemBuy(a); itemUse(a);
+          Sprite sp;
+          if (!sp.load(d, st)) continue;
+          g.fillScreen(0x9CF3);
+          spriteDraw(g, sp, ACT_IDLE, 0, 120, 220, 1);
+          wearDraw(g, sp, ACT_IDLE, 0, 120, 220, false);
+          sp.unload();
+          char n[48];
+          snprintf(n, sizeof n, "ws/%d-%d-%d", a, d, st);
+          shot(n);
+        }
     itemsNewPet();
   }
   // the screens: the Market, buying, the wardrobe and decorating

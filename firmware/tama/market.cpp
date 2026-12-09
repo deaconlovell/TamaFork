@@ -442,7 +442,7 @@ struct DecorateScreen : Screen {
     Light light = app_time_ok() ? lightAt(app_now()) : LIGHT_DAY;
     roomDraw(g, HUD_H, light);
     // a bobbing marker over the chosen place
-    static const int16_t AT[N][2] = {{72, 104}, {26, 222}, {170, 222}, {200, 70}, {120, 236}};
+    static const int16_t AT[N][2] = {{116, 104}, {26, 222}, {170, 222}, {200, 70}, {120, 236}};
     int bob = (int)((hal_millis() / 120) % 6);
     bob = bob < 3 ? bob : 6 - bob;
     int x = AT[sel][0], y = AT[sel][1] + HUD_H + bob * 2;
