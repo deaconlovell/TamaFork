@@ -47,11 +47,12 @@ void roomStyle(int w, int f) {
   if (f >= 0 && f < ROOM_FLOORS) flooring = f;
 }
 // the bought decor's spots: centre x and bottom y, in room coordinates
-static const int16_t SPOT_AT[4][2] = {{116, 156}, {26, 272}, {170, 272}, {194, 106}};
-static int8_t spotArt[4] = {-1, -1, -1, -1};
+static const int16_t SPOT_AT[5][2] = {{116, 156}, {26, 272}, {170, 272}, {194, 106}, {120, 268}};
+static const int SPOT_RUG_K = 4;   // the rug: under all the furniture
+static int8_t spotArt[5] = {-1, -1, -1, -1, -1};
 static int decorGen = 0;  // part of each cache's key: a change recomposes the Living Room
 void roomDecor(int spot, int art) {
-  if (spot < 0 || spot >= 4) return;
+  if (spot < 0 || spot >= 5) return;
   if (art >= MARKET_ARTS) art = -1;
   if (spotArt[spot] == art) return;
   spotArt[spot] = (int8_t)art;
@@ -133,13 +134,17 @@ static int partKeys[ROOM_KINDS] = {-1, -1, -1, -1, -1, -1}, partRows[ROOM_KINDS]
 static uint16_t decorAt(RoomKind kind, int x, int y, bool &glowing) {
   glowing = false;
   if (kind >= ROOM_KINDS) return ROOM_WIN_KEY;
-  if (kind == RK_LIVING)  // what was bought, in front of the furniture
-    for (int k = 0; k < 4; k++) {
-      if (spotArt[k] < 0) continue;
-      const MarketArt &m = MARKET_ART[spotArt[k]];
-      int u = x - (SPOT_AT[k][0] - m.w / 2), v = y - (SPOT_AT[k][1] - m.h);
-      if (u < 0 || v < 0 || u >= m.w || v >= m.h) continue;
-      uint16_t c = m.px[v * m.w + u];
+  auto spotPx = [&](int k) -> uint16_t {   // a bought thing's colour at (x, y), or MARKET_KEY
+    if (spotArt[k] < 0) return MARKET_KEY;
+    const MarketArt &m = MARKET_ART[spotArt[k]];
+    int u = x - (SPOT_AT[k][0] - m.w / 2), v = y - (SPOT_AT[k][1] - m.h);
+    if (u < 0 || v < 0 || u >= m.w || v >= m.h) return MARKET_KEY;
+    return m.px[v * m.w + u];
+  };
+  if (kind == RK_LIVING)  // what was bought, in front of the furniture (but the rug)
+    for (int k = 0; k < 5; k++) {
+      if (k == SPOT_RUG_K) continue;
+      uint16_t c = spotPx(k);
       if (c != MARKET_KEY) return c;
     }
   const RoomLook &look = ROOM_LOOKS[kind];
@@ -151,6 +156,10 @@ static uint16_t decorAt(RoomKind kind, int x, int y, bool &glowing) {
     if (c == ROOM_WIN_KEY) continue;
     glowing = d.gx >= 0 && v < d.gy + 14;
     return c;
+  }
+  if (kind == RK_LIVING) {
+    uint16_t c = spotPx(SPOT_RUG_K);
+    if (c != MARKET_KEY) return c;
   }
   return ROOM_WIN_KEY;
 }

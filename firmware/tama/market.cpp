@@ -240,7 +240,7 @@ struct ShelfScreen : Screen {
       if (it.kind == IK_WALLPAPER || it.kind == IK_FLOOR) thumb(g, it, cx, fl - 26, 40);
       else if (it.art >= 0) {   // standing on the shelf, as big as the cubby allows
         const MarketArt &m = MARKET_ART[it.art];
-        float sc = 46.0f / (m.w > m.h ? m.w : m.h);
+        float sc = it.kind == IK_RUG ? 60.0f / m.w : 46.0f / (m.w > m.h ? m.w : m.h);   // rugs: as wide as the cubby
         if (sc > 2) sc = 2;
         marketArtDraw(g, it.art, cx, fl - 3 - (int)(m.h * sc) / 2, sc);
       }
@@ -549,7 +549,7 @@ struct PickScreen : Screen {
 } pickScreen;
 
 // ---------------------------------------------------------------- adjusting the fit by hand
-// Turn moves the accessory, click picks what turning does (left/right, up/down, size),
+// Turn moves the accessory, click picks what turning does (across, up/down, size, tilt),
 // B goes to the next thing worn, a long click puts it back where it was worked out. Saved as it changes.
 struct FitScreen : Screen {
   int slot = 0, axis = FIT_X;
@@ -568,7 +568,7 @@ struct FitScreen : Screen {
     ItemKind k = (ItemKind)slot;
     if (e == EV_CW || e == EV_CCW) {
       int d = e == EV_CW ? 1 : -1;
-      if (axis == FIT_X) {   // the screen's left/right; saved as "forward" so it turns with the pet
+      if (axis == FIT_X || axis == FIT_ROT) {   // as on screen; saved as "forward" so it turns with the pet
         const Sprite &s = petSprite();
         if (s.loaded && spriteFacesLeft(s, ACT_IDLE)) d = -d;
       } else if (axis == FIT_Y) d = -d;   // turning right lifts it
@@ -596,20 +596,21 @@ struct FitScreen : Screen {
       textAt(g, 48, 218, 1, PLUM, it->name);
       textRight(g, SCREEN_W - 18, 218, 1, col::GREY, itemKindName((ItemKind)slot));
     }
-    static const char *const NAME[FIT_AXES] = {"Left/right", "Up/down", "Size"};
+    static const char *const NAME[FIT_AXES] = {"Across", "Up/down", "Size", "Tilt"};
     for (int a = 0; a < FIT_AXES; a++) {
-      int x = 11 + a * 74, y = 238;
+      int x = 12 + a * 55, y = 238;
       bool on = a == axis;
-      panel(g, x, y, 70, 30, on ? GOLD_ROW : CREAM, on ? INK : STALL_BLUE);
-      textAt(g, x + 35 - textW(NAME[a], 1) / 2, y + 5, 1, on ? INK : col::GREY, NAME[a]);
+      panel(g, x, y, 52, 30, on ? GOLD_ROW : CREAM, on ? INK : STALL_BLUE);
+      textAt(g, x + 26 - textW(NAME[a], 1) / 2, y + 5, 1, on ? INK : col::GREY, NAME[a]);
       char v[12];
       int n = itemFit((ItemKind)slot, (FitAxis)a);
       if (a == FIT_Y) n = -n;   // shown as on screen: + is right and up
-      if (a == FIT_X && petSprite().loaded && spriteFacesLeft(petSprite(), ACT_IDLE)) n = -n;
+      if ((a == FIT_X || a == FIT_ROT) && petSprite().loaded && spriteFacesLeft(petSprite(), ACT_IDLE)) n = -n;
+      if (a == FIT_ROT) n *= 5;   // degrees, + = clockwise
       if (a == FIT_SIZE) snprintf(v, sizeof v, "%d%%", 100 + 10 * n);
       else if (n) snprintf(v, sizeof v, "%+d", n);
       else snprintf(v, sizeof v, "auto");
-      textAt(g, x + 35 - textW(v, 1) / 2, y + 17, 1, PLUM, v);
+      textAt(g, x + 26 - textW(v, 1) / 2, y + 17, 1, PLUM, v);
     }
     textCentre(g, 274, 1, col::GREY, "Hold click: back to automatic");
     drawKeys(g, "turn", "move", "click", "switch", "B", "next", "A", "done");
@@ -661,7 +662,7 @@ struct DecorateScreen : Screen {
   int sel = 0;   // the spots, then wallpaper, then flooring
   static const int N = SPOT_COUNT + 2;
   // left to right along the wall, then the floor
-  static constexpr DecorSpot ORDER[SPOT_COUNT] = {SPOT_WALL, SPOT_WALL_R, SPOT_FLOOR_L, SPOT_FLOOR_R};
+  static constexpr DecorSpot ORDER[SPOT_COUNT] = {SPOT_WALL, SPOT_WALL_R, SPOT_FLOOR_L, SPOT_FLOOR_R, SPOT_RUG};
   DecorateScreen() : Screen("Decorate") {}
   bool coversScreen() const override { return true; }
   void enter() override { sel = 0; }
@@ -686,7 +687,7 @@ struct DecorateScreen : Screen {
     Light light = app_time_ok() ? lightAt(app_now()) : LIGHT_DAY;
     roomDraw(g, HUD_H, light);
     // a bobbing marker over the chosen place
-    static const int16_t AT[N][2] = {{116, 104}, {194, 54}, {26, 222}, {170, 222}, {150, 40}, {120, 236}};
+    static const int16_t AT[N][2] = {{116, 104}, {194, 54}, {26, 222}, {170, 222}, {120, 214}, {150, 40}, {96, 262}};
     int bob = (int)((hal_millis() / 120) % 6);
     bob = bob < 3 ? bob : 6 - bob;
     int x = AT[sel][0], y = AT[sel][1] + HUD_H + bob * 2;

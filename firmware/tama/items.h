@@ -9,11 +9,12 @@ enum ItemKind : uint8_t {
   IK_HEAD, IK_EYES, IK_NECK,         // worn (one of each)
   IK_WALLPAPER, IK_FLOOR,            // the Living Room's colourways (one of each)
   IK_WALLDECOR, IK_FLOORDECOR,       // placed in the Living Room's spots
+  IK_RUG,                            // the Living Room's rug (its own spot, under everything)
   IK_COUNT
 };
 enum ShopCat : uint8_t { SC_WEAR, SC_DECOR, SC_WALLPAPER, SC_FLOOR, SC_COUNT };
-// The Living Room's decor spots: two on the wall, two on the floor (saved: add new ones at the end).
-enum DecorSpot : uint8_t { SPOT_WALL, SPOT_FLOOR_L, SPOT_FLOOR_R, SPOT_WALL_R, SPOT_COUNT };
+// The Living Room's decor spots: two on the wall, two on the floor, the rug (saved: add new ones at the end).
+enum DecorSpot : uint8_t { SPOT_WALL, SPOT_FLOOR_L, SPOT_FLOOR_R, SPOT_WALL_R, SPOT_RUG, SPOT_COUNT };
 
 struct Item {
   uint8_t id;          // the spec's catalog id (provisional): saved, never reuse one
@@ -38,10 +39,11 @@ struct Inventory {
   uint8_t wear[3];               // worn on head / eyes / neck (item id, 0 = none)
   uint8_t wallpaper, floor;      // item ids
   uint8_t spot[SPOT_COUNT];      // decor in each spot (item id, 0 = none)
-  int8_t fit[3][3];              // head / eyes / neck: Ber's nudge (forward, down, size steps)
+  int8_t fit[3][4];              // head / eyes / neck: Ber's nudge (forward, down, size, tilt steps)
 };
-enum FitAxis : uint8_t { FIT_X, FIT_Y, FIT_SIZE, FIT_AXES };
-// The manual fit (Wardrobe, Adjust fit): pixels forward / down, size in 10% steps. Per pet.
+enum FitAxis : uint8_t { FIT_X, FIT_Y, FIT_SIZE, FIT_ROT, FIT_AXES };
+// The manual fit (Wardrobe, Adjust fit): pixels forward / down, size in 10% steps, tilt in
+// 5 degree steps (forward = toward the face). Per pet.
 int itemFit(ItemKind slot, FitAxis a);
 void itemSetFit(ItemKind slot, FitAxis a, int v);   // clamped to the axis's range
 void itemFitReset(ItemKind slot);

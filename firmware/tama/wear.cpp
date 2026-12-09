@@ -1,4 +1,5 @@
 #include "wear.h"
+#include <math.h>
 #include <string.h>
 #include "hal.h"
 #include "items.h"
@@ -190,6 +191,38 @@ void marketArtDraw(Canvas &g, int art, int cx, int cy, float scale, bool flip, i
   }
 }
 
+void marketArtDrawTurned(Canvas &g, int art, int cx, int cy, float scale, bool flip, float deg, int tr, int tg,
+                         int tb) {
+  if (deg > -0.5f && deg < 0.5f) { marketArtDraw(g, art, cx, cy, scale, flip, tr, tg, tb); return; }
+  if (art < 0 || art >= MARKET_ARTS || scale <= 0.05f) return;
+  const MarketArt &m = MARKET_ART[art];
+  uint16_t *fb = g.getFramebuffer();
+  int W = g.width(), H = g.height();
+  float a = deg * 3.14159265f / 180.0f, cs = cosf(a), sn = sinf(a);
+  float hw = m.w * scale / 2, hh = m.h * scale / 2;
+  int r = (int)(sqrtf(hw * hw + hh * hh) + 1.5f);   // every turned pixel lands within this
+  bool tinted = tr != 256 || tg != 256 || tb != 256;
+  for (int dy = -r; dy <= r; dy++) {
+    int y = cy + dy;
+    if (y < 0 || y >= H) continue;
+    for (int dx = -r; dx <= r; dx++) {
+      int x = cx + dx;
+      if (x < 0 || x >= W) continue;
+      // back from the screen to the picture: turn the other way, then unscale
+      float px = (dx * cs + dy * sn) / scale + m.w / 2.0f, py = (-dx * sn + dy * cs) / scale + m.h / 2.0f;
+      int u = (int)floorf(px), v = (int)floorf(py);
+      if (u < 0 || v < 0 || u >= m.w || v >= m.h) continue;
+      uint16_t c = m.px[v * m.w + (flip ? m.w - 1 - u : u)];
+      if (c == MARKET_KEY) continue;
+      if (tinted) {
+        int rr = (c >> 11) * tr >> 8, gg = ((c >> 5) & 63) * tg >> 8, b = (c & 31) * tb >> 8;
+        c = (uint16_t)(((rr > 31 ? 31 : rr) << 11) | ((gg > 63 ? 63 : gg) << 5) | (b > 31 ? 31 : b));
+      }
+      fb[y * W + x] = c;
+    }
+  }
+}
+
 static int preview = 0;
 void wearPreview(int id) { preview = id; }
 
@@ -264,13 +297,14 @@ void wearDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int grou
   auto fx = [&](ItemKind k) { return flip ? -itemFit(k, FIT_X) : itemFit(k, FIT_X); };
   auto fy = [](ItemKind k) { return itemFit(k, FIT_Y); };
   auto fs = [](ItemKind k) { return 1.0f + 0.1f * itemFit(k, FIT_SIZE); };
+  auto fr = [&](ItemKind k) { return 5.0f * (flip ? -itemFit(k, FIT_ROT) : itemFit(k, FIT_ROT)); };
   if (neck) {
     int k = art(neck);
     if (k >= 0) {
       const MarketArt &m = MARKET_ART[k];
       float sc = clampf(sp.neckW * 1.15f / m.w, 0.55f, 1.3f) * fs(IK_NECK);
-      marketArtDraw(g, k, ox + sp.neckX + fx(IK_NECK), oy + sp.neckY + (int)(m.h * sc * 0.3f) + fy(IK_NECK), sc, flip,
-                    tr, tg, tb);
+      marketArtDrawTurned(g, k, ox + sp.neckX + fx(IK_NECK), oy + sp.neckY + (int)(m.h * sc * 0.3f) + fy(IK_NECK), sc,
+                          flip, fr(IK_NECK), tr, tg, tb);
     }
   }
   if (eyes) {
@@ -278,7 +312,8 @@ void wearDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int grou
     if (k >= 0) {
       const MarketArt &m = MARKET_ART[k];
       float sc = clampf(sp.headW * 0.85f / m.w, 0.5f, 1.2f) * fs(IK_EYES);
-      marketArtDraw(g, k, ox + sp.eyeX + fx(IK_EYES), oy + sp.eyeY + fy(IK_EYES), sc, flip, tr, tg, tb);
+      marketArtDrawTurned(g, k, ox + sp.eyeX + fx(IK_EYES), oy + sp.eyeY + fy(IK_EYES), sc, flip, fr(IK_EYES), tr, tg,
+                          tb);
     }
   }
   if (head) {
@@ -287,8 +322,8 @@ void wearDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int grou
       const MarketArt &m = MARKET_ART[k];
       float sc = clampf(sp.headW * 0.75f / m.w, 0.55f, 1.3f) * fs(IK_HEAD);
       int hh = (int)(m.h * sc);
-      marketArtDraw(g, k, ox + sp.headX + fx(IK_HEAD), oy + sp.headY - hh / 2 + hh / 5 + fy(IK_HEAD), sc, flip,
-                    tr, tg, tb);
+      marketArtDrawTurned(g, k, ox + sp.headX + fx(IK_HEAD), oy + sp.headY - hh / 2 + hh / 5 + fy(IK_HEAD), sc, flip,
+                          fr(IK_HEAD), tr, tg, tb);
     }
   }
 }

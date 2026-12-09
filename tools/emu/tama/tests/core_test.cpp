@@ -1502,6 +1502,8 @@ static void testFilms() {
     for (int k = 0; k < 3; k++) step("wardrobe", 0, 1, 250);
     step("wardrobe", BTN_PUSH, 0, 600);         // size
     for (int k = 0; k < 2; k++) step("wardrobe", 0, 1, 400);
+    step("wardrobe", BTN_PUSH, 0, 600);         // tilt
+    for (int k = 0; k < 3; k++) step("wardrobe", 0, 1, 400);
     step("wardrobe", BTN_B, 0, 1200);           // on to the top hat
     for (int k = 0; k < 3; k++) step("wardrobe", 0, -1, 250);
     step("wardrobe", 0, 0, 800);
@@ -1521,6 +1523,7 @@ static void testFilms() {
     step("decorate", BTN_PUSH, 0, 1000);
     step("decorate", 0, 1, 600);
     step("decorate", BTN_PUSH, 0, 1400);        // the Toy Box moves across
+    step("decorate", 0, 1, 900);                // the rug
     step("decorate", 0, 1, 900);                // wallpaper
     step("decorate", 0, 1, 900);                // flooring
     step("decorate", 0, 1, 900);                // back to the wall
@@ -1564,7 +1567,40 @@ static void testItems() {
     hal_save("items", &o, sizeof o);
     itemsBegin();
     CHECK(itemOwned(42) && itemOwned(3) && itemWorn(IK_HEAD) == 3 && inventory().spot[SPOT_FLOOR_L] == 42);
-    CHECK(itemOwned(49) && inventory().spot[SPOT_WALL_R] == 49 && inventory().version == 2);
+    CHECK(itemOwned(49) && inventory().spot[SPOT_WALL_R] == 49 && inventory().version == 3);
+    CHECK(itemOwned(50) && inventory().spot[SPOT_RUG] == 50);
+  }
+  {  // a version-2 save (four spots, no tilt, no rug) keeps its fit and gains the rug
+    struct V2 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[4]; int8_t fit[3][3]; } o = {};
+    o.version = 2; o.room = (1ULL << 21) | (1ULL << 29) | (1ULL << 49) | (1ULL << 48); o.pet = 1ULL << 2;
+    o.wear[IK_EYES] = 2; o.wallpaper = 21; o.floor = 29; o.spot[SPOT_WALL] = 48; o.spot[SPOT_WALL_R] = 49;
+    o.fit[IK_EYES][FIT_X] = 5; o.fit[IK_EYES][FIT_SIZE] = -2;
+    hal_save("items", &o, sizeof o);
+    itemsBegin();
+    CHECK(itemWorn(IK_EYES) == 2 && inventory().spot[SPOT_WALL] == 48 && inventory().spot[SPOT_WALL_R] == 49);
+    CHECK(itemFit(IK_EYES, FIT_X) == 5 && itemFit(IK_EYES, FIT_SIZE) == -2 && !itemFit(IK_EYES, FIT_ROT));
+    CHECK(itemOwned(50) && inventory().spot[SPOT_RUG] == 50 && inventory().version == 3);
+  }
+  // the rug is its own spot: swapped for a bought one, or rolled up
+  itemsReset();
+  walletEarn(500, "test");
+  CHECK(inventory().spot[SPOT_RUG] == 50 && itemFits(51, SPOT_RUG) && !itemFits(51, SPOT_FLOOR_L) && !itemFits(42, SPOT_RUG));
+  CHECK(itemCat(*itemById(51)) == SC_FLOOR);
+  CHECK(itemBuy(51) && itemUse(51) && inventory().spot[SPOT_RUG] == 51 && inventory().floor == 29);  // the flooring stays
+  CHECK(itemPlace(SPOT_RUG, 0) && !inventory().spot[SPOT_RUG]);
+  CHECK(itemPlace(SPOT_RUG, 50) && inventory().spot[SPOT_RUG] == 50);
+  itemSetFit(IK_HEAD, FIT_ROT, 50);
+  CHECK(itemFit(IK_HEAD, FIT_ROT) == itemFitLimit(FIT_ROT));
+  if (!shots.empty()) {   // each rug in the room
+    for (int r = 50; r <= 56; r++) { itemBuy(r); itemPlace(SPOT_RUG, r); }
+    walletEarn(2000, "test");
+    for (int r = 50; r <= 56; r++) {
+      itemBuy(r); itemPlace(SPOT_RUG, r);
+      roomDrawFull(hal_canvas(), LIGHT_DAY, RK_LIVING);
+      char n[32]; snprintf(n, sizeof n, "26r-rug-%d", r); shot(n);
+    }
+    itemPlace(SPOT_RUG, 0);
+    roomDrawFull(hal_canvas(), LIGHT_DAY, RK_LIVING); shot("26r-rug-none");
   }
   // the look on a spread of creatures, for tuning where things sit
   if (!shots.empty()) {
@@ -1701,11 +1737,13 @@ static void testItems() {
   CHECK(app_top() != scrWardrobe);
   turn(3); press(BTN_PUSH);                          // 3 across, then up/down
   turn(2); press(BTN_PUSH);                          // 2 up, then size
-  turn(1);                                           // 110%
+  turn(1); press(BTN_PUSH);                          // 110%, then tilt
+  turn(2);                                           // 10 degrees
   CHECK(abs(itemFit(IK_EYES, FIT_X)) == 3 && itemFit(IK_EYES, FIT_Y) == -2 && itemFit(IK_EYES, FIT_SIZE) == 1);
+  CHECK(abs(itemFit(IK_EYES, FIT_ROT)) == 2);
   run(100); shot("26i2-fit");
   longPress();                                       // back to automatic
-  CHECK(!itemFit(IK_EYES, FIT_X) && !itemFit(IK_EYES, FIT_Y) && !itemFit(IK_EYES, FIT_SIZE));
+  CHECK(!itemFit(IK_EYES, FIT_X) && !itemFit(IK_EYES, FIT_Y) && !itemFit(IK_EYES, FIT_SIZE) && !itemFit(IK_EYES, FIT_ROT));
   press(BTN_B);                                      // the next thing worn: the Scarf
   turn(-2);
   CHECK(abs(itemFit(IK_NECK, FIT_X)) == 2);

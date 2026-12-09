@@ -22,6 +22,9 @@ void wearDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int grou
 // One item's picture at any size, centred on (cx, cy): for the Market and the wardrobe.
 void marketArtDraw(Canvas &g, int art, int cx, int cy, float scale, bool flip = false,
                    int tr = 256, int tg = 256, int tb = 256);
+// The same, turned `deg` degrees clockwise about its middle.
+void marketArtDrawTurned(Canvas &g, int art, int cx, int cy, float scale, bool flip, float deg,
+                         int tr = 256, int tg = 256, int tb = 256);
 bool wearShows();   // accessories show from the pet's adult days (spec 18.1)
 // Shows this item as if worn (the Market's try-on); 0 = only what is worn.
 void wearPreview(int id);
