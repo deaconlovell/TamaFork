@@ -1,0 +1,19 @@
+# Pictures resized to the common pixel size (Ber's picks on the resize page, 2026-12-09).
+# One per line: c = baby, j = little guy, p = adult, then the dex number.
+c001
+c012
+c018
+p024
+c036
+j037
+j040
+c051
+c079
+p103
+p111
+j134
+c191
+c192
+j209
+c267
+p383

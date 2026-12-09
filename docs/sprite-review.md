@@ -31,3 +31,12 @@ No giant "cutesy" eyes: keep babies' eyes somewhat normal looking.
 295 296 297 298 299 300 302 303 304 305 306 307 308 309 310 311 312 313 314 315 316 318 322 324 325
 326 327 328 329 330 331 332 333 334 335 336 337 338 339 341 342 343 344 345 347 348 349 350 352 353
 354 355 356 357 358 359 360 362 363 364 365 370 371 373 374 375 380 381 382 384
+
+## Resize picks (2026-12-09)
+Every redo picture was shown as it is and halved-then-doubled ("chunky", so its pixels match the rest).
+Ber picked per picture:
+- **Resized** (now in tools/sd/chunky.txt, applied by sd_upload.py): 1 B · 12 B · 18 B · 24 A · 36 B · 37 L · 40 L · 51 B · 79 B · 103 A · 111 A · 134 L · 191 B · 192 B · 209 L · 267 B · 383 A
+- **Keep the original**: 2 B · 3 B · 44 L · 47 L · 130 B A · 145 A · 148 L · 181 B L · 190 L · 267 A
+- **Use the PixelLab redraw, resized**: 146 B · 150 A · 319 A
+- **Regenerate altogether** (95 pictures): 4 B · 6 B · 11 B · 17 B · 26 L · 31 B A · 32 B · 33 B L · 34 B · 37 B · 44 A · 46 B · 49 B · 52 B · 53 B L · 54 B · 55 B · 56 B · 60 B · 65 B L · 67 B A · 82 B · 86 B · 93 B · 96 B · 100 B L · 110 B · 111 B · 117 B · 123 A · 133 B · 136 B · 145 B L · 150 B · 169 B L A · 171 B · 172 A · 173 B · 174 B A · 176 B · 182 B · 195 B L A · 201 B · 205 B · 211 B · 213 B L A · 216 A · 217 B L A · 218 B L A · 219 B · 220 B L · 222 A · 237 B · 257 B L · 262 L · 266 B · 286 A · 288 L · 317 L · 319 B L · 351 B · 366 B · 367 B · 368 B A · 372 B L A · 376 B A · 377 B L · 378 L · 383 A
+- No pick: 80 B (kept as it is). 383 A is resized for now and still due a regeneration.

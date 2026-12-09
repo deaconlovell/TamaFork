@@ -10,6 +10,8 @@ HD set lacks. Real animals (dex 1-325) and fantasy legends (326-385) are taken; 
 
 Over USB it first asks the board what is already on the card and skips files that
 are there at the right size, so an interrupted run picks up where it stopped.
+Pictures listed in chunky.txt are resized on the way (chunky_apply.py). A resized file
+is the same size as before, so send changed ones again with --force, e.g. --force c001 j037.
 """
 import argparse, glob, gzip, os, re, struct, sys, time
 
@@ -52,6 +54,12 @@ def collect():
         for name, blob in read_pak(pak):
             if wanted(name) and name not in files:
                 files[name] = blob
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import chunky_apply
+    chunky = chunky_apply.picked() & files.keys()
+    for name in chunky:
+        files[name] = chunky_apply.apply(files[name])
+    print(f"{len(chunky)} resized (chunky.txt)")
     print(f"{len(files)} files ({hd} HD, {len(files) - hd} pixel art), "
           f"{sum(map(len, files.values())) / 1e6:.0f} MB")
     return files
@@ -65,7 +73,7 @@ def to_folder(files, out):
     print(f"written to {out}/animals")
 
 
-def to_board(files, port):
+def to_board(files, port, force=()):
     import serial  # pyserial
     s = serial.Serial(port, 115200, timeout=10)
     time.sleep(1.0)
@@ -94,7 +102,8 @@ def to_board(files, port):
         parts = l.split()
         if len(parts) == 2 and parts[1].isdigit():
             have["animals/" + parts[0].split("/")[-1]] = int(parts[1])
-    todo = [(n, b) for n, b in sorted(files.items()) if have.get(n) != len(b)]
+    force = {"animals/%s.bin" % f for f in force}
+    todo = [(n, b) for n, b in sorted(files.items()) if have.get(n) != len(b) or n in force]
     total = sum(len(b) for _, b in todo)
     print(f"{len(files) - len(todo)} already on the card; sending {len(todo)} files, {total / 1e6:.0f} MB")
 
@@ -129,6 +138,8 @@ if __name__ == "__main__":
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--out", help="write into this folder (it gets an animals/ inside)")
     g.add_argument("--port", help="send to the board on this serial port, e.g. COM3")
+    ap.add_argument("--force", nargs="*", default=[], metavar="FILE",
+                    help="send these again even if the card has them, e.g. c001 j037 (with --port)")
     a = ap.parse_args()
     files = collect()
-    to_folder(files, a.out) if a.out else to_board(files, a.port)
+    to_folder(files, a.out) if a.out else to_board(files, a.port, a.force)
