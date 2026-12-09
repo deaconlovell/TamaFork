@@ -65,5 +65,17 @@ bool itemPlace(DecorSpot s, int id);
 const char *spotName(DecorSpot s);
 int itemWorn(ItemKind slot);           // item id or 0
 void itemsNewPet();                    // a new pet: its accessories are gone
+
+// The Market's basket: things picked off the shelves, paid for together at the till.
+// Kept only while the device is on (not saved). Owned items can't go in.
+bool cartAdd(int id);                  // false if owned, unknown, already in or full
+void cartRemove(int id);
+bool cartHas(int id);
+int cartCount();
+int cartAt(int i);                     // item id
+uint32_t cartTotal();
+void cartClear();
+// Pays for everything in the basket at once: false (nothing changes) without enough coins.
+bool cartPay();
 // Sends the Living Room its look (call after any change; itemsBegin does it).
 void itemsApplyRoom();

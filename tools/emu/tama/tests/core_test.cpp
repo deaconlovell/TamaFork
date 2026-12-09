@@ -22,6 +22,7 @@
 #include "items.h"
 #include "wear.h"
 #include "market.h"
+#include "species.h"
 #include <vector>
 #include <cstdlib>
 #include <filesystem>
@@ -1439,40 +1440,46 @@ static void testFilms() {
       n = film(name, ms, 80, n);
     };
     openScreen(scrOutdoor);
-    n = film("market-shop", 1200);
+    n = film("market-shop", 1000);
     step("market-shop", 0, 1, 600);             // to the Market
-    step("market-shop", BTN_PUSH, 0, 1400);     // in
-    step("market-shop", BTN_PUSH, 0, 1000);     // Accessories
-    step("market-shop", 0, 1, 500);             // the Top Hat
-    step("market-shop", BTN_PUSH, 0, 1800);     // trying it on
-    step("market-shop", BTN_PUSH, 0, 1200);     // Buy
-    step("market-shop", BTN_PUSH, 0, 1200);     // Wear it now
-    step("market-shop", 0, 3, 600);             // the Sunglasses
-    step("market-shop", BTN_PUSH, 0, 1600);
+    step("market-shop", BTN_PUSH, 0, 1000);     // in: the shop
+    for (int k = 0; k < 4; k++) step("market-shop", 0, 1, 700);   // walk round it
+    step("market-shop", 0, 1, 700);             // back to the shelves
+    step("market-shop", BTN_PUSH, 0, 1200);     // the accessories shelf
+    step("market-shop", 0, 1, 600);             // the Top Hat
+    step("market-shop", BTN_PUSH, 0, 1600);     // trying it on
+    step("market-shop", BTN_PUSH, 0, 1200);     // in the basket
+    for (int k = 0; k < 3; k++) step("market-shop", 0, 1, 350);
+    step("market-shop", BTN_PUSH, 0, 1400);     // the Sunglasses
     step("market-shop", BTN_PUSH, 0, 1000);
+    for (int k = 0; k < 3; k++) step("market-shop", 0, 1, 350);
+    step("market-shop", BTN_PUSH, 0, 1400);     // the Bow Tie
     step("market-shop", BTN_PUSH, 0, 1000);
-    step("market-shop", 0, 3, 600);             // the Bow Tie
-    step("market-shop", BTN_PUSH, 0, 1600);
-    step("market-shop", BTN_PUSH, 0, 1000);
-    step("market-shop", BTN_PUSH, 0, 1400);
+    step("market-shop", BTN_B, 0, 1800);        // to the till
+    step("market-shop", BTN_PUSH, 0, 1800);     // pay
+    step("market-shop", BTN_PUSH, 0, 1200);     // wear them now
     CHECK(itemWorn(IK_HEAD) == 3 && itemWorn(IK_EYES) == 2 && itemWorn(IK_NECK) == 8);
     n = 0;
-    step("market-decor", BTN_A, 0, 800);
+    step("market-decor", BTN_A, 0, 800);        // back in the shop
     step("market-decor", BTN_PUSH, 1, 1200);    // Decor & toys
     step("market-decor", 0, 1, 500);            // the Wall Clock
-    step("market-decor", BTN_PUSH, 0, 1400);
-    step("market-decor", BTN_PUSH, 0, 1000);
-    step("market-decor", BTN_PUSH, 0, 1000);    // put it out
-    step("market-decor", 0, 3, 500);            // the Toy Box
-    step("market-decor", BTN_PUSH, 0, 1400);
-    step("market-decor", BTN_PUSH, 0, 1000);
-    step("market-decor", BTN_PUSH, 0, 1000);
+    step("market-decor", BTN_PUSH, 0, 1200);
+    step("market-decor", BTN_PUSH, 0, 800);
+    for (int k = 0; k < 3; k++) step("market-decor", 0, 1, 350);
+    step("market-decor", BTN_PUSH, 0, 1200);    // the Toy Box
+    step("market-decor", BTN_PUSH, 0, 800);
     step("market-decor", BTN_A, 0, 600);
     step("market-decor", BTN_PUSH, 1, 1000);    // Wallpaper
     step("market-decor", 0, 2, 500);            // Dusty Rose
-    step("market-decor", BTN_PUSH, 0, 1600);
-    step("market-decor", BTN_PUSH, 0, 1000);
     step("market-decor", BTN_PUSH, 0, 1400);
+    step("market-decor", BTN_PUSH, 0, 800);
+    step("market-decor", BTN_A, 0, 600);
+    for (int k = 0; k < 2; k++) step("market-decor", 0, 1, 600);   // over to the cat
+    step("market-decor", BTN_PUSH, 0, 1600);    // the till
+    for (int k = 0; k < 3; k++) step("market-decor", 0, 1, 500);   // down the receipt
+    step("market-decor", 0, 1, 500);            // back to Pay
+    step("market-decor", BTN_PUSH, 0, 1800);    // pay
+    step("market-decor", BTN_PUSH, 0, 1200);    // put them out now
     CHECK(inventory().spot[SPOT_WALL] == 48 && inventory().wallpaper == 24);
     press(BTN_A); press(BTN_A); press(BTN_A);
     app_home(); run(20);
@@ -1608,40 +1615,81 @@ static void testItems() {
         }
     itemsNewPet();
   }
-  // the screens: the Market, buying, the wardrobe and decorating
+  // REVIEW_SHEETS: every creature at every stage in sunglasses, for Ber's sprite review page
+  // (shots/rv/<dex>-<stage>.png; tools/art/review_sheets.py makes the page's pictures)
+  if (!shots.empty() && getenv("REVIEW_SHEETS")) {
+    Canvas &g = hal_canvas();
+    std::error_code ec;
+    std::filesystem::create_directories(shots + "/rv", ec);
+    itemsNewPet();
+    walletEarn(500, "test");
+    itemBuy(2); itemUse(2);
+    for (int d = 1; d <= SPECIES_COUNT; d++)
+      for (int st = 0; st < 3; st++) {
+        Sprite sp;
+        if (!sp.load(d, st)) continue;
+        g.fillScreen(0x9CF3);
+        spriteDraw(g, sp, ACT_IDLE, 0, 120, 220, 1);
+        wearDraw(g, sp, ACT_IDLE, 0, 120, 220, false);
+        sp.unload();
+        char n[48];
+        snprintf(n, sizeof n, "rv/%d-%d", d, st);
+        shot(n);
+      }
+    itemsNewPet();
+  }
+  // the basket: picked off the shelves, paid for at the till
+  itemsReset();
+  walletReset();
+  CHECK(cartAdd(3) && !cartAdd(3) && !cartAdd(21) && cartCount() == 1);   // once each; owned things can't go in
+  CHECK(cartAdd(5) && cartTotal() == 400 && !cartPay() && !itemOwned(3));  // not enough coins: nothing changes
+  cartRemove(3);
+  CHECK(!cartHas(3) && cartHas(5) && cartCount() == 1);
+  cartClear();
+  // the screens: the shop, its shelves, trying on, the till, then the wardrobe and decorating
   itemsReset();
   walletEarn(2000, "test");
   app_home(); run(20);
   app_push(scrMarket);
   run(100); shot("26a-market");
-  press(BTN_PUSH);                                   // Accessories
-  run(100); shot("26b-market-accessories");
+  press(BTN_PUSH);                                   // the accessories shelf
+  run(100); shot("26b-shelf");
   turn(1); press(BTN_PUSH);                          // the Top Hat
-  run(100); shot("26c-market-buy");
-  uint32_t had = walletCoins();
-  press(BTN_PUSH);                                   // Buy
-  CHECK(itemOwned(3) && walletCoins() == had - 100);
-  run(100); shot("26d-market-bought");
-  press(BTN_PUSH);                                   // Wear it now
-  CHECK(itemWorn(IK_HEAD) == 3);
-  turn(3); press(BTN_PUSH); press(BTN_PUSH); press(BTN_PUSH);  // Sunglasses: open, buy, wear
-  turn(1); press(BTN_PUSH); press(BTN_PUSH); press(BTN_PUSH);  // Heart Glasses
-  turn(1); press(BTN_PUSH); press(BTN_PUSH); press(BTN_PUSH);  // Scarf
-  CHECK(itemWorn(IK_EYES) == 47 && itemWorn(IK_NECK) == 6);
-  run(100); shot("26e-market-owned");
+  run(100); shot("26c-try");
+  press(BTN_PUSH);                                   // into the basket
+  CHECK(cartHas(3) && !itemOwned(3) && walletCoins() == 2000);
+  turn(3); press(BTN_PUSH); press(BTN_PUSH);         // Sunglasses
+  turn(1); press(BTN_PUSH); press(BTN_PUSH);         // Heart Glasses
+  turn(1); press(BTN_PUSH); press(BTN_PUSH);         // Scarf
+  run(100); shot("26d-shelf-basket");
+  CHECK(cartCount() == 4 && cartTotal() == 325);
+  press(BTN_B);                                      // B: to the till
+  run(100); shot("26e-till");
+  turn(1); press(BTN_PUSH);                          // take the Top Hat back out
+  CHECK(!cartHas(3) && cartCount() == 3);
+  press(BTN_A);
+  turn(-5); press(BTN_PUSH); press(BTN_PUSH);        // changed my mind: the Top Hat again
+  CHECK(cartHas(3));
+  press(BTN_B); turn(-1); turn(1);                   // back on Pay
+  press(BTN_PUSH);
+  CHECK(itemOwned(3) && itemOwned(2) && itemOwned(47) && itemOwned(6) && walletCoins() == 1675);
+  run(100); shot("26e2-till-paid");
+  press(BTN_PUSH);                                   // yes, wear them now
+  CHECK(cartCount() == 0 && itemWorn(IK_HEAD) == 3 && itemWorn(IK_EYES) == 47 && itemWorn(IK_NECK) == 6);
   press(BTN_A);
   turn(1); press(BTN_PUSH);                          // Decor & toys
-  turn(1); press(BTN_PUSH); press(BTN_PUSH); press(BTN_PUSH);  // Wall Clock: open, buy, put out
-  turn(3); press(BTN_PUSH); press(BTN_PUSH); press(BTN_PUSH);  // Toy Box
-  turn(2); press(BTN_PUSH); press(BTN_PUSH); press(BTN_PUSH);  // Arcade Cabinet
-  CHECK(inventory().spot[SPOT_WALL] == 48 && inventory().spot[SPOT_FLOOR_L] == 42 && inventory().spot[SPOT_FLOOR_R] == 44);
-  run(100); shot("26f-market-decor");
+  turn(1); press(BTN_PUSH); press(BTN_PUSH);         // Wall Clock
+  turn(3); press(BTN_PUSH); press(BTN_PUSH);         // Toy Box
+  turn(2); press(BTN_PUSH); press(BTN_PUSH);         // Arcade Cabinet
+  run(100); shot("26f-shelf-decor");
   press(BTN_A);
   turn(1); press(BTN_PUSH);                          // Wallpaper
   turn(2); press(BTN_PUSH);                          // Dusty Rose
-  run(100); shot("26g-market-wallpaper");
-  press(BTN_PUSH); press(BTN_PUSH);                  // buy, use it now
-  CHECK(inventory().wallpaper == 24);
+  run(100); shot("26g-try-wallpaper");
+  press(BTN_PUSH);
+  press(BTN_B); press(BTN_PUSH); press(BTN_PUSH);    // the till: pay, put them out now
+  CHECK(inventory().spot[SPOT_WALL] == 48 && inventory().spot[SPOT_FLOOR_L] == 42 && inventory().spot[SPOT_FLOOR_R] == 44);
+  CHECK(inventory().wallpaper == 24 && inventory().spot[SPOT_WALL_R] == 49);
   press(BTN_A); press(BTN_A);
   app_push(scrWardrobe);
   run(100); shot("26h-wardrobe");

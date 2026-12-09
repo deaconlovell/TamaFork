@@ -207,3 +207,36 @@ void itemsNewPet() {
   memset(inv.fit, 0, sizeof inv.fit);
   save();
 }
+
+// ---------------------------------------------------------------- the basket
+static const int CART_MAX = 24;
+static uint8_t cart[CART_MAX];
+static int cartN = 0;
+
+bool cartHas(int id) {
+  for (int i = 0; i < cartN; i++) if (cart[i] == id) return true;
+  return false;
+}
+bool cartAdd(int id) {
+  if (!itemById(id) || itemOwned(id) || cartHas(id) || cartN >= CART_MAX) return false;
+  cart[cartN++] = (uint8_t)id;
+  return true;
+}
+void cartRemove(int id) {
+  for (int i = 0; i < cartN; i++)
+    if (cart[i] == id) { memmove(cart + i, cart + i + 1, cartN - i - 1); cartN--; return; }
+}
+int cartCount() { return cartN; }
+int cartAt(int i) { return i >= 0 && i < cartN ? cart[i] : 0; }
+uint32_t cartTotal() {
+  uint32_t t = 0;
+  for (int i = 0; i < cartN; i++) t += itemById(cart[i])->price;
+  return t;
+}
+void cartClear() { cartN = 0; }
+bool cartPay() {
+  if (!cartN || walletCoins() < cartTotal()) return false;
+  for (int i = 0; i < cartN; i++) itemBuy(cart[i]);
+  hal_log("[items] paid %lu for %d things\n", (unsigned long)cartTotal(), cartN);
+  return true;   // the basket keeps its list until cartClear, so "use them now" knows what was bought
+}

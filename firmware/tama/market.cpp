@@ -10,6 +10,7 @@
 #include "room.h"
 #include "sprite.h"
 #include "market_data.h"
+#include "store_data.h"
 #include "hal.h"
 #include <stdio.h>
 #include <string.h>
@@ -116,31 +117,64 @@ static void drawPetWearing(Canvas &g, int cx, int groundY, int tryId) {
   wearPreview(0);
 }
 
-// ---------------------------------------------------------------- buying (spec 18.5)
-struct BuyScreen : Screen {
-  int id = 0, choice = 0;      // 0 Buy / 1 Cancel, then 0 Use now / 1 Save for later
-  bool bought = false;
-  Toast toast;
-  BuyScreen() : Screen("Buy") {}
+// ---------------------------------------------------------------- inside the shop (decision 28)
+// PixelLab pictures Ber picked: the shop with its cat cashier, and a shelf of nine cubbies.
+static void drawStoreArt(Canvas &g, const uint8_t *px, const uint16_t *pal) {
+  uint16_t *fb = g.getFramebuffer();
+  for (int y = 0; y < STORE_H; y++) {
+    uint16_t *row = fb + (HUD_H + y) * SCREEN_W;
+    const uint8_t *src = px + y * STORE_W;
+    for (int x = 0; x < STORE_W; x++) row[x] = pal[src[x]];
+  }
+}
+static int bob() {   // 0..2..0 for bobbing markers
+  int b = (int)((hal_millis() / 120) % 6);
+  return b < 3 ? b : 6 - b;
+}
+static void marker(Canvas &g, int x, int y) {   // a bobbing gold arrow pointing down at (x, y)
+  y += bob() * 2;
+  g.fillTriangle(x - 11, y - 14, x + 11, y - 14, x, y, INK);
+  g.fillTriangle(x - 8, y - 12, x + 8, y - 12, x, y - 3, col::GOLD);
+}
+// The basket in the top right: how many things and what they come to.
+static void basketChip(Canvas &g) {
+  char t[16];
+  snprintf(t, sizeof t, "%d", cartCount());
+  int w = 46 + textW(t, 1);
+  int x = SCREEN_W - w - 4, y = HUD_H + 4;
+  panel(g, x, y, w, 24, cartCount() ? GOLD_ROW : CREAM, INK);
+  // a little basket: a body and a handle
+  g.fillRoundRect(x + 8, y + 10, 18, 9, 2, 0x8A22);
+  g.drawRoundRect(x + 8, y + 10, 18, 9, 2, INK);
+  g.drawLine(x + 11, y + 10, x + 14, y + 5, INK);
+  g.drawLine(x + 23, y + 10, x + 20, y + 5, INK);
+  g.drawLine(x + 14, y + 5, x + 20, y + 5, INK);
+  textAt(g, x + 32, y + 8, 1, PLUM, t);
+}
+// A speech bubble whose right edge is xr, sized to its words, its tail toward the cat.
+static void speech(Canvas &g, int xr, int y, const char *l1, const char *l2 = nullptr) {
+  int w = textW(l1, 1);
+  if (l2 && textW(l2, 1) > w) w = textW(l2, 1);
+  w += 20;
+  int x = xr - w;
+  int h = l2 ? 36 : 24;
+  panel(g, x, y, w, h, col::WHITE, INK);
+  g.fillTriangle(x + w - 22, y + h - 2, x + w - 8, y + h - 2, x + w - 4, y + h + 8, INK);   // the tail, to the cat
+  g.fillTriangle(x + w - 20, y + h - 3, x + w - 10, y + h - 3, x + w - 6, y + h + 4, col::WHITE);
+  textAt(g, x + w / 2 - textW(l1, 1) / 2, y + 7, 1, PLUM, l1);
+  if (l2) textAt(g, x + w / 2 - textW(l2, 1) / 2, y + 20, 1, col::GREY, l2);
+}
+
+// ---------------------------------------------------------------- trying something on
+// From a shelf: the pet wearing it (or the thing itself), its price, and into the basket or out.
+struct TryScreen : Screen {
+  int id = 0, choice = 0;      // 0 add / remove, 1 back
+  TryScreen() : Screen("Try") {}
   const Item &item() const { return *itemById(id); }
-  bool afford() const { return walletCoins() >= item().price; }
-  void enter() override { choice = 0; bought = false; toast.at = 0; }
+  void enter() override { choice = 0; }
   bool coversScreen() const override { return true; }
   bool zoomable() const override { return false; }
-  bool event(Ev e) override {
-    if (e == EV_LONG_CLICK) e = EV_CLICK;
-    if (e == EV_CW || e == EV_CCW) { choice ^= 1; return true; }
-    if (e == EV_A) { app_pop(); return true; }
-    if (e != EV_CLICK) return true;
-    if (!bought) {
-      if (choice == 1 || !afford()) { app_pop(); return true; }
-      if (itemBuy(id)) { bought = true; choice = 0; }
-      return true;
-    }
-    if (choice == 0) itemUse(id);
-    app_pop();
-    return true;
-  }
+  bool event(Ev e) override;
   bool animate(uint32_t now) override {
     static uint32_t last;
     if (now / 100 != last) { last = now / 100; return true; }   // the pet breathes
@@ -148,138 +182,277 @@ struct BuyScreen : Screen {
   }
   void draw(Canvas &g) override {
     const Item &it = item();
-    backdrop(g, bought ? "Bought!" : it.name);
+    backdrop(g, it.name);
+    basketChip(g);
     bool worn = it.kind <= IK_NECK;
     if (worn && petAlive() && petSprite().loaded) drawPetWearing(g, SCREEN_W / 2, 176, id);
     else {
       panel(g, SCREEN_W / 2 - 52, 70, 104, 104, CREAM, STALL_BLUE);
       thumb(g, it, SCREEN_W / 2, 122, 80);
     }
+    coinPrice(g, SCREEN_W / 2 + 30, 194, it.price, col::WHITE);
+    bool in = cartHas(id);
     char line[48];
-    if (bought) {
-      snprintf(line, sizeof line, "%s is yours", it.name);
-      textCentreOutlined(g, 200, 1, col::WHITE, PLUM, line);
-      if (worn && !wearShows()) textCentreOutlined(g, 214, 1, col::GOLD, PLUM, "It shows from adult days");
-    } else {
-      coinPrice(g, SCREEN_W / 2 + 30, 198, it.price, col::WHITE);
-      if (afford()) snprintf(line, sizeof line, "%lu coins left after", (unsigned long)(walletCoins() - it.price));
-      else snprintf(line, sizeof line, "Not enough coins (you have %lu)", (unsigned long)walletCoins());
-      textCentreOutlined(g, 214, 1, afford() ? col::WHITE : col::GOLD, PLUM, line);
-    }
-    const char *opt[2];
-    if (bought) {
-      opt[0] = worn ? "Wear it now" : it.kind >= IK_WALLDECOR ? "Put it out now" : "Use it now";
-      opt[1] = "Save for later";
-    } else if (afford()) { opt[0] = "Buy"; opt[1] = "Cancel"; }
-    else { opt[0] = "Back"; opt[1] = "Back"; }
-    int n = (!bought && !afford()) ? 1 : 2;
-    for (int k = 0; k < n; k++) {
-      int y = 232 + k * 28;
-      bool on = k == choice || n == 1;
-      panel(g, 40, y, SCREEN_W - 80, 24, on ? GOLD_ROW : CREAM, on ? INK : STALL_BLUE);
+    uint32_t total = cartTotal() + (in ? 0 : it.price);
+    snprintf(line, sizeof line, "Basket %s %lu, you have %lu", in ? "is" : "would be", (unsigned long)total,
+             (unsigned long)walletCoins());
+    textCentreOutlined(g, 210, 1, total <= walletCoins() ? col::WHITE : col::GOLD, PLUM, line);
+    if (worn && !wearShows()) textCentreOutlined(g, 222, 1, col::GOLD, PLUM, "Worn on Home from adult days");
+    const char *opt[2] = {in ? "Take out of basket" : "Put in basket", "Back to the shelf"};
+    for (int k = 0; k < 2; k++) {
+      int y = 236 + k * 28;
+      bool on = k == choice;
+      panel(g, 36, y, SCREEN_W - 72, 24, on ? GOLD_ROW : CREAM, on ? INK : STALL_BLUE);
       textCentre(g, y + 7, 1, PLUM, opt[k]);
     }
     drawKeys(g, "turn", "pick", "click", "ok", "A", "back");
   }
-} buyScreen;
+} tryScreen;
 
-// ---------------------------------------------------------------- one category's items
-struct ShopListScreen : Screen {
+// ---------------------------------------------------------------- a shelf of cubbies
+struct ShelfScreen : Screen {
   ShopCat cat = SC_WEAR;
-  int ids[32], n = 0;
-  RowList list;
+  int ids[9], n = 0, sel = 0;
   Toast toast;
-  ShopListScreen() : Screen("Shop") {}
+  // each cubby's middle and the top of its shelf board, in screen rows
+  static int cubX(int i) { static const int16_t X[3] = {51, 120, 190}; return X[i % 3]; }
+  static int cubFloor(int i) { static const int16_t Y[3] = {95, 175, 252}; return HUD_H + Y[i / 3]; }
+  ShelfScreen() : Screen("Shelf") {}
   bool coversScreen() const override { return true; }
   bool zoomable() const override { return false; }
   void open(ShopCat c) {
-    cat = c; n = 0; list = RowList();
-    for (int i = 0; i < itemCount() && n < 32; i++)
+    cat = c; n = 0; sel = 0; toast.at = 0;
+    for (int i = 0; i < itemCount() && n < 9; i++)
       if (itemCat(itemAt(i)) == c && itemAt(i).price > 0) ids[n++] = itemAt(i).id;
   }
+  bool event(Ev e) override;
+  bool animate(uint32_t now) override {
+    static uint32_t last;
+    if (now / 120 != last) { last = now / 120; return true; }   // the marker bobs
+    return false;
+  }
+  void draw(Canvas &g) override {
+    drawStoreArt(g, STORE_SHELF, STORE_PAL_SHELF);
+    for (int i = 0; i < n; i++) {
+      const Item &it = *itemById(ids[i]);
+      int cx = cubX(i), fl = cubFloor(i);
+      if (i == sel) g.fillRoundRect(cx - 28, fl - 6, 56, 8, 4, GOLD_ROW);   // a pool of light on the shelf
+      if (it.kind == IK_WALLPAPER || it.kind == IK_FLOOR) thumb(g, it, cx, fl - 26, 40);
+      else if (it.art >= 0) {   // standing on the shelf, as big as the cubby allows
+        const MarketArt &m = MARKET_ART[it.art];
+        float sc = 46.0f / (m.w > m.h ? m.w : m.h);
+        if (sc > 2) sc = 2;
+        marketArtDraw(g, it.art, cx, fl - 3 - (int)(m.h * sc) / 2, sc);
+      }
+      if (itemOwned(it.id) || cartHas(it.id)) {   // a tick: yours, or in the basket
+        uint16_t c = itemOwned(it.id) ? MINT : col::GOLD;
+        g.fillCircle(cx + 24, fl - 52, 7, INK);
+        g.fillCircle(cx + 24, fl - 52, 5, c);
+      }
+    }
+    if (n) {
+      const Item &it = *itemById(ids[sel]);
+      int cx = cubX(sel), fl = cubFloor(sel);
+      marker(g, cx, fl - 60);
+      // the tag: under the cubby, or above it on the bottom row
+      int tw = 120, tx = cx - tw / 2;
+      if (tx < 4) tx = 4;
+      if (tx + tw > SCREEN_W - 4) tx = SCREEN_W - 4 - tw;
+      int ty = sel / 3 < 2 ? fl + 4 : fl - 104;
+      panel(g, tx, ty, tw, 34, CREAM, INK);
+      textAt(g, tx + tw / 2 - textW(it.name, 1) / 2, ty + 6, 1, PLUM, it.name);
+      if (itemInUse(it.id)) textCentreIn(g, tx, tw, ty + 19, MINT, it.kind <= IK_NECK ? "Wearing" : "In use");
+      else if (itemOwned(it.id)) textCentreIn(g, tx, tw, ty + 19, STALL_DARK, "Yours");
+      else if (cartHas(it.id)) textCentreIn(g, tx, tw, ty + 19, 0x8A22, "In your basket");
+      else coinPrice(g, tx + tw / 2 + 16, ty + 19, it.price, PLUM);
+    }
+    basketChip(g);
+    toast.draw(g);
+    const char *act = "look";
+    if (n) {
+      const Item &it = *itemById(ids[sel]);
+      act = !itemOwned(it.id) ? "try on" : itemInUse(it.id) ? (it.kind <= IK_NECK ? "take off" : "-")
+                                                             : it.kind <= IK_NECK ? "wear" : "use";
+      if (!itemOwned(it.id) && it.kind > IK_NECK) act = "look";
+    }
+    drawKeys(g, "turn", "browse", "click", act, "B", "till", "A", "back");
+  }
+  static void textCentreIn(Canvas &g, int x, int w, int y, uint16_t c, const char *s) {
+    textAt(g, x + w / 2 - textW(s, 1) / 2, y, 1, c, s);
+  }
+} shelfScreen;
+
+// ---------------------------------------------------------------- the till: the cat cashier
+struct TillScreen : Screen {
+  enum Stage : uint8_t { BASKET, PAID, SHORT } stage = BASKET;
+  int sel = 0;      // BASKET: 0 Pay, then each thing (click takes it out); PAID: 0 use now, 1 later
+  uint32_t shortBy = 0;
+  TillScreen() : Screen("Till") {}
+  bool coversScreen() const override { return true; }
+  bool zoomable() const override { return false; }
+  void enter() override { stage = BASKET; sel = 0; }
+  bool event(Ev e) override;
+  bool animate(uint32_t now) override {
+    static uint32_t last;
+    if (now / 120 != last) { last = now / 120; return true; }
+    return false;
+  }
+  void draw(Canvas &g) override {
+    drawStoreArt(g, STORE_SHOP, STORE_PAL_SHOP);
+    basketChip(g);
+    int n = cartCount();
+    char a[40], b[40];
+    if (stage == PAID) {
+      speech(g, 220, HUD_H + 78, "Thank you!", "Come again soon");
+    } else if (stage == SHORT) {
+      snprintf(b, sizeof b, "%lu more coins", (unsigned long)shortBy);
+      speech(g, 220, HUD_H + 78, "Not quite enough:", b);
+    } else if (!n) {
+      speech(g, 220, HUD_H + 78, "Your basket is empty", "Pick things off the shelves");
+    } else {
+      speech(g, 220, HUD_H + 78, "Hello! Ready to pay?");
+    }
+    // the receipt
+    int rows = stage == PAID ? 2 : n + 1;
+    int top = 0, shown = 4;
+    if (stage == BASKET && sel > shown - 1) top = sel - shown + 1;
+    int h = 34 + (rows < shown ? rows : shown) * 22;
+    int y0 = HINT_Y - 6 - h;
+    panel(g, 10, y0, SCREEN_W - 20, h, CREAM, INK);
+    if (stage == PAID) {
+      textCentre(g, y0 + 8, 1, col::GREY, "Put them on / out now?");
+      static const char *const O[2] = {"Yes, use them now", "Later"};
+      for (int k = 0; k < 2; k++) {
+        int y = y0 + 26 + k * 22;
+        if (k == sel) g.fillRoundRect(16, y - 3, SCREEN_W - 32, 20, 5, GOLD_ROW);
+        textCentre(g, y + 2, 1, PLUM, O[k]);
+      }
+    } else {
+      snprintf(a, sizeof a, "Basket: %d", n);
+      textAt(g, 20, y0 + 8, 1, col::GREY, a);
+      snprintf(b, sizeof b, "You have %lu", (unsigned long)walletCoins());
+      textRight(g, SCREEN_W - 20, y0 + 8, 1, col::GREY, b);
+      for (int r = top; r < rows && r < top + shown; r++) {
+        int y = y0 + 26 + (r - top) * 22;
+        if (r == sel) g.fillRoundRect(16, y - 3, SCREEN_W - 32, 20, 5, GOLD_ROW);
+        if (r == 0) {
+          snprintf(a, sizeof a, n ? "Pay" : "Back to the shop");
+          textAt(g, 24, y + 2, 1, PLUM, a);
+          if (n) coinPrice(g, SCREEN_W - 24, y + 2, (int)cartTotal(), PLUM);
+        } else {
+          const Item &it = *itemById(cartAt(r - 1));
+          thumb(g, it, 30, y + 6, 16);
+          textAt(g, 44, y + 2, 1, PLUM, it.name);
+          coinPrice(g, SCREEN_W - 24, y + 2, it.price, col::GREY);
+        }
+      }
+    }
+    if (stage == PAID) drawKeys(g, "turn", "pick", "click", "ok");
+    else if (stage == BASKET && sel > 0) drawKeys(g, "turn", "pick", "click", "take out", "A", "back");
+    else drawKeys(g, "turn", "pick", "click", n ? "pay" : "back", "A", "back");
+  }
+} tillScreen;
+
+bool TillScreen::event(Ev e) {
+  if (e == EV_LONG_CLICK) e = EV_CLICK;
+  int n = cartCount();
+  if (stage == PAID) {
+    if (e == EV_CW || e == EV_CCW) { sel ^= 1; return true; }
+    if (e == EV_CLICK || e == EV_A) {
+      if (e == EV_CLICK && sel == 0)
+        for (int i = 0; i < cartCount(); i++) itemUse(cartAt(i));
+      cartClear();
+      app_pop();
+    }
+    return true;
+  }
+  if (e == EV_A) { app_pop(); return true; }
+  if (e == EV_CW || e == EV_CCW) {
+    stage = BASKET;
+    sel = (sel + (e == EV_CW ? 1 : n)) % (n + 1);
+    return true;
+  }
+  if (e != EV_CLICK) return true;
+  if (sel > 0) {   // take it out of the basket
+    cartRemove(cartAt(sel - 1));
+    if (sel > cartCount()) sel = cartCount();
+    stage = BASKET;
+    return true;
+  }
+  if (!n) { app_pop(); return true; }
+  if (cartPay()) { stage = PAID; sel = 0; }
+  else { stage = SHORT; shortBy = cartTotal() - walletCoins(); }
+  return true;
+}
+
+bool TryScreen::event(Ev e) {
+  if (e == EV_LONG_CLICK) e = EV_CLICK;
+  if (e == EV_CW || e == EV_CCW) { choice ^= 1; return true; }
+  if (e == EV_A) { app_pop(); return true; }
+  if (e != EV_CLICK) return true;
+  if (choice == 0) {
+    bool in = cartHas(id);
+    if (in) cartRemove(id); else cartAdd(id);
+    shelfScreen.toast.show(in ? "Taken out of the basket" : "In the basket");
+  }
+  app_pop();
+  return true;
+}
+
+bool ShelfScreen::event(Ev e) {
+  if (e == EV_LONG_CLICK) e = EV_CLICK;
+  if ((e == EV_CW || e == EV_CCW) && n) { sel = (sel + (e == EV_CW ? 1 : n - 1)) % n; return true; }
+  if (e == EV_A) { app_pop(); return true; }
+  if (e == EV_B) { app_push(&tillScreen); return true; }
+  if (e == EV_CLICK && n) {
+    int id = ids[sel];
+    const Item *it = itemById(id);
+    if (!itemOwned(id)) { tryScreen.id = id; app_push(&tryScreen); }
+    else if (itemInUse(id) && it->kind <= IK_NECK) { itemTakeOff(it->kind); toast.show("Taken off"); }
+    else if (itemInUse(id)) toast.show("Already in your room");
+    else { itemUse(id); toast.show(it->kind <= IK_NECK ? "Wearing it now" : "In your room now"); }
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------- the shop: walk up to a spot
+struct MarketScreen : Screen {
+  int sel = 0;
+  static const int N = SC_COUNT + 1;    // the four shelves, then the till
+  MarketScreen() : Screen("Market") {}
+  bool coversScreen() const override { return true; }
+  void enter() override { sel = 0; }
   bool event(Ev e) override {
     if (e == EV_LONG_CLICK) e = EV_CLICK;
-    if (list.turn(e, n)) return true;
+    if (e == EV_CW) { sel = (sel + 1) % N; return true; }
+    if (e == EV_CCW) { sel = (sel + N - 1) % N; return true; }
     if (e == EV_A) { app_pop(); return true; }
-    if (e == EV_CLICK && n) {
-      int id = ids[list.sel];
-      const Item *it = itemById(id);
-      if (!itemOwned(id)) { buyScreen.id = id; app_push(&buyScreen); }
-      else if (itemInUse(id) && it->kind <= IK_NECK) { itemTakeOff(it->kind); toast.show("Taken off"); }
-      else if (itemInUse(id)) toast.show("Already in your room");
-      else { itemUse(id); toast.show(it->kind <= IK_NECK ? "Wearing it now" : "In your room now"); }
-      return true;
+    if (e == EV_B) { app_push(&tillScreen); return true; }
+    if (e == EV_CLICK) {
+      if (sel < SC_COUNT) { shelfScreen.open((ShopCat)sel); app_push(&shelfScreen); }
+      else app_push(&tillScreen);
     }
     return true;
   }
   bool animate(uint32_t now) override {
-    static bool was;
-    bool on = toast.on();
-    if (on != was) { was = on; return true; }
-    (void)now;
+    static uint32_t last;
+    if (now / 120 != last) { last = now / 120; return true; }
     return false;
   }
   void draw(Canvas &g) override {
-    backdrop(g, shopCatName(cat));
-    for (int i = 0; i < n; i++) {
-      if (!list.visible(i)) continue;
-      const Item &it = *itemById(ids[i]);
-      int y = list.y(i);
-      list.frame(g, i);
-      thumb(g, it, 32, y + 19, 30);
-      textAt(g, 56, y + 9, 1, PLUM, it.name);
-      if (it.kind <= IK_NECK) textAt(g, 56, y + 22, 1, col::GREY, itemKindName(it.kind));
-      if (itemInUse(it.id)) textRight(g, SCREEN_W - 18, y + 14, 1, MINT, it.kind <= IK_NECK ? "Wearing" : "In use");
-      else if (itemOwned(it.id)) textRight(g, SCREEN_W - 18, y + 14, 1, STALL_DARK, "Owned");
-      else coinPrice(g, SCREEN_W - 18, y + 14, it.price, walletCoins() >= it.price ? PLUM : 0xB000);
-    }
-    list.scrollMarks(g, n);
-    toast.draw(g);
-    const char *act = "look";
-    if (n) {
-      int id = ids[list.sel];
-      const Item *it = itemById(id);
-      act = !itemOwned(id) ? "buy" : itemInUse(id) ? (it->kind <= IK_NECK ? "take off" : "-") : it->kind <= IK_NECK ? "wear" : "use";
-    }
-    drawKeys(g, "turn", "pick", "click", act, "A", "back");
-  }
-} shopListScreen;
-
-// ---------------------------------------------------------------- the Market's front
-struct MarketScreen : Screen {
-  RowList list;
-  MarketScreen() : Screen("Market") {}
-  bool coversScreen() const override { return true; }
-  void enter() override { list = RowList(); }
-  bool event(Ev e) override {
-    if (e == EV_LONG_CLICK) e = EV_CLICK;
-    if (list.turn(e, SC_COUNT)) return true;
-    if (e == EV_A) { app_pop(); return true; }
-    if (e == EV_CLICK) { shopListScreen.open((ShopCat)list.sel); app_push(&shopListScreen); }
-    return true;
-  }
-  void draw(Canvas &g) override {
-    backdrop(g, "Market");
-    static const int8_t ICON[SC_COUNT] = {ART_CROWN, ART_ARCADE, -1, -1};
-    static const char *const WHAT[SC_COUNT] = {"Hats, glasses, neckwear", "For the Living Room",
-                                               "For the Living Room", "For the Living Room"};
-    for (int i = 0; i < SC_COUNT; i++) {
-      int y = list.y(i);
-      list.frame(g, i);
-      if (ICON[i] >= 0) {
-        const MarketArt &m = MARKET_ART[ICON[i]];
-        marketArtDraw(g, ICON[i], 32, y + 19, 30.0f / (m.w > m.h ? m.w : m.h));
-      } else {
-        g.fillRect(17, y + 4, 30, 30, INK);
-        roomSwatch(g, i == SC_FLOOR, 1, 18, y + 5, 28, 28);
-      }
-      textAt(g, 56, y + 9, 1, PLUM, shopCatName((ShopCat)i));
-      textAt(g, 56, y + 22, 1, col::GREY, WHAT[i]);
-    }
-    char line[40];
-    snprintf(line, sizeof line, "You have %lu coins", (unsigned long)walletCoins());
-    textCentreOutlined(g, 270, 1, col::WHITE, PLUM, line);
-    drawKeys(g, "turn", "pick", "click", "open", "A", "outside");
+    drawStoreArt(g, STORE_SHOP, STORE_PAL_SHOP);
+    // where each thing is in the picture (screen x, the y the arrow points at)
+    static const int16_t AT[N][2] = {{60, 74}, {125, 96}, {167, 114}, {70, 236}, {216, 132}};
+    static const char *const WHAT[N] = {"Hats, glasses, neckwear", "For the Living Room", "For the Living Room",
+                                        "For the Living Room", "Pay for your basket"};
+    marker(g, AT[sel][0], HUD_H + AT[sel][1] - 4);
+    const char *name = sel < SC_COUNT ? shopCatName((ShopCat)sel) : "The till";
+    int w = (textW(WHAT[sel], 1) > textW(name, 1) ? textW(WHAT[sel], 1) : textW(name, 1)) + 24;
+    panel(g, 6, HUD_H + 4, w, 38, CREAM, STALL_BLUE);
+    textAt(g, 6 + w / 2 - textW(name, 1) / 2, HUD_H + 10, 1, PLUM, name);
+    textAt(g, 6 + w / 2 - textW(WHAT[sel], 1) / 2, HUD_H + 24, 1, col::GREY, WHAT[sel]);
+    basketChip(g);
+    drawKeys(g, "turn", "walk", "click", "look", "B", "till", "A", "outside");
   }
 } marketScreen;
 

@@ -60,3 +60,4 @@ The "place" tunes are traditional, public-domain melodies: *Twinkle, Twinkle*, *
 - Check-in and mood icons (`tools/art/checkin/icons/`, `tools/art/mood-styles/raw/`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)
 - Outdoor market square, day, dawn/dusk and night (`tools/art/outdoor/`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)
 - Market items: accessories and room decor (`tools/art/market/`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)
+- Market shop interior and shelf (`tools/art/store/`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)
