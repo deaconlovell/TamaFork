@@ -39,6 +39,9 @@ def read_pak(path):
         p += size
 
 
+SWAP = [("animals/j055.bin", "animals/p055.bin")]
+
+
 def wanted(name):
     m = NAME_RE.match(name)
     return bool(m) and not m.group(2) and 1 <= int(m.group(3)) <= MAX_DEX  # no shiny files
@@ -55,6 +58,10 @@ def collect():
         for name, blob in read_pak(pak):
             if wanted(name) and name not in files:
                 files[name] = blob
+    # creature 55's adult and little guy pictures were the wrong way round (sprite review)
+    for a, b in SWAP:
+        if a in files and b in files:
+            files[a], files[b] = files[b], files[a]
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import chunky_apply, redraw_build
     # pictures redrawn with PixelLab (4 key poses each, kept out of git) are rebuilt from their keys

@@ -15,6 +15,9 @@ for m in re.finditer(r'\{ "([^"]+)", [^}]*\},\s*// (\d+)', open(os.path.join(ROO
     if 1 <= d <= MAX_DEX and d not in names:
         names[d] = m.group(1)
 assert len(names) == MAX_DEX, f"found {len(names)} names, expected {MAX_DEX}"
+# Ber's renames after the sprite review (the pictures show these birds)
+RENAME = {265: "BALD EAGLE", 287: "MALLARD DUCK"}
+names.update(RENAME)
 
 
 def title(s):  # "AFRICAN WILD DOG" -> "African Wild Dog"

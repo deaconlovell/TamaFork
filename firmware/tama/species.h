@@ -272,7 +272,7 @@ static const char *const SPECIES_NAME[SPECIES_COUNT + 1] = {
   "Yellow Anaconda",  // 262
   "Scarlet Macaw",  // 263
   "Hyacinth Macaw",  // 264
-  "Solitary Eagle",  // 265
+  "Bald Eagle",  // 265
   "Crested Eagle",  // 266
   "Great Black Hawk",  // 267
   "Hoatzin",  // 268
@@ -294,7 +294,7 @@ static const char *const SPECIES_NAME[SPECIES_COUNT + 1] = {
   "Wood Rail",  // 284
   "Amazon Kingfisher",  // 285
   "Hummingbird",  // 286
-  "Brazil Merganser",  // 287
+  "Mallard Duck",  // 287
   "Amazon Parrot",  // 288
   "Chestnut Macaw",  // 289
   "Conure",  // 290

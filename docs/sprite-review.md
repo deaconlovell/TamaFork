@@ -40,3 +40,9 @@ Ber picked per picture:
 - **Use the PixelLab redraw, resized**: 146 B · 150 A · 319 A
 - **Regenerate altogether** (95 pictures): 4 B · 6 B · 11 B · 17 B · 26 L · 31 B A · 32 B · 33 B L · 34 B · 37 B · 44 A · 46 B · 49 B · 52 B · 53 B L · 54 B · 55 B · 56 B · 60 B · 65 B L · 67 B A · 82 B · 86 B · 93 B · 96 B · 100 B L · 110 B · 111 B · 117 B · 123 A · 133 B · 136 B · 145 B L · 150 B · 169 B L A · 171 B · 172 A · 173 B · 174 B A · 176 B · 182 B · 195 B L A · 201 B · 205 B · 211 B · 213 B L A · 216 A · 217 B L A · 218 B L A · 219 B · 220 B L · 222 A · 237 B · 257 B L · 262 L · 266 B · 286 A · 288 L · 317 L · 319 B L · 351 B · 366 B · 367 B · 368 B A · 372 B L A · 376 B A · 377 B L · 378 L · 383 A
 - No pick: 80 B (kept as it is). 383 A is resized for now and still due a regeneration.
+
+## After batch 1 (2026-12-09)
+- The 18 redrawn creatures are fine as they are; no more redraws for them. The other ~80 regenerations are on hold (low priority).
+- The resize now leaves mood icons (shapes wholly above the creature) exactly as they were.
+- Taken out of the game: 31 Scorpion and 383 Qilin (added to firmware/tama/species_pool.h).
+- 55 Crowned Hawk: adult and little guy pictures swapped (sd_upload.py's SWAP). 265 is now Bald Eagle and 287 Mallard Duck (gen_species.py's RENAME).

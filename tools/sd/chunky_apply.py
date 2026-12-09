@@ -1,6 +1,7 @@
 """The chunky resize (see chunky_preview.py), applied to every frame of a creature file.
 Each 2 x 2 block becomes its most common colour (see-through if mostly empty; a tie goes to the colour
 nearest the block's average), so the creature's pixels match everyone else's. The palette is untouched.
+Mood icons (shapes wholly above the creature) are left exactly as they were.
 sd_upload.py applies it to the pictures listed in chunky.txt (the ones Ber picked on the resize page)."""
 import os, struct, collections
 def rgb(c): return ((c >> 11) * 255 // 31, ((c >> 5) & 63) * 255 // 63, (c & 31) * 255 // 31)
@@ -19,6 +20,31 @@ def chunk(idx, w, h, pal, k=2):
             for j in range(k):
                 for i in range(k): out[(by + j) * w + bx + i] = v
     return out
+def icon_pixels(idx, w, h):
+    """Positions of the pixels in shapes wholly above the creature (the biggest shape): the mood icons."""
+    seen = bytearray(w * h); blobs = []
+    for start in range(w * h):
+        if idx[start] == 255 or seen[start]: continue
+        seen[start] = 1; stack = [start]; b = []
+        while stack:
+            p = stack.pop(); b.append(p); x, y = p % w, p // w
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    nx, ny = x + dx, y + dy
+                    if 0 <= nx < w and 0 <= ny < h:
+                        q = ny * w + nx
+                        if idx[q] != 255 and not seen[q]: seen[q] = 1; stack.append(q)
+        blobs.append(b)
+    if not blobs: return []
+    top = min(p // w for p in max(blobs, key=len))
+    return [p for b in blobs if max(q // w for q in b) < top - 1 for p in b]
+def chunk_frame(idx, w, h, pal):
+    icons = icon_pixels(idx, w, h)
+    body = bytearray(idx)
+    for p in icons: body[p] = 255
+    out = chunk(body, w, h, pal)
+    for p in icons: out[p] = idx[p]
+    return out
 def apply(blob):
     """Returns the resized copy of one TPK2 file's bytes (same size, same palette)."""
     b = bytearray(blob); assert b[:4] == b'TPK2'
@@ -28,7 +54,7 @@ def apply(blob):
     for _ in range(n):
         w, h, fr = b[o + 1], b[o + 2], b[o + 3]; o += 4 + fr * 2
         for _ in range(fr):
-            b[o:o + w * h] = chunk(b[o:o + w * h], w, h, pal); o += w * h
+            b[o:o + w * h] = chunk_frame(b[o:o + w * h], w, h, pal); o += w * h
     assert o == len(b)
     return bytes(b)
 def picked():

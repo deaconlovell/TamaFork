@@ -530,7 +530,7 @@ static void testPet() {
   bool repeat = false, retired = false;
   int inGame = 0;
   for (int d = 1; d <= SPECIES_COUNT; d++) inGame += !speciesRetired(d);
-  CHECK(inGame == SPECIES_COUNT - 175);
+  CHECK(inGame == SPECIES_COUNT - 177);
   for (int i = 2; i < inGame; i++) {
     petNewCycle(t);
     if (seen[petSpecies()]) repeat = true;
