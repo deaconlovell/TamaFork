@@ -1723,6 +1723,9 @@ static void testItems() {
   turn(2); press(BTN_PUSH);                          // Dusty Rose
   run(100); shot("26g-try-wallpaper");
   press(BTN_PUSH);
+  press(BTN_A); turn(1); press(BTN_PUSH);            // Floors & rugs
+  run(100); shot("26g2-shelf-rugs");
+  press(BTN_A);
   press(BTN_B); press(BTN_PUSH); press(BTN_PUSH);    // the till: pay, put them out now
   CHECK(inventory().spot[SPOT_WALL] == 48 && inventory().spot[SPOT_FLOOR_L] == 42 && inventory().spot[SPOT_FLOOR_R] == 44);
   CHECK(inventory().wallpaper == 24 && inventory().spot[SPOT_WALL_R] == 49);
