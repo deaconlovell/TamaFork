@@ -77,9 +77,8 @@ struct ShadowGame : Game {
   }
 
   void draw(Canvas &g, uint32_t t) override {
-    uint16_t bg = 0x4A31;
-    if (fb) bg = fbRight ? 0x1B44 : 0x6086;
-    g.fillScreen(bg);
+    // the stage, lifted so its spotlight is behind the shadow; it flashes green or red on an answer
+    gameBg(g, GBG_SHADOW, 41, fb ? (fbRight ? 0x07E0 : 0xF800) : 0);
     uint32_t left = t < SESSION_MS ? SESSION_MS - t : 0;
     g.fillRoundRect(12, 10, SCREEN_W - 24, 8, 4, 0x2945);
     g.fillRoundRect(12, 10, (int)((SCREEN_W - 24) * left / SESSION_MS), 8, 4, left < 10000 ? col::WARN : 0xB61F);
@@ -87,7 +86,6 @@ struct ShadowGame : Game {
     snprintf(buf, sizeof buf, "%d right", score);
     textRight(g, SCREEN_W - 12, 26, 1, col::GOLD, buf);
     // the shadow (or, after answering, the creature itself)
-    g.fillRoundRect(40, 34, 160, 112, 14, 0xFFBA);
     if (!fb) spriteTint(0, 0, 0);
     fit(g, pics[answer], 44, 36, 152, 108);
     spriteTint(256, 256, 256);
@@ -102,7 +100,7 @@ struct ShadowGame : Game {
       g.fillRoundRect(x + 3, y + 3, 98, 60, 8, fill);
       fit(g, pics[i], x + 3, y + 3, 98, 60);
     }
-    textCentre(g, 306, 1, 0xC618, "A: pause");
+    textCentreOutlined(g, 306, 1, col::WHITE, 0x3007, "A: pause");
   }
 };
 

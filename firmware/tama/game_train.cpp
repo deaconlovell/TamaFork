@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include "hal.h"
 #include "ui.h"
+#include "wear.h"
+#include "market_data.h"
 
 struct TrainGame : Game {
   enum : uint8_t { N = 1, E = 2, S = 4, W = 8 };
@@ -138,7 +140,8 @@ struct TrainGame : Game {
   }
 
   void draw(Canvas &g, uint32_t t) override {
-    g.fillScreen(phase == WRECK ? 0x6086 : 0x4C25);
+    gameBg(g, GBG_TRAIN, 0, phase == WRECK ? 0xF800 : 0);
+    g.fillRoundRect(6, 6, SCREEN_W - 12, 31, 8, 0x3186);   // so the top line reads over the sand
     char buf[24];
     snprintf(buf, sizeof buf, "Round %d", round + 1);
     textAt(g, 12, 16, 1, col::WHITE, buf);
@@ -150,11 +153,12 @@ struct TrainGame : Game {
     g.fillRoundRect(12, 26, SCREEN_W - 24, 6, 3, 0x2A04);
     g.fillRoundRect(12, 26, (int)((SCREEN_W - 24) * left / ROUND_MS), 6, 3, left < 2000 ? col::WARN : col::GOLD);
     // the yard
-    g.fillRect(X0 - 4, Y0 - 4, COLS * CELL + 8, ROWS * CELL + 8, 0x5D06);
+    g.fillRoundRect(X0 - 4, Y0 - 4, COLS * CELL + 8, ROWS * CELL + 8, 6, 0x8A22);
+    g.fillRect(X0, Y0, COLS * CELL, ROWS * CELL, 0xD52C);   // packed dirt
     for (int r = 0; r < ROWS; r++)
       for (int c = 0; c < COLS; c++) {
         int x = X0 + c * CELL, y = Y0 + r * CELL;
-        if ((r + c) & 1) g.fillRect(x, y, CELL, CELL, 0x5CC6);
+        if ((r + c) & 1) g.fillRect(x, y, CELL, CELL, 0xC4CA);
         if (put[r][c]) piece(g, x, y, CELL, put[r][c], 0xBDF7, 0x8A22);
       }
     // the flashing gap
@@ -169,9 +173,10 @@ struct TrainGame : Game {
     if (phase == RUN || phase == DONE || (phase == WRECK && train >= 0)) {
       int k = phase == DONE ? pathN - 1 : tr;
       int x = X0 + pathC[k] * CELL + CELL / 2, y = Y0 + pathR[k] * CELL + CELL / 2;
-      g.fillRoundRect(x - 11, y - 8, 22, 16, 4, 0x3007);
-      g.fillRoundRect(x - 9, y - 6, 18, 12, 3, 0xE8C4);
-      g.fillRect(x + 2, y - 12, 5, 6, 0x3007);
+      // the engine faces along the track: the picture faces right
+      int k2 = k + 1 < pathN ? k + 1 : k, k1 = k + 1 < pathN ? k : (k > 0 ? k - 1 : k);
+      int dc = pathC[k2] - pathC[k1], dr = pathR[k2] - pathR[k1];
+      marketArtDrawTurned(g, ART_GAME_TRAIN, x, y, 1.0f, dc < 0, dr > 0 ? 90.0f : dr < 0 ? -90.0f : 0.0f);
       if (phase == WRECK) textMid(g, x, y - 20, 2, col::WHITE, "!");
     }
     // the tray
@@ -184,7 +189,7 @@ struct TrainGame : Game {
       g.fillRoundRect(x + 1, y, 38, 40, 5, on ? col::GOLD : 0xB3A6);
       piece(g, x + 3, y + 3, 34, tray[i], 0x3186, 0x6A20);
     }
-    textCentre(g, 306, 1, col::WHITE, phase == WRECK ? (train < 0 ? "Too slow!" : "Off the rails!") : "turn: piece  click: lay it");
+    textCentreOutlined(g, 306, 1, col::WHITE, 0x3007, phase == WRECK ? (train < 0 ? "Too slow!" : "Off the rails!") : "turn: piece  click: lay it");
   }
 };
 constexpr uint8_t TrainGame::TYPE[TrainGame::TYPES];

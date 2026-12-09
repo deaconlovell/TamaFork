@@ -2,7 +2,8 @@
 import struct
 from PIL import Image
 def load(f):
-    b=open(f,'rb').read(); n=b[4]; pc=struct.unpack('<H',b[5:7])[0]
+    """f: a file's path, or its bytes."""
+    b=f if isinstance(f,(bytes,bytearray)) else open(f,'rb').read(); n=b[4]; pc=struct.unpack('<H',b[5:7])[0]
     pal=[struct.unpack('<H',b[7+i*2:9+i*2])[0] for i in range(pc)]
     pal=[((c>>11)*255//31,((c>>5)&63)*255//63,(c&31)*255//31,255) for c in pal]
     o=7+pc*2; acts={}

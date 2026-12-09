@@ -30,6 +30,15 @@ struct Game {
 };
 Game *gameGet(GameID id);
 
+// The games' backgrounds (PixelLab, tools/art/make_game_bg.py), drawn over the whole screen.
+// Row y shows picture row y + yoff: a row above the picture repeats its top WELL_BAND rows (the
+// well in Flip the Frog climbs for ever), one below it repeats the last. tint, if not 0, is mixed
+// in half and half (the red or green flash after an answer).
+enum GameBg { GBG_SWORD, GBG_FLIP, GBG_FROG, GBG_TRAIN, GBG_SHADOW, GBG_SHAPE, GBG_CUBES };
+static const int WELL_BAND = 172;   // 4 courses of the well's bricks
+void gameBg(Canvas &g, GameBg bg, int yoff = 0, uint16_t tint = 0);
+uint16_t mix565(uint16_t a, uint16_t b);   // half and half
+
 // High scores (spec 16.2, 16.4): the top 20 of each game, kept forever in the board's flash,
 // and the current pet's best of each, cleared when a new pet hatches.
 #define SCORES_KEPT 20

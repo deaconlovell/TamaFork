@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include "hal.h"
 #include "ui.h"
+#include "wear.h"
+#include "market_data.h"
 
 struct SwordGame : Game {
   static const int CX = 120, CY = 128, R = 44, MAXS = 40, COINS = 8;
@@ -86,65 +88,30 @@ struct SwordGame : Game {
   }
 
   // a sword stuck in the rim at world angle a: its point in the wood, its handle outward
-  void sword(Canvas &g, float a, int len, uint16_t blade) {
-    float c = cosf(a), s = sinf(a), nx = -s, ny = c;   // along it, and across it
-    auto P = [&](float along, float across, int &x, int &y) {
-      x = CX + (int)(c * along + nx * across);
-      y = CY + (int)(s * along + ny * across);
-    };
-    int x0, y0, x1, y1, x2, y2, x3, y3;
-    P(R - 8, 0, x0, y0);                    // the point
-    P(R + 2, -3, x1, y1);
-    P(R + 2, 3, x2, y2);
-    g.fillTriangle(x0, y0, x1, y1, x2, y2, blade);
-    P(R + len - 12, -3, x3, y3);
-    int x4, y4;
-    P(R + len - 12, 3, x4, y4);
-    g.fillTriangle(x1, y1, x2, y2, x3, y3, blade);
-    g.fillTriangle(x2, y2, x3, y3, x4, y4, blade);
-    P(R + len - 12, -8, x1, y1);            // the guard
-    P(R + len - 12, 8, x2, y2);
-    for (int k = 0; k < 3; k++) g.drawLine(x1 + (int)(c * k), y1 + (int)(s * k), x2 + (int)(c * k), y2 + (int)(s * k), col::GOLD_DK);
-    P(R + len - 9, 0, x1, y1);              // the handle
-    P(R + len, 0, x2, y2);
-    for (int k = -1; k <= 1; k++) g.drawLine(x1 + (int)(nx * k), y1 + (int)(ny * k), x2 + (int)(nx * k), y2 + (int)(ny * k), 0x8A22);
-    g.fillCircle(x2, y2, 3, col::GOLD);
+  void sword(Canvas &g, float a) {
+    const float SC = 1.15f, half = MARKET_ART[ART_GAME_SWORD].h * SC / 2;
+    float d = R - 5 + half;
+    marketArtDrawTurned(g, ART_GAME_SWORD, CX + (int)(cosf(a) * d), CY + (int)(sinf(a) * d), SC, false,
+                        a * 180 / PI_F + 90);   // the picture points down; turn it to point in
   }
 
   void draw(Canvas &g, uint32_t t) override {
-    g.fillScreen(dead ? 0x6086 : 0x2A4B);
-    for (int y = 230; y < SCREEN_H; y += 8) g.fillRect(0, y, SCREEN_W, 4, 0x2209);
-    // swords already in
-    for (int i = 0; i < n; i++) sword(g, swords[i] + angle, 34, 0xCE79);
-    // the wheel
-    g.fillCircle(CX, CY, R, 0x8A22);
-    g.fillCircle(CX, CY, R - 5, 0xB3A6);
-    for (int k = 0; k < 8; k++) {
-      float a = angle + k * PI_F / 4;
-      g.drawLine(CX, CY, CX + (int)(cosf(a) * (R - 6)), CY + (int)(sinf(a) * (R - 6)), 0x8A22);
-    }
-    g.fillCircle(CX, CY, 10, col::GOLD);
-    g.fillCircle(CX, CY, 5, col::GOLD_DK);
+    gameBg(g, GBG_SWORD, 0, dead ? 0xF800 : 0);
+    for (int i = 0; i < n; i++) sword(g, swords[i] + angle);   // swords already in
+    marketArtDrawTurned(g, ART_GAME_WHEEL, CX, CY, (2 * R + 6) / 96.0f, false, angle * 180 / PI_F);
     for (int i = 0; i < COINS; i++) {
       if (!coin[i]) continue;
       float a = angle + coinOff + i * 2 * PI_F / COINS;
-      int x = CX + (int)(cosf(a) * (R + 10)), y = CY + (int)(sinf(a) * (R + 10));
-      g.fillCircle(x, y, 6, col::GOLD_DK);
-      g.fillCircle(x, y, 4, col::GOLD);
+      marketArtDraw(g, ART_GAME_COIN, CX + (int)(cosf(a) * (R + 10)), CY + (int)(sinf(a) * (R + 10)), 1.0f);
     }
-    // the sword on its way, or waiting at the bottom
+    // the sword on its way, or waiting at the bottom (point up)
     int top = CY + R + 34;
     int y = flying ? 280 - (int)((280 - top) * (float)(t - flyAt) / FLY_MS) : 280;
-    if (!dead) {
-      g.fillRect(CX - 1, y, 3, 22, 0xCE79);
-      g.fillRect(CX - 6, y + 22, 13, 3, col::GOLD_DK);
-      g.fillRect(CX - 1, y + 25, 3, 9, 0x8A22);
-      g.fillTriangle(CX - 1, y, CX + 1, y, CX, y - 4, 0xCE79);
-    }
+    if (!dead) marketArtDrawTurned(g, ART_GAME_SWORD, CX, y + 17, 1.15f, false, 180);
     char buf[24];
     snprintf(buf, sizeof buf, "%d", score);
     textCentreOutlined(g, 18, 2, col::WHITE, 0x3007, buf);
-    textCentre(g, 306, 1, 0x8410, dead ? "Clang!" : "A: pause");
+    textCentreOutlined(g, 306, 1, col::WHITE, 0x3007, dead ? "Clang!" : "A: pause");
   }
 };
 

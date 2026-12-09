@@ -8,9 +8,12 @@
 #include <stdio.h>
 #include "hal.h"
 #include "ui.h"
+#include "wear.h"
+#include "market_data.h"
 
 struct FrogGame : Game {
   static const int WALL_L = 14, WALL_R = 226, FR = 9;   // the frog's radius
+  static const int WELL_DROP = 20;   // the well picture sits this much below the screen's rows
   static const int ROWS = 24, ROW_H = 110;              // a hazard every ROW_H up the well
   static constexpr float GRAV = 0.0009f;                // px per ms per ms (world y grows upward)
   static const uint32_t REFILL_MS = 700, CHARGE_MS = 1100, END_MS = 900;
@@ -127,14 +130,8 @@ struct FrogGame : Game {
   int sy(float wy) const { return (int)(SCREEN_H - 20 - (wy - camY)); }
 
   void draw(Canvas &g, uint32_t t) override {
-    g.fillScreen(dead ? 0x6086 : 0x1A69);
-    // the walls, with bricks that scroll
-    int off = (int)camY % 20;
-    for (int y0 = -20; y0 < SCREEN_H; y0 += 20) {
-      g.fillRect(0, y0 + off, WALL_L, 18, 0x5A8A);
-      g.fillRect(WALL_R, y0 + off, SCREEN_W - WALL_R, 18, 0x5A8A);
-    }
-    if (camY < 30) g.fillRect(0, sy(0), SCREEN_W, SCREEN_H, 0x3A26);   // the floor
+    // the well: its pool sits just under the floor, and its brick walls climb for ever
+    gameBg(g, GBG_FROG, -WELL_DROP - (int)camY, dead ? 0xF800 : 0);
     for (int k = made - ROWS < 0 ? 0 : made - ROWS; k < made; k++) {
       Row &r = row(k);
       if (r.kind < 2) {
@@ -143,27 +140,13 @@ struct FrogGame : Game {
         for (int yy = r.a; yy < r.b; yy += 10)
           g.fillTriangle(x0, sy(yy), x0, sy(yy + 10), x0 + dir * 14, sy(yy + 5), 0xCE79);
       } else {
-        int bx = (int)ballX(r, simT), by = sy(r.a);
-        for (int s = 0; s < 8; s++) {
-          float a = s * 0.785f;
-          g.fillTriangle(bx + (int)(cosf(a) * 15), by + (int)(sinf(a) * 15), bx + (int)(cosf(a + 0.4f) * 8),
-                         by + (int)(sinf(a + 0.4f) * 8), bx + (int)(cosf(a - 0.4f) * 8), by + (int)(sinf(a - 0.4f) * 8), 0xCE79);
-        }
-        g.fillCircle(bx, by, 9, 0x8C51);
+        marketArtDraw(g, ART_GAME_SPIKEBALL, (int)ballX(r, simT), sy(r.a), 1.1f);
       }
-      if (r.coin) {
-        g.fillCircle(r.cx, sy(r.cy), 6, col::GOLD_DK);
-        g.fillCircle(r.cx, sy(r.cy), 4, col::GOLD);
-      }
+      if (r.coin) marketArtDraw(g, ART_GAME_COIN, r.cx, sy(r.cy), 1.0f);
     }
-    // the frog
+    // the frog, facing where it aims (straight up is 90)
     int fx = (int)x, fy = sy(y);
-    g.fillCircle(fx, fy, FR, 0x3007);
-    g.fillCircle(fx, fy, FR - 1, 0x4E8A);
-    g.fillCircle(fx - 4, fy - 6, 3, col::WHITE);
-    g.fillCircle(fx + 4, fy - 6, 3, col::WHITE);
-    g.fillCircle(fx - 4, fy - 6, 1, 0x3007);
-    g.fillCircle(fx + 4, fy - 6, 1, 0x3007);
+    marketArtDrawTurned(g, ART_GAME_FROG, fx, fy, 0.85f, false, 90 - aim);
     if (held) {   // the aim, as dots, and the meter
       float a = aim * 3.14159265f / 180, p = power(t);
       for (int k = 1; k <= 5; k++)
@@ -176,8 +159,8 @@ struct FrogGame : Game {
     char buf[16];
     snprintf(buf, sizeof buf, "%d", score);
     textCentreOutlined(g, 18, 2, col::WHITE, 0x3007, buf);
-    if (dead) textCentre(g, 306, 1, col::WHITE, "Ouch!");
-    else if (!held) textCentre(g, 306, 1, 0x8410, "hold: charge, turn: aim");
+    if (dead) textCentreOutlined(g, 306, 1, col::WHITE, 0x3007, "Ouch!");
+    else if (!held) textCentreOutlined(g, 306, 1, col::WHITE, 0x3007, "hold: charge, turn: aim");
   }
 };
 

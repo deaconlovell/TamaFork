@@ -13,6 +13,7 @@
 #include "screens.h"
 #include "room.h"
 #include "outdoor_data.h"
+#include "game_bg_data.h"
 
 // ---------------------------------------------------------------- high scores
 // One file for every game, room for 12 so adding games doesn't change it.
@@ -493,6 +494,25 @@ struct CarnivalScreen : Screen {
 } carnivalScreen;
 
 Screen *scrCarnival = &carnivalScreen;
+
+uint16_t mix565(uint16_t a, uint16_t b) {
+  return (uint16_t)((((a & 0xF7DE) >> 1) + ((b & 0xF7DE) >> 1)));
+}
+
+void gameBg(Canvas &g, GameBg bg, int yoff, uint16_t tint) {
+  const uint8_t *px = GAME_BG_PX[bg];
+  uint16_t pal[256];
+  for (int i = 0; i < 256; i++) pal[i] = tint ? mix565(GAME_BG_PALS[bg][i], tint) : GAME_BG_PALS[bg][i];
+  uint16_t *fb = g.getFramebuffer();
+  for (int y = 0; y < SCREEN_H; y++) {
+    int r = y + yoff;
+    if (r < 0) r = ((r % WELL_BAND) + WELL_BAND) % WELL_BAND;
+    if (r >= GAME_BG_H) r = GAME_BG_H - 1;
+    const uint8_t *src = px + r * GAME_BG_W;
+    uint16_t *row = fb + y * SCREEN_W;
+    for (int x = 0; x < GAME_BG_W; x++) row[x] = pal[src[x]];
+  }
+}
 
 void carnivalPlay(GameID g) {
   gameScreen.open(g);

@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include "hal.h"
 #include "ui.h"
+#include "wear.h"
+#include "market_data.h"
 
 struct FlipGame : Game {
   static const int X = 120, FLOOR = 250, S = 30;     // the block's middle x, the floor, its size
@@ -62,48 +64,24 @@ struct FlipGame : Game {
     return true;
   }
 
-  void quad(Canvas &g, float cx, float cy, float half, float deg, uint16_t c) {
-    float a = deg * 3.14159265f / 180, cs = cosf(a), sn = sinf(a);
-    int px[4], py[4];
-    const float CX[4] = {-1, 1, 1, -1}, CY[4] = {-1, -1, 1, 1};
-    for (int i = 0; i < 4; i++) {
-      px[i] = (int)(cx + (CX[i] * cs - CY[i] * sn) * half);
-      py[i] = (int)(cy + (CX[i] * sn + CY[i] * cs) * half);
-    }
-    g.fillTriangle(px[0], py[0], px[1], py[1], px[2], py[2], c);
-    g.fillTriangle(px[0], py[0], px[2], py[2], px[3], py[3], c);
-  }
-  void dot(Canvas &g, float cx, float cy, float dx, float dy, float deg, int r, uint16_t c) {
-    float a = deg * 3.14159265f / 180, cs = cosf(a), sn = sinf(a);
-    g.fillCircle((int)(cx + dx * cs - dy * sn), (int)(cy + dx * sn + dy * cs), r, c);
-  }
-
   void draw(Canvas &g, uint32_t t) override {
-    g.fillScreen(0x5D7F);
-    for (int i = 0; i < 4; i++) g.fillCircle(30 + i * 62, 60 + (i % 2) * 24, 14, 0xDF1F);   // clouds
-    g.fillRect(0, FLOOR, SCREEN_W, SCREEN_H - FLOOR, 0x4C25);
-    g.fillRect(0, FLOOR, SCREEN_W, 6, 0x6E0A);
+    gameBg(g, GBG_FLIP);
     // the springy pad
     g.fillRoundRect(X - 34, FLOOR - 6, 68, 10, 4, 0xF2A8);
     if (splat) {
       for (int k = 0; k < 7; k++) g.fillCircle(X - 30 + k * 10, FLOOR - 4 - (k % 2) * 3, 7, 0xFB56);
       g.fillCircle(X, FLOOR - 10, 14, 0xFB56);
     } else {
-      float cy = FLOOR - 6 - S / 2 - height(t);
-      quad(g, X, cy, S / 2 + 2, rot, 0x3007);
-      quad(g, X, cy, S / 2, rot, 0xFB56);
-      dot(g, X, cy, -6, -4, rot, 3, col::WHITE);
-      dot(g, X, cy, 6, -4, rot, 3, col::WHITE);
-      dot(g, X, cy, -6, -4, rot, 1, 0x3007);
-      dot(g, X, cy, 6, -4, rot, 1, 0x3007);
-      dot(g, X, cy, 0, 6, rot, 3, 0x3007);
-      dot(g, X, cy, 0, -15, rot, 3, col::GOLD);   // its hat: the way up
+      // the jelly block: its body (rows 10-33 of the 24 x 34 picture, under its party hat, which
+      // shows the way up) turns about its own middle, 5 picture pixels below the picture's
+      float cy = FLOOR - 6 - S / 2 - height(t), sc = S / 24.0f, a = rot * 3.14159265f / 180, o = 5 * sc;
+      marketArtDrawTurned(g, ART_GAME_JELLY, X + (int)(o * sinf(a)), (int)(cy - o * cosf(a)), sc, false, rot);
     }
     if (landedOk && t - okAt < 400) textMid(g, X + 50, FLOOR - 40, 2, col::GOLD, "+1");
     char buf[16];
     snprintf(buf, sizeof buf, "%d", score);
     textCentreOutlined(g, 22, 2, col::WHITE, 0x3007, buf);
-    textCentre(g, 306, 1, col::WHITE, splat ? "Splat!" : held ? "spinning..." : "hold to spin  A: pause");
+    textCentreOutlined(g, 306, 1, col::WHITE, 0x3007, splat ? "Splat!" : held ? "spinning..." : "hold to spin  A: pause");
   }
 };
 

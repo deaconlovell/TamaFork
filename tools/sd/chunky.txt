@@ -17,3 +17,22 @@ c192
 j209
 c267
 p383
+# Redrawn with PixelLab (tools/art/sprite-redraw), then resized to match (2026-12-09):
+c146
+p150
+p319
+c004
+c006
+c011
+c017
+j026
+c031
+p031
+c032
+c033
+j033
+c034
+c037
+p044
+c046
+c049

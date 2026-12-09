@@ -14,7 +14,8 @@ OUT = os.path.join(HERE, '..', '..', 'firmware', 'tama', 'market_data.h')
 # keep in step with ART_* in items.cpp (the order is the index)
 NAMES = ['party_hat', 'top_hat', 'flower_crown', 'crown', 'sunglasses', 'heart_glasses', 'scarf', 'bow_tie',
          'gold_chain', 'painting', 'clock', 'toy_box', 'cactus', 'arcade', 'ball', 'plush', 'landscape',
-         'rug_pink', 'rug_rainbow', 'rug_sheep', 'rug_stars', 'rug_leafy', 'rug_checker', 'rug_kitty']
+         'rug_pink', 'rug_rainbow', 'rug_sheep', 'rug_stars', 'rug_leafy', 'rug_checker', 'rug_kitty',
+         'game_wheel', 'game_sword', 'game_coin', 'game_jelly', 'game_frog', 'game_spikeball', 'game_train']
 KEY = 0xF81F
 
 

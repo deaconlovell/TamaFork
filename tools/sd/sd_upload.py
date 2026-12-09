@@ -10,7 +10,8 @@ HD set lacks. Real animals (dex 1-325) and fantasy legends (326-385) are taken; 
 
 Over USB it first asks the board what is already on the card and skips files that
 are there at the right size, so an interrupted run picks up where it stopped.
-Pictures listed in chunky.txt are resized on the way (chunky_apply.py). A resized file
+Pictures with redrawn key poses in tools/art/sprite-redraw are rebuilt from them (redraw_build.py),
+then pictures listed in chunky.txt are resized on the way (chunky_apply.py). A resized file
 is the same size as before, so send changed ones again with --force, e.g. --force c001 j037.
 """
 import argparse, glob, gzip, os, re, struct, sys, time
@@ -55,7 +56,16 @@ def collect():
             if wanted(name) and name not in files:
                 files[name] = blob
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import chunky_apply
+    import chunky_apply, redraw_build
+    # pictures redrawn with PixelLab (4 key poses each, kept out of git) are rebuilt from their keys
+    keydir = os.path.join(ROOT, "tools", "art", "sprite-redraw")
+    redrawn = 0
+    for name in sorted(files):
+        base = name[len("animals/"):-len(".bin")]
+        if os.path.exists(os.path.join(keydir, "new_%s_0.png" % base)):
+            files[name] = redraw_build.build(files[name], keydir, base)
+            redrawn += 1
+    print(f"{redrawn} redrawn (tools/art/sprite-redraw)")
     chunky = chunky_apply.picked() & files.keys()
     for name in chunky:
         files[name] = chunky_apply.apply(files[name])

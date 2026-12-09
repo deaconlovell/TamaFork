@@ -87,9 +87,8 @@ struct CubeGame : Game {
   }
 
   void draw(Canvas &g, uint32_t t) override {
-    uint16_t bg = 0x3A6E;
-    if (fb) bg = fbRight ? 0x1B44 : 0x6086;
-    g.fillScreen(bg);
+    gameBg(g, GBG_CUBES, 0, fb ? (fbRight ? 0x07E0 : 0xF800) : 0);
+    g.fillRoundRect(6, 4, SCREEN_W - 12, 33, 8, 0x3186);   // so the top line reads over the toys
     uint32_t left = t < SESSION_MS ? SESSION_MS - t : 0;
     g.fillRoundRect(12, 10, SCREEN_W - 24, 8, 4, 0x2945);
     g.fillRoundRect(12, 10, (int)((SCREEN_W - 24) * left / SESSION_MS), 8, 4, left < 10000 ? col::WARN : 0x5E7F);
@@ -114,9 +113,9 @@ struct CubeGame : Game {
     textMid(g, 188, 262, 2, col::WHITE, ">");
     if (fb && !fbRight) {
       snprintf(buf, sizeof buf, "It was %d", answer);
-      textCentre(g, 222, 1, col::WHITE, buf);
+      textCentreOutlined(g, 222, 1, col::WHITE, 0x3007, buf);
     }
-    textCentre(g, 306, 1, 0xC618, "turn: count  click: answer");
+    textCentreOutlined(g, 306, 1, col::WHITE, 0x3007, "turn: count  click: answer");
   }
 };
 

@@ -61,3 +61,5 @@ The "place" tunes are traditional, public-domain melodies: *Twinkle, Twinkle*, *
 - Outdoor market square, day, dawn/dusk and night (`tools/art/outdoor/`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)
 - Market items: accessories and room decor (`tools/art/market/`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)
 - Market shop interior and shelf (`tools/art/store/`) and the rugs (`tools/art/market/rug_*.png`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)
+- Carnival game backgrounds (`tools/art/games/`) and pieces (`tools/art/market/game_*.png`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)
+- Redrawn creature poses (kept out of the repository, `tools/art/sprite-redraw/`) made with PixelLab's edit tool from the HD Fauna Pals sprites, for personal use under both licences

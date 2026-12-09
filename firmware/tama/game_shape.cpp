@@ -163,7 +163,8 @@ struct ShapeGame : Game {
   }
 
   void draw(Canvas &g, uint32_t t) override {
-    g.fillScreen(done ? 0x1B44 : 0x5A73);
+    gameBg(g, GBG_SHAPE, 0, done ? 0x07E0 : 0);
+    g.fillRoundRect(6, 4, SCREEN_W - 12, 33, 8, 0x3186);   // so the top line reads over the wall
     uint32_t left = t < SESSION_MS ? SESSION_MS - t : 0;
     g.fillRoundRect(12, 10, SCREEN_W - 24, 8, 4, 0x2945);
     g.fillRoundRect(12, 10, (int)((SCREEN_W - 24) * left / SESSION_MS), 8, 4, left < 10000 ? col::WARN : 0xFBB5);
@@ -192,8 +193,8 @@ struct ShapeGame : Game {
           g.fillRect(px, py, CELL, CELL, 0x3007);
           g.fillRect(px + 1, py + 1, CELL - 2, CELL - 2, COLS[k]);
         } else {
-          g.fillRect(px, py, CELL, CELL, 0xFFBA);
-          g.drawRect(px, py, CELL, CELL, 0xA514);
+          g.drawRect(px, py, CELL, CELL, 0xE73C);   // chalk on the blackboard
+          g.drawRect(px + 1, py + 1, CELL - 2, CELL - 2, 0x8C92);
         }
       }
     // the tray: two rows of three
@@ -205,7 +206,7 @@ struct ShapeGame : Game {
       g.fillRoundRect(x + 3 + shake, y + 3, 62, 54, 6, on ? col::GOLD : 0x7BCF);
       if (!used[i]) drawPiece(g, tray[i], x + 34 + shake, y + 30, 12, on ? 0xFB56 : 0xDEFB);
     }
-    textCentre(g, 306, 1, 0xC618, "A: pause");
+    textCentreOutlined(g, 306, 1, col::WHITE, 0x3007, "A: pause");
   }
 };
 const uint16_t ShapeGame::COLS[6] = {0xFB56, 0x4C9F, 0x2E6A, 0xFEA0, 0xB61F, 0xFC60};
