@@ -1,0 +1,365 @@
+#include "checkin.h"
+#include "hal.h"
+#include "clock.h"
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+// Check-ins from 2024 (so older data can be brought in) for 16 years: a year a file,
+// /checkin/YYYY.bin, 366 records, record n = day n of that year.
+static const int FIRST_YEAR = 2024, YEARS = 16, PER_YEAR = 366;
+static CheckIn *days = nullptr;   // YEARS * PER_YEAR records
+static uint32_t version = 1;
+
+static int yearOf(int32_t day, int &yday) {
+  for (int y = FIRST_YEAR; y < FIRST_YEAR + YEARS; y++) {
+    int32_t d0 = dayNumber(y, 1, 1), d1 = dayNumber(y + 1, 1, 1);
+    if (day >= d0 && day < d1) { yday = day - d0; return y; }
+  }
+  return -1;
+}
+static CheckIn *slot(int32_t day) {
+  int yd, y = yearOf(day, yd);
+  if (y < 0 || !days) return nullptr;
+  return &days[(y - FIRST_YEAR) * PER_YEAR + yd];
+}
+static void path(int y, char *buf, size_t n) { snprintf(buf, n, "/checkin/%d.bin", y); }
+
+void checkinLoad() {
+  if (!days) days = (CheckIn *)hal_big_alloc(sizeof(CheckIn) * YEARS * PER_YEAR);
+  memset(days, 0, sizeof(CheckIn) * YEARS * PER_YEAR);
+  int n = 0;
+  for (int y = FIRST_YEAR; y < FIRST_YEAR + YEARS; y++) {
+    char p[32];
+    path(y, p, sizeof p);
+    size_t got = hal_data_read(p, &days[(y - FIRST_YEAR) * PER_YEAR], sizeof(CheckIn) * PER_YEAR);
+    for (size_t i = 0; i < got / sizeof(CheckIn); i++) n += days[(y - FIRST_YEAR) * PER_YEAR + i].logged == 1;
+  }
+  version++;
+  hal_log("[checkin] %d days loaded\n", n);
+}
+
+bool checkinGet(int32_t day, CheckIn &out) {
+  CheckIn *s = slot(day);
+  if (s && s->logged == 1) { out = *s; return true; }
+  memset(&out, 0, sizeof out);
+  return false;
+}
+
+void checkinPut(int32_t day, const CheckIn &c) {
+  if (!days) checkinLoad();
+  int yd, y = yearOf(day, yd);
+  if (y < 0) return;
+  days[(y - FIRST_YEAR) * PER_YEAR + yd] = c;
+  days[(y - FIRST_YEAR) * PER_YEAR + yd].logged = 1;
+  char p[32];
+  path(y, p, sizeof p);
+  if (!hal_data_write(p, &days[(y - FIRST_YEAR) * PER_YEAR], sizeof(CheckIn) * PER_YEAR))
+    hal_log("[checkin] could not save %s\n", p);
+  version++;
+}
+
+void checkinClearAll() {
+  if (!days) checkinLoad();
+  memset(days, 0, sizeof(CheckIn) * YEARS * PER_YEAR);
+  version++;
+}
+
+void checkinErase(int32_t day) {
+  int yd, y = yearOf(day, yd);
+  if (y < 0 || !days) return;
+  memset(&days[(y - FIRST_YEAR) * PER_YEAR + yd], 0, sizeof(CheckIn));
+  char p[32];
+  path(y, p, sizeof p);
+  hal_data_write(p, &days[(y - FIRST_YEAR) * PER_YEAR], sizeof(CheckIn) * PER_YEAR);
+  version++;
+}
+
+uint32_t checkinVersion() { return version; }
+
+PetMood checkinFeeling(const CheckIn &c) {
+  int n[MOOD_COUNT] = {};
+  for (int i = 0; i < CK_ITEM_COUNT; i++)
+    if (ckHas(c, i) && CK_ITEMS[i].feeling < MOOD_COUNT) n[CK_ITEMS[i].feeling]++;
+  static const PetMood order[] = {MOOD_SAD, MOOD_ANXIOUS, MOOD_ANGRY, MOOD_STRESSED, MOOD_TIRED, MOOD_MEH,
+                                  MOOD_BORED, MOOD_LOVED, MOOD_EXCITED, MOOD_GRATEFUL, MOOD_CALM, MOOD_HAPPY};
+  PetMood best = MOOD_NONE;
+  int most = 0;
+  for (PetMood m : order)
+    if (n[m] > most) { most = n[m]; best = m; }
+  return best;
+}
+
+// ------------------------------------------------------------- learning (spec 13.2)
+const char *const PHASE_NAMES[] = {"", "Menstrual", "Follicular", "Ovulatory", "Luteal"};
+
+static bool bleeding(int32_t d) { CheckIn *s = slot(d); return s && s->logged == 1 && s->flow >= 2; }
+// a sign of ovulation that day: egg-white discharge, ovulation pain, mid-cycle spotting
+static bool ovSign(int32_t d) {
+  CheckIn *s = slot(d);
+  return s && s->logged == 1 && (s->discharge == 5 || ckHas(*s, CK_OVPAIN) || ckHas(*s, CK_MIDSPOT));
+}
+
+static const int MAXP = 200;
+static int32_t pStart[MAXP], pEnd[MAXP];
+static int nP = 0;
+
+// Periods up to `today`: runs of bleeding days, one-day gaps allowed; a run within 10 days of the
+// last one's end belongs to it.
+static void findPeriods(int32_t today) {
+  nP = 0;
+  int32_t first = dayNumber(FIRST_YEAR, 1, 1);
+  for (int32_t d = first; d <= today; d++) {
+    if (!bleeding(d)) continue;
+    if (nP && d - pEnd[nP - 1] <= 2) { pEnd[nP - 1] = d; continue; }   // same run (a one-day gap)
+    if (nP && d - pEnd[nP - 1] < 10) { pEnd[nP - 1] = d; continue; }   // too soon: still that period
+    if (nP == MAXP) { memmove(pStart, pStart + 1, sizeof pStart - sizeof pStart[0]); memmove(pEnd, pEnd + 1, sizeof pEnd - sizeof pEnd[0]); nP--; }
+    pStart[nP] = d;
+    pEnd[nP] = d;
+    nP++;
+  }
+}
+
+static int icmp(const void *a, const void *b) { return *(const int *)a - *(const int *)b; }
+
+// The weighted average of the last (up to) 6 values, newest weighs most; outliers more than 7 from the
+// median dropped once there are 3 or more. spread = the weighted spread, rounded.
+static bool learn(const int *v, int n, int &avg, int &spread) {
+  if (n <= 0) return false;
+  if (n > 6) { v += n - 6; n = 6; }
+  int s[6];
+  memcpy(s, v, n * sizeof(int));
+  qsort(s, n, sizeof(int), icmp);
+  int med = s[n / 2];
+  float sw = 0, sx = 0;
+  for (int i = 0; i < n; i++) {
+    if (n >= 3 && abs(v[i] - med) > 7) continue;
+    float w = i + 1;
+    sw += w;
+    sx += w * v[i];
+  }
+  if (sw == 0) return false;
+  float m = sx / sw, var = 0;
+  for (int i = 0; i < n; i++) {
+    if (n >= 3 && abs(v[i] - med) > 7) continue;
+    var += (i + 1) * (v[i] - m) * (v[i] - m);
+  }
+  avg = (int)(m + 0.5f);
+  float sd = 0;
+  if (var > 0) { sd = var / sw; float r = sd; for (int k = 0; k < 20; k++) r = 0.5f * (r + sd / r); sd = r; }
+  spread = (int)(sd + 0.5f);
+  return true;
+}
+
+static CycleInfo info;
+static int32_t infoDay = -1;
+static uint32_t infoVer = 0;
+
+static void computeInfo(int32_t today) {
+  CycleInfo c;
+  memset(&c, 0, sizeof c);
+  findPeriods(today);
+  c.cycleLen = 28;
+  c.periodLen = 5;
+  c.luteal = 14;
+  c.spread = 3;
+  c.known = nP > 0;
+  // cycle and period lengths
+  int lens[MAXP], nl = 0, plen[MAXP], np = 0, lut[MAXP], nlu = 0;
+  for (int i = 0; i + 1 < nP; i++) {
+    int L = pStart[i + 1] - pStart[i];
+    if (L >= 15 && L <= 60) lens[nl++] = L;
+  }
+  for (int i = 0; i < nP; i++) {
+    bool ongoing = i == nP - 1 && today - pEnd[i] <= 1;
+    int L = pEnd[i] - pStart[i] + 1;
+    if (!ongoing && L >= 2 && L <= 10) plen[np++] = L;
+  }
+  int a, sp;
+  if (learn(lens, nl, a, sp)) { c.cycleLen = a; c.spread = nl >= 2 ? (sp < 1 ? 1 : sp) : 3; }
+  if (learn(plen, np, a, sp)) c.periodLen = a;
+  c.cycles = nl;
+  // the luteal length, from cycles where ovulation showed itself
+  for (int i = 0; i + 1 < nP; i++) {
+    int L = pStart[i + 1] - pStart[i];
+    if (L < 15 || L > 60) continue;
+    int expect = L - 14, seen = -1;
+    for (int k = expect - 5; k <= expect + 3; k++)
+      if (k > 0 && ovSign(pStart[i] + k)) seen = k;
+    if (seen > 0 && L - seen - 1 >= 9 && L - seen - 1 <= 18) lut[nlu++] = L - seen - 1;  // days after ovulation
+  }
+  if (learn(lut, nlu, a, sp)) c.luteal = a;
+  if (!c.known) { info = c; return; }
+
+  int32_t start = pStart[nP - 1];
+  c.cycleDay = today - start + 1;
+  c.ovDay = c.cycleLen - c.luteal;
+  if (c.ovDay < c.periodLen + 2) c.ovDay = c.periodLen + 2;
+  // this cycle's own signs move ovulation (0-based offsets from the start)
+  for (int k = c.ovDay - 1 - 5; k <= c.ovDay - 1 + 3; k++)
+    if (k > 0 && start + k <= today && ovSign(start + k)) { c.ovDay = k + 1; c.ovSeen = true; }
+  int len = c.ovSeen ? c.ovDay + c.luteal : c.cycleLen;
+  bool inPeriod = today - pEnd[nP - 1] <= 1 && c.cycleDay <= 10;
+  int menEnd = inPeriod ? (c.cycleDay > c.periodLen ? c.cycleDay : c.periodLen) : c.periodLen;
+  int ovStart = c.ovDay - 1, lutStart = c.ovDay + 2;
+  if (ovStart <= menEnd) ovStart = menEnd + 1;
+  if (lutStart <= ovStart) lutStart = ovStart + 1;
+  c.ring[0] = menEnd + 1;
+  c.ring[1] = ovStart;
+  c.ring[2] = lutStart;
+  c.ring[3] = len;
+  int cd = c.cycleDay;
+  c.periodIn = len + 1 - cd;
+  if (c.periodIn < 0) { c.lateBy = -c.periodIn; c.periodIn = 0; }
+  if (c.periodIn == 0 && !c.lateBy && !inPeriod) c.lateBy = 0;
+  c.periodLo = c.periodIn - c.spread;
+  if (c.periodLo < 0) c.periodLo = 0;
+  c.periodHi = c.periodIn + c.spread;
+  if (cd <= menEnd) {
+    c.phase = PH_MENSTRUAL; c.phaseDay = cd; c.phaseLen = menEnd;
+    c.nextPhase = ovStart > menEnd + 1 ? PH_FOLLICULAR : PH_OVULATORY; c.nextIn = menEnd + 1 - cd;
+  } else if (cd < ovStart) {
+    c.phase = PH_FOLLICULAR; c.phaseDay = cd - menEnd; c.phaseLen = ovStart - menEnd - 1;
+    c.nextPhase = PH_OVULATORY; c.nextIn = ovStart - cd;
+  } else if (cd < lutStart) {
+    c.phase = PH_OVULATORY; c.phaseDay = cd - ovStart + 1; c.phaseLen = lutStart - ovStart;
+    c.nextPhase = PH_LUTEAL; c.nextIn = lutStart - cd;
+  } else {
+    c.phase = PH_LUTEAL; c.phaseDay = cd - lutStart + 1; c.phaseLen = len - lutStart + 1;
+    if (c.phaseDay > c.phaseLen) c.phaseLen = c.phaseDay;
+    c.nextPhase = PH_MENSTRUAL; c.nextIn = c.periodIn;
+  }
+  c.fertileFrom = c.ovDay - 5 - cd;
+  c.fertileTo = c.ovDay + 1 - cd;
+  info = c;
+}
+
+const CycleInfo &cycleInfo(int32_t today) {
+  if (!days) checkinLoad();
+  if (today != infoDay || version != infoVer) {
+    computeInfo(today);
+    infoDay = today;
+    infoVer = version;
+  }
+  return info;
+}
+
+// ------------------------------------------------------------- patterns (spec 13.3)
+static const int NTHINGS = CK_ITEM_COUNT + MOOD_COUNT;
+static Pattern pats[NTHINGS];
+static int nPats = 0;
+static int32_t patDay = -1;
+static uint32_t patVer = 0;
+
+static uint64_t bitsS[NTHINGS][6], bitsE[NTHINGS][6];
+static uint16_t thingDays[NTHINGS];
+
+static void computePatterns(int32_t today) {
+  nPats = 0;
+  findPeriods(today);
+  int nc = nP - 1;    // complete cycles
+  if (nc < 3) return;
+  int first = nc > 6 ? nc - 6 : 0;
+  int of = nc - first, logged = 0;
+  memset(bitsS, 0, sizeof bitsS);
+  memset(bitsE, 0, sizeof bitsE);
+  memset(thingDays, 0, sizeof thingDays);
+  for (int i = first; i < nc; i++) {
+    int L = pStart[i + 1] - pStart[i];
+    if (L > 64) continue;
+    for (int k = 0; k < L; k++) {
+      CheckIn *s = slot(pStart[i] + k);
+      if (!s || s->logged != 1) continue;
+      logged++;
+      PetMood f = checkinFeeling(*s);
+      for (int t = 0; t < NTHINGS; t++) {
+        if (!(t < CK_ITEM_COUNT ? ckHas(*s, t) : f == t - CK_ITEM_COUNT)) continue;
+        thingDays[t]++;
+        bitsS[t][i - first] |= 1ULL << k;          // bit 0: the first day of the period
+        bitsE[t][i - first] |= 1ULL << (L - k - 1);  // bit 0: the day before the next period
+      }
+    }
+  }
+  for (int t = 0; t < NTHINGS; t++) {
+    if (thingDays[t] < 3 || thingDays[t] * 2 > logged) continue;   // rare, or nearly every day: not a pattern
+    Pattern best = {};
+    for (int end = 1; end >= 0; end--)   // ties go to "before your period"
+      for (int lo = 0; lo < 40; lo++) {
+        uint64_t win = 7ULL << lo;
+        int hits = 0;
+        for (int i = 0; i < of; i++) hits += ((end ? bitsE[t][i] : bitsS[t][i]) & win) != 0;
+        if (hits > best.hits) {
+          best.item = t < CK_ITEM_COUNT ? t : PAT_FEELING + t - CK_ITEM_COUNT;
+          best.fromEnd = end;
+          best.lo = lo + 1;
+          best.hi = lo + 3;
+          best.hits = hits;
+          best.of = of;
+        }
+      }
+    if (best.hits >= 3 && best.hits * 10 >= best.of * 6) pats[nPats++] = best;
+  }
+}
+
+int cyclePatterns(int32_t today, const Pattern *&out) {
+  if (!days) checkinLoad();
+  if (today != patDay || version != patVer) {
+    computePatterns(today);
+    patDay = today;
+    patVer = version;
+  }
+  out = pats;
+  return nPats;
+}
+
+int cycleComingUp(int32_t today, Pattern *out, int max) {
+  const Pattern *p;
+  int n = cyclePatterns(today, p), got = 0;
+  const CycleInfo &c = cycleInfo(today);
+  if (!c.known) return 0;
+  for (int i = 0; i < n && got < max; i++) {
+    bool due = false;
+    for (int k = 0; k <= 3 && !due; k++) {
+      int v = p[i].fromEnd ? c.periodIn - k : c.cycleDay + k;   // days before the period / cycle day
+      if (p[i].fromEnd && c.lateBy) v = 0;
+      due = v >= p[i].lo && v <= p[i].hi;
+    }
+    if (due) out[got++] = p[i];
+  }
+  return got;
+}
+
+const char *patternName(const Pattern &p) {
+  static char buf[32];
+  if (p.item >= PAT_FEELING) {
+    snprintf(buf, sizeof buf, "Feeling %s", MOOD_NAMES[p.item - PAT_FEELING]);
+    return buf;
+  }
+  return CK_ITEMS[p.item].full;
+}
+
+void patternWhen(const Pattern &p, char *buf, int n) {
+  if (p.fromEnd) snprintf(buf, n, "%d-%d days before period", p.lo, p.hi);
+  else snprintf(buf, n, "Cycle days %d-%d", p.lo, p.hi);
+}
+
+void patternText(const Pattern &p, char *buf, int n) {
+  if (p.fromEnd) snprintf(buf, n, "%d-%d days before your period: %d of %d cycles", p.lo, p.hi, p.hits, p.of);
+  else snprintf(buf, n, "Cycle days %d-%d: %d of %d cycles", p.lo, p.hi, p.hits, p.of);
+}
+
+// ------------------------------------------------------------- settings
+static CycleCfg cfg;
+static bool cfgLoaded = false;
+CycleCfg &cycleCfg() {
+  if (!cfgLoaded) {
+    cfgLoaded = true;
+    if (!(hal_load("cyclecfg", &cfg, sizeof cfg) == sizeof cfg && cfg.version == 1)) {
+      cfg.version = 1;
+      cfg.fertility = 0;
+      cfg.remindMin = 18 * 60 + 30;
+    }
+  }
+  return cfg;
+}
+void cycleCfgSave() { hal_save("cyclecfg", &cycleCfg(), sizeof cfg); }

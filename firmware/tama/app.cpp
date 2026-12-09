@@ -1,5 +1,6 @@
 #include "app.h"
 #include "screens.h"
+#include "checkin_ui.h"
 #include "settings.h"
 #include "ui.h"
 #include "pet.h"
@@ -223,9 +224,10 @@ void app_setup() {
   settingsLoad();
   petBegin();
   habitsBegin(now, false);
+  checkinLoad();
   zoomLevels[0] = scrFloorPlan;
   zoomLevels[1] = scrHome;
-  zoomLevels[2] = scrMood;
+  zoomLevels[2] = scrCycle;
   depth = 0;
   zoomIdx = 1;
   app_push(scrHome);

@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "checkin_ui.h"
 #include "fonts_data.h"
 #include "icons_data.h"
 #include "app.h"
@@ -153,6 +154,12 @@ void drawHud(Canvas &g) {
     if (need != HABIT_NONE) snprintf(s, sizeof s, settings.clock24 ? "%02d:%02d" : "%d:%02d", h, t.mi);
     else snprintf(s, sizeof s, settings.clock24 ? "%02d:%02d %02d/%02d" : "%d:%02d %02d/%02d", h, t.mi, t.mo, t.d);
     textRight(g, SCREEN_W - CORNER, 6, 1, col::WHITE, s);
+    // the phase ring, for those in the know (spec 13.4)
+    int32_t today = checkinTodayDay();
+    if (today >= 0) {
+      const CycleInfo &ci = cycleInfo(today);
+      if (ci.known) drawPhaseRing(g, SCREEN_W - CORNER - textW(s, 1) - 12, 10, 7, 3, ci);
+    }
   } else {
     textRight(g, SCREEN_W - CORNER, 6, 1, col::WARN, "set clock");
   }

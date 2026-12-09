@@ -1,4 +1,5 @@
 #include "screens.h"
+#include "checkin_ui.h"
 #include "settings.h"
 #include "ui.h"
 #include "pet.h"
@@ -203,7 +204,7 @@ struct HomeScreen : Screen {
   uint8_t act = ACT_IDLE;
   uint32_t actStart = 0, actUntil = 0, lastT = 0, lastPrep = 0;
   float x = SCREEN_W / 2, targetX = SCREEN_W / 2;
-  int lastFrame = -1, lastX = -1, lastWave = -1;
+  int lastFrame = -1, lastX = -1, lastWave = -1, lastCloud = -2;
 
   HomeScreen() : Screen("Home") {}
   bool event(Ev e) override {
@@ -279,6 +280,8 @@ struct HomeScreen : Screen {
     int f = s.frameAt(act, now - actStart) + act * 32;
     if (f != lastFrame || (int)x != lastX) { lastFrame = f; lastX = (int)x; return true; }
     if ((habitSmelly() || habitDue(HABIT_TEETH)) && (int)(now / 120) != lastWave) { lastWave = (int)(now / 120); return true; }  // stink moves
+    int cloud = cloudIcon(now);
+    if (cloud != lastCloud) { lastCloud = cloud; return true; }   // a cloud comes or goes
     return false;
   }
 
@@ -294,6 +297,15 @@ struct HomeScreen : Screen {
         g.drawPixel(bx + dx + 1, GROUND - 70 - y, 0x2585);
       }
     }
+  }
+  // With no need showing: the check-in nudge after the reminder time (spec 12.3), or now and then
+  // (5 s in every 45) the face of today's strongest feeling. -1 = no cloud.
+  int cloudIcon(uint32_t now) {
+    if (checkinNudgeDue()) return CKI_NUDGE;
+    CheckIn c;
+    if ((now / 1000) % 45 >= 5 || !checkinToday(c)) return -1;
+    PetMood f = checkinFeeling(c);
+    return f == MOOD_NONE ? -1 : ckFaceIcon(f);
   }
   // Little green puffs of bad breath drifting up from the pet's head: teeth are due (spec 5.4).
   void drawBreath(Canvas &g, int cx) {
@@ -312,7 +324,7 @@ struct HomeScreen : Screen {
     }
   }
   // A thought cloud with the most pressing need (spec 10), joined to the pet by little puffs.
-  void drawBubble(Canvas &g, int cx, HabitID h) {
+  void drawBubble(Canvas &g, int cx, HabitID h, int ckIcon = -1) {
     int ccx = cx + 50, ccy = GROUND - 142 + (int)((lastT / 400) % 2);  // a slow bob
     if (ccx + 34 > SCREEN_W) ccx = SCREEN_W - 34;
     if (ccx - 34 < 0) ccx = 34;
@@ -327,7 +339,8 @@ struct HomeScreen : Screen {
       g.fillCircle(px, py, r + 1, col::MID);
       g.fillCircle(px, py, r, col::WHITE);
     }
-    drawHabitIcon(g, h, ccx, ccy + 2, 16);  // the big icon
+    if (ckIcon >= 0) drawCkIcon(g, ckIcon, ccx, ccy + 2);
+    else drawHabitIcon(g, h, ccx, ccy + 2, 16);  // the big icon
   }
 
   void draw(Canvas &g) override {
@@ -370,6 +383,10 @@ struct HomeScreen : Screen {
       // while it pulls a need face, the cloud shows the need behind that face
       HabitID need = act == habitFaceAction() ? habitFaceNeed() : habitTopNeed();
       if (need != HABIT_NONE && act != ACT_SLEEP) drawBubble(g, (int)x, need);
+      else if (act != ACT_SLEEP && !petAsleep()) {
+        int icon = cloudIcon(lastT);
+        if (icon >= 0) drawBubble(g, (int)x, HABIT_NONE, icon);
+      }
     } else {
       drawEgg(g, SCREEN_W / 2, GROUND, 0, 0);
       if (petAlive() && !petNeedsHatch()) {
@@ -1661,19 +1678,6 @@ void zoomHide() {
 
 void zoomTransition(bool in) { zoomGlide(in ? 0 : 1, in ? 1 : 0); }
 
-// ---------------------------------------------------------------- zoomed in (step 5)
-struct PlaceholderScreen : Screen {
-  const char *what, *when;
-  PlaceholderScreen(const char *t, const char *w, const char *n) : Screen(t), what(w), when(n) {}
-  void draw(Canvas &g) override {
-    drawTitle(g, title);
-    textCentre(g, 120, 2, col::WHITE, what);
-    textCentre(g, 150, 2, col::GREY, when);
-    drawKeys(g, "click", "hold + turn: zoom", "A", "home");
-  }
-};
-static PlaceholderScreen mood("Mood & cycle", "Forms go here", "(step 5)");
-
 // ---------------------------------------------------------------- Settings > Habits
 // ---- The wooden sign (menu style D), for the Attic and its pages: planks hung from a hook by a
 // rope, one plank a row. The board is longer than the screen and slides up as the choice moves down.
@@ -1927,9 +1931,57 @@ struct ResetScreen : Screen {
   }
 } resetScreen;
 
+// ---------------------------------------------------------------- Attic > Cycle (spec 12.2, 12.3, 13.1)
+struct CycleSettingsScreen : Screen {
+  enum { FERTILE, REMIND, HISTORY, COUNT };
+  int sel = 0;
+  bool editing = false;
+  WoodSign sign{COUNT, 34, 40};
+  CycleSettingsScreen() : Screen("Cycle settings") {}
+  int backdropDim() const override { return 90; }
+  void enter() override { sel = 0; editing = false; sign.reset(); }
+  void leave() override { cycleCfgSave(); }
+  bool animate(uint32_t now) override { return sign.animate(now, sel); }
+  bool event(Ev e) override {
+    CycleCfg &c = cycleCfg();
+    if (editing) {
+      if (e == EV_CW || e == EV_CCW) {   // Off, then 17:00 .. 23:00 in half hours
+        int m = c.remindMin == 0xFFFF ? 16 * 60 + 30 : c.remindMin;
+        m += e == EV_CW ? 30 : -30;
+        c.remindMin = m < 17 * 60 ? 0xFFFF : m > 23 * 60 ? 23 * 60 : m;
+        return true;
+      }
+      if (e == EV_CLICK || e == EV_A) { editing = false; cycleCfgSave(); return true; }
+      return e == EV_B;
+    }
+    if (e == EV_CW || e == EV_CCW) { sel = (sel + COUNT + (e == EV_CW ? 1 : -1)) % COUNT; return true; }
+    if (e == EV_CLICK) {
+      if (sel == FERTILE) { c.fertility = !c.fertility; cycleCfgSave(); }
+      else if (sel == REMIND) editing = true;
+      else app_push(scrCkHistory);
+      return true;
+    }
+    return false;
+  }
+  void draw(Canvas &g) override {
+    if (!app_backdrop()) drawBackdrop(g, R_ATTIC, backdropDim());
+    const CycleCfg &c = cycleCfg();
+    char v[16];
+    if (c.remindMin == 0xFFFF) snprintf(v, sizeof v, "off");
+    else snprintf(v, sizeof v, "%02d:%02d", c.remindMin / 60, c.remindMin % 60);
+    int y = sign.begin(g, "Cycle", "Check-in and dashboard");
+    sign.row(g, y, FERTILE, sel == FERTILE, false, "Fertility info", c.fertility ? "on" : "off");
+    sign.row(g, y += sign.rowH, REMIND, sel == REMIND, editing, "Reminder", v);
+    sign.row(g, y += sign.rowH, HISTORY, sel == HISTORY, false, "History", ">");
+    sign.foot(g, y + sign.rowH, "Check-ins stay on", "this device");
+    if (editing) drawKeys(g, "turn", "change", "click", "done");
+    else drawKeys(g, "turn", "move", "click", "change", "A", "back");
+  }
+} cycleSettingsScreen;
+
 // ---------------------------------------------------------------- Settings
 struct SettingsScreen : Screen {
-  enum { NAME, HABITS, BRIGHT, SLEEP, BKEY, CLOCK, SETTIME, ABOUT, RESET, COUNT };
+  enum { NAME, HABITS, BRIGHT, SLEEP, BKEY, CLOCK, SETTIME, CYCLE, ABOUT, RESET, COUNT };
   int sel = 0;
   bool editing = false;
   SettingsScreen() : Screen("Attic: Settings") {}
@@ -1962,6 +2014,7 @@ struct SettingsScreen : Screen {
       if (sel == SETTIME) app_push(scrSetClock);
       else if (sel == NAME) { if (petAlive()) { nameRenaming = true; app_push(scrName); } }
       else if (sel == HABITS) app_push(&habitListScreen);
+      else if (sel == CYCLE) app_push(&cycleSettingsScreen);
       else if (sel == ABOUT) app_push(&aboutScreen);
       else if (sel == RESET) app_push(&resetScreen);
       else editing = true;
@@ -1984,6 +2037,7 @@ struct SettingsScreen : Screen {
     sign.row(g, y += R, BKEY, sel == BKEY, editing, "B button", B_ACTION_NAMES[settings.bAction]);
     sign.row(g, y += R, CLOCK, sel == CLOCK, editing, "Clock", settings.clock24 ? "24 h" : "12 h");
     sign.row(g, y += R, SETTIME, sel == SETTIME, false, "Date & time", ">");
+    sign.row(g, y += R, CYCLE, sel == CYCLE, false, "Cycle", ">");
     sign.row(g, y += R, ABOUT, sel == ABOUT, false, "About", ">");
     sign.row(g, y += R, RESET, sel == RESET, false, "Reset settings", ">");
     char bat[32];
@@ -2233,7 +2287,6 @@ struct SetupScreen : Screen {
 
 Screen *scrHome = &homeScreen;
 Screen *scrFloorPlan = &floorPlan;
-Screen *scrMood = &mood;
 Screen *scrSettings = &settingsScreen;
 Screen *scrSetClock = &setClockScreen;
 Screen *scrStatus = &statusScreen;

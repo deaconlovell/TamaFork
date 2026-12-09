@@ -4,7 +4,6 @@
 
 extern Screen *scrHome;       // the pet and the time
 extern Screen *scrFloorPlan;  // zoomed out: the rooms (Attic = Settings; the rest arrive in step 4)
-extern Screen *scrMood;       // zoomed in: mood and cycle forms (step 5)
 extern Screen *scrSettings;   // in the Attic
 extern Screen *scrSetClock;
 extern Screen *scrStatus;     // click on Home: the pet and today at a glance

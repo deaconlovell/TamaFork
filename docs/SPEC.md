@@ -36,6 +36,7 @@ Items marked **[LATER]** are planned but out of scope for the first builds.
 | 21 | Face priority | An active need's face **wins over** the logged mood; the mood shows when nothing is due. | §7.4 |
 | 22 | Sleep timer end | When the bedroom sleep time runs out the pet wakes (and `wakeTime` is recorded) but **the screen stays off**; the next input shows Home. An early wake by any button works as before. | §6.4 |
 | 23 | Stage names | The three stages are called **Baby** (days 1–10), **Little guy** (11–20) and **Adult** (21–30) everywhere (was cub / juvenile / adult). | §7, §14 |
+| 24 | Daily check-in | The mood and cycle forms become **one daily check-in** of symbol tiles (bleeding, discharge, body and mind categories, then their items), and the zoomed-in view becomes a **cycle dashboard** that learns the phases, predicts the next period, finds Ber's own symptom patterns and explains "why you might feel this way". Fertility info is off by default. | §12, §13, §14.13, §14.14 |
 
 ## Table of contents
 0. How to use this spec
@@ -50,8 +51,8 @@ Items marked **[LATER]** are planned but out of scope for the first builds.
 9. Habits (all definitions and need logic)
 10. Need bubbles, priority and screen effects
 11. Scoring, overlays and the end-of-cycle sequence
-12. Mood system
-13. Cycle (period) tracking
+12. Daily check-in
+13. Cycle dashboard and learning
 14. Screens: full inventory and behaviour
 15. Navigation map and transitions
 16. Currency, highscores and leaderboards
@@ -601,49 +602,78 @@ Thresholds are inclusive. 40% < score < 80% is neutral.
 
 ---
 
-## 12. Mood system
+## 12. Daily check-in **[CHANGED: replaces the mood form and cycle form, decision 24]**
 
-### 12.1 The 12 moods
-| MoodID | Label | Icon |
-|---|---|---|
-| MOOD_HAPPY | Happy | 😊 |
-| MOOD_SAD | Sad | 😢 |
-| MOOD_ANGRY | Angry | 😠 |
-| MOOD_ANXIOUS | Anxious | 😰 |
-| MOOD_CALM | Calm | 😌 |
-| MOOD_EXCITED | Excited | 🤩 |
-| MOOD_TIRED | Tired | 😴 |
-| MOOD_BORED | Bored | 😑 |
-| MOOD_GRATEFUL | Grateful | 🙏 |
-| MOOD_STRESSED | Stressed | 😤 |
-| MOOD_LOVED | Loved | 🥰 |
-| MOOD_MEH | Meh | 😶 |
-The emoji are references only. Draw them as small pixel icons (no emoji font on the device).
+One check-in per day (the 04:00 day), editable until the day rolls over. It walks screens of **tiles** (layout H: 3 across,
+symbol icons, the focused tile's full text in a strip above the keys). **Every tile is on/off** (no strengths), and every
+screen is **multi-select** except where noted. The table of items lives in `tools/art/checkin_items.py`, which generates
+`firmware/tama/checkin_items.h` and the PixelLab icon prompts.
 
-### 12.2 Logging
-- Zoom in from Home (hold + rotate CW) to reach the Mood Form (§14.13). There's no limit on entries per day.
-- Each entry stores the mood, the day of the cycle, the calendar date and the minutes since midnight.
-- Logging updates the pet's current face immediately.
-- After logging, if cycle tracking is enabled and **today has no cycle entry**, prompt "Log cycle data too?
-  [Yes / Skip]".
+### 12.1 The walk
+1. **Bleeding** (single choice): None / Spotting / Light / Medium / Heavy / Flooding. Picking anything but None pops up
+   more tiles on the same screen: clots, big clots (larger than a quarter), brown or dark blood, after sex, mid-cycle spotting.
+2. **Discharge** (single choice): None / Dry / Sticky / Creamy / Watery / Egg-white.
+3. **Body**: pick the categories that apply today: Pain, Head, Digestion, Appetite, Breasts & chest, Swelling, Skin & hair,
+   Energy & sleep, Temperature, Muscles & joints, Mouth & nose, Intimate, Flare-ups, Other.
+4. **Mind**: Mood, Anxiety, Thinking, Self-image, Social, Motivation, Senses, Serious, Conditions (PME).
+5. **One screen per category picked** in steps 3–4, with that category's item tiles.
+6. Save → "Checked in!" with the strongest feeling's face (§12.3) → the dashboard.
+- The last tile of each screen is **Next** (**Save** on the last screen). A = previous screen (on the first screen: leave
+  without saving). B = save now and skip the rest.
+- † and ⚠️ items from Ber's list are treated like any other item. No warnings and no crisis card (personal use).
+- "Period came early, late or was missed" is not a tile: the dashboard works it out.
+- Basal temperature is not logged.
 
----
+### 12.2 Past days
+- The dashboard's **Past days** row lists the last 7 days (ticked when checked in); click one to fill in or change it.
+- Anything older: Attic → Cycle → **History**, a month calendar (days coloured by bleeding, a dot when checked in).
+  Click a day to view and edit its check-in.
 
-## 13. Cycle (period) tracking
+### 12.3 Feelings and the pet
+- Mind items (and fatigue) map to the **12 core feelings** (§7.4 moods). The feeling with the most items ticked today wins
+  (ties go to the order Sad, Anxious, Angry, Stressed, Tired, Meh, Bored, Loved, Excited, Grateful, Calm, Happy). It sets the
+  pet's logged mood (§7.4) and **every so often the pet's thought cloud shows that feeling's face** when no need is showing.
+- **Nudge:** from the reminder time (default **18:30**, Attic → Cycle) until the day rolls over, if today has no check-in,
+  the pet's thought cloud shows a **checkbox** (after any habit need).
 
-- Enabled or disabled in onboarding and settings. When disabled, the cycle form and its prompts are hidden.
-- **One entry per calendar day.** Fields:
-  - **Flow:** None / Spotting / Light / Medium / Heavy
-  - **Symptoms (multi-select):** Cramps, Bloating, Headache, Fatigue, Mood Swings, Back Pain, Nausea, Other
-  - **Pain level:** 0–5 (0 = none, 5 = severe)
-- Saving an entry for a day that already has one **overwrites** it (after an "Update entry for {date}?" confirm).
-- **Retroactive entry is required** **[CHANGED]** (decision 11): Settings → Cycle Tracking → "Log past day"
-  (and/or the zoomed-in view) → pick a date with the encoder (any date in the current cycle; **[TBD]** whether
-  dates before this pet hatched are allowed, suggested up to 60 days back) → the same 3-question form.
-- **Viewing:** cycle data appears in the Bestiary for each pet (§19), plus a simple calendar view
-  in Settings → Cycle Tracking → History (days coloured by flow). **[TBD]** whether to add cycle prediction or
-  statistics (not in the original docs).
-- Privacy: this data stays on the device's SD/NVS. It's never sent anywhere (the phone app is on hold).
+## 13. Cycle dashboard and learning **[CHANGED: decision 24]**
+
+### 13.1 Dashboard (zoomed in, hold + turn CW from Home)
+Turning moves down a column of candy cards; the view scrolls to keep the chosen one on screen.
+- **Check in** (or "Checked in ✓, click to change") and **Past days**.
+- **Today:** a phase ring (four coloured arcs sized to the predicted phases, a marker at today), the phase name, "day N of ~M"
+  and the cycle day.
+- **Next:** the next phase and when it starts; the next period as a range ("in 5–7 days"), or "late by N days".
+- **Coming up:** symptoms Ber's own patterns say are likely in the next 3 days.
+- **Why you might feel this way:** a tip card that flips by itself every few seconds through every tip that applies today
+  (the phase, today's items, what's coming up). Click flips it at once.
+- **Your patterns:** everything learned (§13.3).
+- **Fertile window** card only when Attic → Cycle → Fertility info is On (default **Off**). Never presented as birth control.
+
+### 13.2 Learning the cycle
+- A **bleeding day** is Light or heavier. A **period** is a run of bleeding days (one-day gaps of Spotting/None allowed).
+  A period **starts** a new cycle when it begins ≥ 10 days after the last one ended.
+- **Cycle length:** the weighted average of the last 6 cycle lengths between 15 and 60 days (newest weighs most), dropping
+  any more than 7 days from the median once there are 3+. **Period length** likewise (2–10 days). With no history: 28 and 5.
+- **Ovulation:** next period − the luteal length (14 days until learned). Within the expected window, the last day with
+  egg-white discharge, ovulation pain or mid-cycle spotting is taken as ovulation instead. The luteal length is learned
+  from past cycles where ovulation was detected this way.
+- **Phases:** menstrual = the period; ovulatory = ovulation day ± 1; follicular = between them; luteal = after
+  ovulation until the next period.
+- **Ranges:** ± the spread of past cycle lengths (at least 1 day; 3 days with fewer than 2 cycles).
+
+### 13.3 Patterns
+For every item and feeling, over the last 6 complete cycles: count the cycles where it happened inside a 3-day window,
+counted both from the period start and back from the next period. A window hit in ≥ 3 cycles and ≥ 60% of them is a
+**pattern** ("Headache 2–4 days before your period: 3 of 4 cycles"). The best window per item is kept.
+
+### 13.4 HUD
+A small copy of the phase ring sits in the HUD between the coins and the time, so people in the know can read the phase.
+
+### 13.5 Storage
+Check-ins are kept **forever, on the device only**, in the board's own flash (the FAT partition), not the SD card:
+`/checkin/YYYY.bin`, one fixed-size record per day of the year. No export or backup for now. The Bestiary shows a
+summary of the check-ins during each pet's life.
 
 ---
 
@@ -805,20 +835,12 @@ Total earned:         🪙 42
 - A = back one level (confirm → browse → categories → Outdoor Area).
 - Note: creature items only *render* on adult days (21–30), but they can be bought and equipped at any stage.
 
-### 14.13 Zoomed In: Mood Form
-**Entry:** hold + rotate CW from Home.
-- "How are you feeling right now?" plus a list of 12 moods (icon + label). Rotate scrolls (wraps).
-- Click logs the mood → "Mood logged! 😊" → (cycle prompt if applicable, §12.2) → Home.
-- A = cancel and return to Home. Hold + CCW = Home.
+### 14.13 Zoomed In: Cycle Dashboard
+See §13.1. Entry: hold + rotate CW from Home. A or hold + CCW = Home.
 
-### 14.14 Zoomed In: Cycle Form (typeform style, one question per screen)
-HUD shows "1 of 3" and so on.
-1. **Flow today?** None / Spotting / Light / Medium / Heavy. Rotate, then click to advance.
-2. **Any symptoms? (select all that apply)** 8 checkboxes plus "Next →". Rotate through them; click toggles a box; click
-   on Next advances. A = previous question.
-3. **Pain level today?** 0–5 scale with "None … Severe". Rotate, click to confirm → save → "Entry saved" (1.5 s)
-   → Home (or back to the Settings history when entered retroactively).
-- The retroactive version shows the chosen date at the top ("For Tue Dec 2").
+### 14.14 Check-in
+See §12.1. Entered from the dashboard (today or a past day) or from Attic → Cycle → History. The HUD is shown; the title
+shows the screen ("Bleeding", "2 of 6") and, for a past day, its date ("For Tue Dec 2").
 
 ### 14.15 Bestiary
 See §19. **Entry:** **[TBD]** location. Suggested: in the **Library** menu ("Bestiary"), with an optional B shortcut.
@@ -1433,7 +1455,7 @@ Doc 3 scores, and the new fields. **[CHANGED: replaces MonthlyRecord]**
    naming, evolution animations, midnight rollover with catch-up.
 4. **Habits and rooms:** Floor Plan, Bathroom, Kitchen, Living Room, Bedroom (sleep), Library focus timer, need
    logic, bubbles, effects, settings for habits (in the Attic), undo/edit logs, an art pass replacing the placeholders, then **transition animations** (§5.5).
-5. **Mood and cycle forms:** zoom in, mood log and face, cycle form, retroactive entry, history.
+5. **Daily check-in and cycle dashboard** (§12, §13): the item table and icons, storage, the check-in walk, cycle learning and patterns, the dashboard and tips, the HUD ring, the nudge and feeling clouds, Attic → Cycle (fertility, reminder time, history).
 6. **Economy:** coins, carnival roulette, the post-game screen and leaderboards, games one at a time (start with Quick Maths, Dino
    Run, Clock Game), then the Market and Wardrobe, then room decor.
 7. **End of cycle:** scoring, overlays, dominant mood, CycleRecord, the end sequence, and the Bestiary (pets, species, compare).

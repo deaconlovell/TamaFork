@@ -4,6 +4,7 @@
 #include <Wire.h>
 #include <SPI.h>
 #include <SD.h>
+#include <FFat.h>
 #include <Preferences.h>
 #include <stdarg.h>
 #include "esp_sleep.h"
@@ -167,6 +168,28 @@ bool hal_sd_space(uint32_t &usedMB, uint32_t &totalMB) {
 }
 void *hal_big_alloc(size_t n) { return ps_malloc(n); }
 
+static bool ffatOk = false;
+size_t hal_data_read(const char *path, void *buf, size_t len) {
+  if (!ffatOk) return 0;
+  File f = FFat.open(path, FILE_READ);
+  if (!f) return 0;
+  size_t n = f.read((uint8_t *)buf, len);
+  f.close();
+  return n;
+}
+bool hal_data_write(const char *path, const void *buf, size_t len) {
+  if (!ffatOk) return false;
+  // write beside it, then swap, so a power cut never leaves half a file
+  String tmp = String(path) + ".new";
+  File f = FFat.open(tmp, FILE_WRITE);
+  if (!f) return false;
+  bool ok = f.write((const uint8_t *)buf, len) == len;
+  f.close();
+  if (!ok) return false;
+  FFat.remove(path);
+  return FFat.rename(tmp, path);
+}
+
 bool hal_file_exists(const char *path) { return sdOk && SD.exists(path); }
 void hal_file_free(uint8_t *p) { free(p); }
 
@@ -293,6 +316,9 @@ void hal_begin() {
   SPI.begin(PIN_LCD_SCLK, PIN_LCD_MISO, PIN_LCD_MOSI, -1);  // the SD card's side of the shared bus
   sdOk = SD.begin(PIN_SD_CS, SPI, 20000000);
   Serial.printf("[sd] %s\n", sdOk ? "card mounted" : "no card (or not FAT32)");
+  ffatOk = FFat.begin(true);  // the flash partition: formatted the very first time (takes a few seconds)
+  if (ffatOk && !FFat.exists("/checkin")) FFat.mkdir("/checkin");
+  Serial.printf("[ffat] %s, %u KB free\n", ffatOk ? "mounted" : "FAILED", ffatOk ? (unsigned)(FFat.freeBytes() / 1024) : 0u);
 
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
   analogSetPinAttenuation(PIN_BAT_ADC, ADC_11db);

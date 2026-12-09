@@ -54,8 +54,9 @@ static void storeRead() {
   if (emu.storePath.empty()) return;
   FILE *f = fopen(emu.storePath.c_str(), "r");
   if (!f) return;
-  char key[64], hex[1024];
-  while (fscanf(f, "%63s %1023s", key, hex) == 2) {
+  char key[64];
+  static char hex[65536];  // the biggest record: a year of check-ins
+  while (fscanf(f, "%63s %65535s", key, hex) == 2) {
     std::vector<uint8_t> v;
     for (size_t i = 0; hex[i] && hex[i + 1]; i += 2) {
       unsigned b;
@@ -88,6 +89,21 @@ void hal_save(const char *key, const void *buf, size_t len) {
   storeRead();
   store[key] = std::vector<uint8_t>((const uint8_t *)buf, (const uint8_t *)buf + len);
   storeWrite();
+}
+// The board's flash files live in the same store, under "file:<path>"
+size_t hal_data_read(const char *path, void *buf, size_t len) {
+  storeRead();
+  auto it = store.find(std::string("file:") + path);
+  if (it == store.end()) return 0;
+  size_t n = it->second.size() < len ? it->second.size() : len;
+  memcpy(buf, it->second.data(), n);
+  return n;
+}
+bool hal_data_write(const char *path, const void *buf, size_t len) {
+  storeRead();
+  store[std::string("file:") + path] = std::vector<uint8_t>((const uint8_t *)buf, (const uint8_t *)buf + len);
+  storeWrite();
+  return true;
 }
 void emuClearStore() { store.clear(); storeLoaded = true; storeWrite(); }
 

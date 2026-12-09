@@ -44,6 +44,11 @@ void hal_file_free(uint8_t *p);
 void *hal_big_alloc(size_t n);  // a big buffer that lives for good (PSRAM on the board)
 bool hal_file_exists(const char *path);
 
+// Ber's own data that must outlive the SD card (check-ins): the board's flash FAT partition.
+// Whole files only. read returns the bytes read (0 = missing); write replaces the file.
+size_t hal_data_read(const char *path, void *buf, size_t len);
+bool hal_data_write(const char *path, const void *buf, size_t len);
+
 // Screen is already dark. Sleep until any input or about a minute passes.
 // Returns true if an input woke it. (The emulator returns false at once.)
 bool hal_idle_sleep();

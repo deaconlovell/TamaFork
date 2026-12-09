@@ -9,6 +9,8 @@
 #include "emu_hal.h"
 #include "input.h"
 #include "screens.h"
+#include "checkin_ui.h"
+#include "ui.h"
 #include "settings.h"
 #include "pet.h"
 #include "habits.h"
@@ -267,7 +269,7 @@ static void testApp() {
 
   // About shows the version and the card; Reset asks first (No is the default), then resets
   openSettings();
-  turn(7);                         // to "About"
+  turn(8);                         // to "About"
   press(BTN_PUSH);
   run(400);
   shot("6f-about");
@@ -289,7 +291,7 @@ static void testApp() {
 
   // Zoom: in to Mood, out past Home to the floor plan, A goes home
   zoom(+1);
-  CHECK(app_top() == scrMood);
+  CHECK(app_top() == scrCycle);
   shot("4-mood");
   zoom(-2);
   CHECK(app_top() == scrFloorPlan);
@@ -945,6 +947,216 @@ static uint32_t film(const char *name, uint32_t ms, uint32_t every = 80, uint32_
 }
 
 // With a folder and the real sprites: record the hatch and both evolutions as frames.
+// ---------------------------------------------------------------- the daily check-in (spec 12, 13)
+// Fills `cycles` past cycles of `len` days ending the day before `lastStart`, plus the current one up
+// to yesterday: 5 bleeding days, egg-white discharge on cycle day 14, a headache 2 days before each
+// period and feeling low with it.
+static void seedCycles(int32_t lastStart, int cycles, int len, int32_t upTo) {
+  for (int32_t d = lastStart - cycles * len; d < upTo; d++) {
+    int cd = (int)((d - (lastStart - cycles * len)) % len);   // 0-based cycle day
+    CheckIn c = {};
+    static const uint8_t FLOW[] = {3, 4, 3, 2, 2};
+    if (cd < 5) c.flow = FLOW[cd];
+    if (cd == 13) c.discharge = 5;
+    if (cd == len - 3) {
+      c.cats |= 1UL << CK_CAT_HEAD | 1UL << CK_CAT_MOOD;
+      ckSet(c, CK_HEADACHE, true);
+      ckSet(c, CK_LOW, true);
+    }
+    checkinPut(d, c);
+  }
+}
+
+static void testCheckinLabels() {   // every tile's label fits on its tile (70 px, less the border)
+  for (int i = 0; i < CK_ITEM_COUNT; i++)
+    if (textW(CK_ITEMS[i].label, 1) > 64) { printf("too wide: %s %d\n", CK_ITEMS[i].label, textW(CK_ITEMS[i].label, 1)); CHECK(false); }
+  for (int i = 0; i < CK_CAT_COUNT; i++)
+    if (textW(CK_CATS[i].label, 1) > 64) { printf("too wide: %s %d\n", CK_CATS[i].label, textW(CK_CATS[i].label, 1)); CHECK(false); }
+}
+
+static void testCheckinLogic() {
+  testCheckinLabels();
+  emu = EmuState();
+  emuClearStore();
+  checkinLoad();
+  checkinClearAll();
+  int32_t today = dayNumber(2026, 12, 7);
+  CheckIn c, got;
+  CHECK(!checkinGet(today, got) && !got.logged);
+  CHECK(!cycleInfo(today).known);
+  // a save survives a reload, and its strongest feeling wins (ties: sad before happy)
+  c = {};
+  c.flow = 2;
+  ckSet(c, CK_HAPPY, true);
+  ckSet(c, CK_LOW, true);
+  ckSet(c, CK_TEARY, true);
+  ckSet(c, CK_CALM, true);
+  checkinPut(today, c);
+  checkinLoad();
+  CHECK(checkinGet(today, got) && got.flow == 2 && ckHas(got, CK_TEARY) && !ckHas(got, CK_CRAMPS));
+  CHECK(checkinFeeling(got) == MOOD_SAD);
+  CheckIn tie = {};
+  ckSet(tie, CK_HAPPY, true);
+  ckSet(tie, CK_LOW, true);
+  CHECK(checkinFeeling(tie) == MOOD_SAD);
+  CHECK(checkinFeeling(CheckIn{}) == MOOD_NONE);
+  // one period only: the defaults, menstrual today
+  CycleInfo i = cycleInfo(today);
+  CHECK(i.known && i.cycleDay == 1 && i.phase == PH_MENSTRUAL && i.cycleLen == 28 && i.cycles == 0);
+
+  // five 28-day cycles; the last started 19 days ago, so today is cycle day 20
+  checkinClearAll();
+  seedCycles(today - 19, 4, 28, today);
+  i = cycleInfo(today);
+  CHECK(i.known && i.cycles == 4 && i.cycleLen == 28 && i.periodLen == 5 && i.luteal == 14);
+  CHECK(i.cycleDay == 20 && i.ovDay == 14 && i.ovSeen);
+  CHECK(i.phase == PH_LUTEAL && i.phaseDay == 5 && i.nextPhase == PH_MENSTRUAL);
+  CHECK(i.periodIn == 9 && i.periodLo == 8 && i.periodHi == 10 && i.lateBy == 0);
+  CHECK(i.ring[0] == 6 && i.ring[1] == 13 && i.ring[2] == 16 && i.ring[3] == 28);
+  printf("cycle: day %d %s %d/%d, period in %d (%d-%d), spread %d\n", i.cycleDay, PHASE_NAMES[i.phase], i.phaseDay,
+         i.phaseLen, i.periodIn, i.periodLo, i.periodHi, i.spread);
+  // the phases through a cycle
+  CHECK(cycleInfo(today - 17).phase == PH_MENSTRUAL);   // cycle day 3
+  CHECK(cycleInfo(today - 12).phase == PH_FOLLICULAR);  // day 8
+  CHECK(cycleInfo(today - 6).phase == PH_OVULATORY);    // day 14
+  // late: no period by day 32
+  i = cycleInfo(today + 12);
+  CHECK(i.lateBy == 3 && i.phase == PH_LUTEAL);   // due on cycle day 29
+  // patterns: the headache and the low feeling, 1-3 days before a period, in 4 of 4 cycles
+  const Pattern *p;
+  int n = cyclePatterns(today, p);
+  bool head = false, low = false;
+  for (int k = 0; k < n; k++) {
+    char t[64];
+    patternText(p[k], t, sizeof t);
+    printf("pattern: %s: %s\n", patternName(p[k]), t);
+    if (p[k].item == CK_HEADACHE) head = p[k].fromEnd && p[k].lo <= 2 && p[k].hi >= 2 && p[k].hits == 4 && p[k].of == 4;
+    if (p[k].item == PAT_FEELING + MOOD_SAD) low = true;
+  }
+  CHECK(head && low);
+  Pattern up[4];
+  CHECK(cycleComingUp(today, up, 4) == 0);        // the period is 9 days off
+  CHECK(cycleComingUp(today + 6, up, 4) >= 1);     // 3 days off: the headache is coming
+  // a short cycle pulls the average down, newest weighing most
+  checkinClearAll();
+  seedCycles(today - 19, 4, 26, today);
+  i = cycleInfo(today);
+  CHECK(i.cycleLen == 26 && i.luteal == 12 && i.ovDay == 14);   // ovulation still shows on day 14
+  checkinClearAll();
+}
+
+static void testCheckinScreens() {
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emu.sdPath = "sdcard";
+  emuClearStore();
+  DateTime start = {2026, 12, 7, 15, 20, 0};
+  hal_rtc_write(start);
+  app_setup();
+  onboard();
+  run(500);
+  CHECK(app_top() == scrHome);
+  settings.sleepIdx = SLEEP_COUNT - 1;   // never: the waits below are long
+  int32_t today = tamaDay(app_now());
+  seedCycles(today - 19, 4, 28, today);
+  petLogMood(MOOD_HAPPY);
+  app_dirty(); run(100);
+  shot("23a-home-ring");
+  // the dashboard is the zoomed-in level
+  zoom(+1);
+  CHECK(app_top() == scrCycle);
+  run(200);
+  shot("23b-cycle-dash");
+  turn(5);
+  run(200);
+  shot("23c-cycle-dash-tips");
+  turn(3);
+  run(200);
+  shot("23d-cycle-dash-patterns");
+  turn(-8);
+  // check in: bleeding light, ...
+  press(BTN_PUSH);
+  CHECK(app_top() != scrCycle);
+  shot("24a-ck-bleed");
+  turn(2); press(BTN_PUSH);           // Light: the extras pop up
+  shot("24b-ck-bleed-light");
+  turn(4); press(BTN_PUSH);           // clots (after the six flow tiles)
+  turn(5); press(BTN_PUSH);           // Next
+  shot("24c-ck-discharge");
+  turn(6); press(BTN_PUSH);           // Next
+  press(BTN_PUSH);                    // Body: Pain
+  turn(1); press(BTN_PUSH);           // Head
+  shot("24d-ck-body");
+  turn(13); press(BTN_PUSH);          // Next
+  press(BTN_PUSH);                    // Mind: Mood
+  turn(9); press(BTN_PUSH);           // Next
+  press(BTN_PUSH);                    // Pain: cramps
+  shot("24e-ck-pain");
+  turn(12); press(BTN_PUSH);          // Next
+  press(BTN_PUSH);                    // Head: headache
+  turn(8); press(BTN_PUSH);           // Next
+  turn(3); press(BTN_PUSH);           // Mood: low
+  turn(4); press(BTN_PUSH);           // teary
+  shot("24f-ck-mood");
+  turn(5); press(BTN_PUSH);           // Save
+  shot("24g-ck-done");
+  run(1800);
+  CHECK(app_top() == scrCycle);
+  CheckIn c;
+  CHECK(checkinGet(today, c) && c.flow == 2 && ckHas(c, CK_CLOTS) && ckHas(c, CK_CRAMPS) && ckHas(c, CK_HEADACHE));
+  CHECK(ckHas(c, CK_LOW) && ckHas(c, CK_TEARY) && ckCat(c, CK_CAT_PAIN) && !ckCat(c, CK_CAT_GUT));
+  CHECK(petMood() == MOOD_SAD);
+  shot("24h-cycle-dash-done");
+  // change today's: A on the first screen leaves without saving
+  press(BTN_PUSH);
+  turn(-2); press(BTN_PUSH);          // None
+  press(BTN_A);
+  CHECK(app_top() == scrCycle && checkinGet(today, c) && c.flow == 2);
+  // past days
+  turn(1); press(BTN_PUSH);
+  shot("24i-past-days");
+  turn(1); press(BTN_PUSH);           // yesterday: B saves straight away
+  press(BTN_B);
+  run(1800);
+  press(BTN_A);
+  CHECK(app_top() == scrCycle);
+  press(BTN_A);
+  CHECK(app_top() == scrHome);
+  // Home: the feeling cloud now and then
+  for (int h = 0; h < HABIT_COUNT; h++) {   // the feeling shows when no need does
+    HabitConfig hc = habitConfig((HabitID)h);
+    hc.enabled = false;
+    habitSetConfig((HabitID)h, hc);
+  }
+  while ((hal_millis() / 1000) % 45 != 1) run(200);
+  shot("24j-home-feeling");
+  // the next evening, not checked in yet: the nudge
+  DateTime eve = {2026, 12, 8, 19, 0, 0};
+  emu.rtcFixedTime = 0;
+  hal_rtc_write(eve);
+  app_time_changed();
+  run(600);
+  CHECK(checkinNudgeDue());
+  printf("after the date change: %s\n", app_top()->title);
+  shot("24k-home-nudge");
+  // the Attic: Cycle settings and the history calendar
+  openSettings();
+  turn(7); press(BTN_PUSH);
+  shot("24l-attic-cycle");
+  press(BTN_PUSH);                    // fertility info on
+  CHECK(cycleCfg().fertility == 1);
+  turn(1); press(BTN_PUSH); turn(-4); press(BTN_PUSH);   // reminder 18:30 -> 16:30 = off
+  CHECK(cycleCfg().remindMin == 0xFFFF && !checkinNudgeDue());
+  turn(1); press(BTN_PUSH);
+  turn(-8);
+  shot("24m-history");
+  press(BTN_A); press(BTN_A);
+  cycleCfg().remindMin = 18 * 60 + 30;
+  cycleCfgSave();
+  backHome();
+}
+
 static void testFilms() {
   if (shots.empty()) return;
   emu = EmuState();
@@ -1065,6 +1277,8 @@ int main(int argc, char **argv) {
   testHomeWithPet();
   testZoomSteps();
   testRoomZoom();
+  testCheckinLogic();
+  testCheckinScreens();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

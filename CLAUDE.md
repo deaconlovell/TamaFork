@@ -62,5 +62,5 @@ A = back. B = shortcut, decided per room/function as we build them. Any input wa
 
 ## Build order (details in docs/SPEC.md §26)
 1. Hardware bring-up ✓ → 2. Core ✓ → 3. Pet on screen ✓ (catch-up: hatch, naming, evolution, moods, HUD) →
-4. Habits and rooms, then an art pass (PixelLab), ending with transition animations → 5. mood and cycle forms → 6. coins, carnival, market, wardrobe →
+4. Habits and rooms ✓ (art pass ✓) → 5. Daily check-in and cycle dashboard ✓ (first version, spec §12–13) → 6. coins, carnival, market, wardrobe →
 7. end of cycle and Bestiary → 8. MP3, Wi-Fi and weather, then server sync → 9. e-reader.

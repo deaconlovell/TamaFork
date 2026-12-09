@@ -9,6 +9,7 @@
 #include "settings.h"
 #include "pet.h"
 #include "habits.h"
+#include "checkin_ui.h"
 
 static String cmd;
 
@@ -25,6 +26,7 @@ static void help() {
       "  bed MINUTES | wake                      put the pet to bed / wake it\n"
       "  habits | log HABIT | undo               today's habits; log one (water food coffee teeth\n"
       "                                          shower tidy focus entertainment); undo the last\n"
+      "  ckclear                                 forget today's check-in\n"
       "  long                                    pretend to long-click the knob\n"
       "  LS                                      list the sprites on the card\n"
       "  state                                   what is on screen, settings, battery\n"
@@ -73,6 +75,10 @@ static void handle(String s) {
     for (int m = 0; m < MOOD_COUNT; m++)
       if (s.substring(5) == MOOD_NAMES[m]) petLogMood((PetMood)m);
     if (s == "mood none") petLogMood(MOOD_NONE);
+    app_dirty();
+  } else if (s == "ckclear") {   // forget today's check-in
+    if (checkinTodayDay() >= 0) checkinErase(checkinTodayDay());
+    Serial.println("[checkin] today's check-in cleared");
     app_dirty();
   } else if (s.startsWith("name ")) {
     petSetName(s.substring(5).c_str());
