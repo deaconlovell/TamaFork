@@ -1604,6 +1604,38 @@ static void testFilms() {
     walletReset();
     itemsReset();
   }
+  {  // transitions (spec 5.5): into the pet's head and out, the front door, the Carnival and Market, a game
+    uint32_t n;
+    auto tap = [](uint8_t bit) { emu.buttons |= bit; run(40); emu.buttons &= ~bit; };
+    app_home(); run(300);
+    app_inject(EV_ZOOM_IN); n = film("tr-head", 1100, 50);
+    CHECK(app_top() == scrCycle);
+    n = film("tr-head", 400, 50, n);
+    tap(BTN_A); n = film("tr-head", 1100, 50, n);
+    CHECK(app_top() == scrHome);
+    openScreen(scrOutdoor); press(BTN_A); run(600);
+    CHECK(app_top() == scrFloorPlan);
+    tap(BTN_PUSH); n = film("tr-door", 600, 50);
+    CHECK(app_top() == scrOutdoor);
+    n = film("tr-door", 300, 50, n);
+    tap(BTN_A); film("tr-door", 600, 50, n);
+    tap(BTN_PUSH); run(600); turn(-1); run(200);
+    tap(BTN_PUSH); n = film("tr-outdoor", 600, 50);     // into the Carnival
+    CHECK(app_top() == scrCarnival);
+    n = film("tr-outdoor", 300, 50, n);
+    tap(BTN_A); n = film("tr-outdoor", 600, 50, n);      // back out (the wheel was still spinning)
+    turn(1); n = film("tr-outdoor", 200, 50, n);
+    tap(BTN_PUSH); n = film("tr-outdoor", 600, 50, n);   // into the Market
+    CHECK(app_top() == scrMarket);
+    n = film("tr-outdoor", 300, 50, n);
+    tap(BTN_A); film("tr-outdoor", 600, 50, n);
+    carnivalPlay(G_CUBES); run(300);
+    tap(BTN_PUSH); n = film("tr-game", 700, 50);         // start: through black
+    n = film("tr-game", 400, 50, n);
+    tap(BTN_A); n = film("tr-game", 200, 50, n);          // pause, then stop: fade to the results
+    tap(BTN_A); film("tr-game", 700, 50, n);
+    app_home(); run(300);
+  }
   {  // the seven newer carnival games, played a little
     uint32_t n;
     carnivalPlay(G_SWORD); n = film("game-sword", 600); press(BTN_PUSH);

@@ -8,6 +8,7 @@
 #include "room.h"
 #include "market.h"
 #include "wear.h"
+#include "transition.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -403,6 +404,29 @@ struct HomeScreen : Screen {
     else drawKeys(g, "click", "status", "click", "hold + turn: zoom");
   }
 } homeScreen;
+
+// Where the pet's head is on Home, for the dive into it (spec 5.5, Ber's "into the creature's head").
+// It looks at the creature's picture as Home shows it now: up from the feet to the first empty row
+// (above that is only a mood icon), then the middle of its top rows, which is the head or the ears.
+void homePetHead(int &x, int &y) {
+  x = (int)homeScreen.x;
+  y = HUD_H + HOME_FEET - 40;  // the egg
+  const Sprite &s = petSprite();
+  if (!petAlive() || petNeedsHatch() || !s.has(homeScreen.act)) return;
+  const SpriteAct &a = s.acts[homeScreen.act];
+  uint8_t f = s.frameAt(homeScreen.act, homeScreen.lastT - homeScreen.actStart);
+  const uint8_t *px = a.data + (uint32_t)(f < a.frames ? f : 0) * a.w * a.h;
+  auto painted = [&](int r) { for (int c = 0; c < a.w; c++) if (px[r * a.w + c] != 0xFF) return true; return false; };
+  int top = a.base - 1;
+  while (top > 0 && painted(top - 1)) top--;
+  long sx = 0, n = 0;
+  for (int r = top; r < top + 18 && r < a.base; r++)
+    for (int c = 0; c < a.w; c++)
+      if (px[r * a.w + c] != 0xFF) { sx += c; n++; }
+  int ground = HUD_H + HOME_FEET;
+  if (n) x = (int)homeScreen.x - a.w / 2 + (int)(sx / n);
+  y = ground - a.base + top + 24;   // below the very top: the eyes, not the ear tips
+}
 
 // ---------------------------------------------------------------- Status card (click on Home)
 struct StatusScreen : Screen {
@@ -1521,7 +1545,7 @@ struct FloorPlanScreen : Screen {
     if (e == EV_CW || e == EV_CCW) { pos = (pos + R_COUNT + (e == EV_CW ? 1 : -1)) % R_COUNT; return true; }
     if (e == EV_CLICK) {
       Room r = RING[pos];
-      if (r == R_DOOR) { app_push(scrOutdoor); return true; }
+      if (r == R_DOOR) { transStart(TR_SLIDE_LEFT); app_push(scrOutdoor); return true; }  // out of the front door
       if (r == R_ATTIC) app_push(scrSettings);
       else if (r == R_KITCHEN || r == R_BATHROOM || r == R_LIVING) { habitRoomScreen.room = r; app_push(&habitRoomScreen); }
       else if (r == R_BEDROOM) app_push(&bedroomScreen);

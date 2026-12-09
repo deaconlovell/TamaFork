@@ -8,6 +8,7 @@
 #include "wallet.h"
 #include "items.h"
 #include "games.h"
+#include "transition.h"
 
 static InputDecoder input;
 static Screen *stack[8];
@@ -60,9 +61,15 @@ void app_pop() {
   if (!homing && depth == 1 && stack[0] == scrFloorPlan && s->houseRoom() >= 0) zoomRoom(s->houseRoom(), false, s->backdropDim());
 }
 
-// animate: fly between the dollhouse and Home (not when waking up)
-static void setZoom(int z, bool animate = false) {
+// animate: fly between the dollhouse and Home (not when waking up). head: Home <-> the mood form
+// dives into the pet's head (or backs out of it), whether by the knob or a button.
+static void setZoom(int z, bool animate = false, bool head = false) {
   if (z < 0 || z > 2 || (z == zoomIdx && stack[0] == zoomLevels[z])) return;
+  if ((animate || head) && depth == 1 && zoomIdx + z == 3) {
+    int hx, hy;
+    homePetHead(hx, hy);
+    transStart(z == 2 ? TR_HEAD_IN : TR_HEAD_OUT, hx, hy);
+  }
   stack[0]->leave();
   int from = zoomIdx;
   zoomIdx = z;
@@ -153,7 +160,7 @@ static void zoomInput(Ev e) {
     bool pictured = zoomPictured(zoomIdx, zoomP);
     float end = zoomP > 0 ? 1.f : 0.f;
     if (!pictured) zoomHide();
-    setZoom(to);
+    setZoom(to, false, true);
     if (pictured) zoomGlide(end, end);  // the last step glides there too, then the zoom leaves itself
     zoomP = 0;
     return;
@@ -212,6 +219,9 @@ bool app_backdrop() { return backdropOn; }
 
 static void render() {
   Canvas &g = hal_canvas();
+  if (transBusy() && !transWantsPicture()) {  // a transition between two kept pictures
+    if (transDraw(g, hal_millis())) { hal_present(); dirty = false; return; }
+  }
   Screen *top = app_top();
   // inside a room opened from the dollhouse, its menus sit over the room, dimmed
   backdropOn = depth > 1 && stack[0] == scrFloorPlan && stack[1]->houseRoom() >= 0 && !zoomBusy();
@@ -219,6 +229,10 @@ static void render() {
   if (backdropOn) drawBackdrop(g, stack[1]->houseRoom(), top->backdropDim());
   top->draw(g);
   if (top->showHud()) drawHud(g);
+  if (transWantsPicture()) {  // the screen we are going to: keep it, and show the first step instead
+    transKeep(g);
+    transDraw(g, hal_millis());
+  }
   hal_present();
   dirty = false;
 }
@@ -278,7 +292,10 @@ void app_loop() {
     for (Ev e = input.next(); e != EV_NONE; e = input.next()) {
       lastInput = t;
       if (petAsleep() && app_top() != scrGoodnight) { petWake(now); app_home(); dirty = true; continue; }  // woken early
+      bool knob = e == EV_ZOOM_STEP_IN || e == EV_ZOOM_STEP_OUT || e == EV_ZOOM_END;
+      if (transBusy() && !knob) transEnd();  // skip to the new screen, then act on it
       dispatch(e);
+      if (transBusy() && zoomBusy()) transEnd();  // the knob carried on to the dollhouse zoom
       if (asleep) { input.clear(); return; }
     }
   }
@@ -292,6 +309,7 @@ void app_loop() {
   if (timeOk && walletHabitsUpdate()) dirty = true;  // a log just now: its coins show at once
   if (hudAnimating(t)) dirty = true;
   if (app_top()->animate(t)) dirty = true;
+  if (transBusy()) dirty = true;
   if (dirty) render();
   fadeStep(hal_millis());
 }

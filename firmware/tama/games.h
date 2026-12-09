@@ -34,7 +34,7 @@ Game *gameGet(GameID id);
 // Row y shows picture row y + yoff: a row above the picture repeats its top WELL_BAND rows (the
 // well in Flip the Frog climbs for ever), one below it repeats the last. tint, if not 0, is mixed
 // in half and half (the red or green flash after an answer).
-enum GameBg { GBG_SWORD, GBG_FLIP, GBG_FROG, GBG_TRAIN, GBG_SHADOW, GBG_SHAPE, GBG_CUBES };
+enum GameBg { GBG_SWORD, GBG_FLIP, GBG_FROG, GBG_TRAIN, GBG_SHADOW, GBG_SHAPE, GBG_CUBES, GBG_BRAIN };
 static const int WELL_BAND = 172;   // 4 courses of the well's bricks
 void gameBg(Canvas &g, GameBg bg, int yoff = 0, uint16_t tint = 0);
 uint16_t mix565(uint16_t a, uint16_t b);   // half and half
@@ -66,5 +66,6 @@ GameResult scoresRecord(GameID g, int score, int baseCoins);
 // Screens
 extern Screen *scrOutdoor;      // through the front door: Carnival or Market
 extern Screen *scrCarnival;     // the roulette
+void outdoorZoomOut();          // call just before leaving the Carnival or Market for the square
 void carnivalPlay(GameID g);    // straight to a game's pre-game screen (tests, serial console)
 const char *gameName(GameID g);

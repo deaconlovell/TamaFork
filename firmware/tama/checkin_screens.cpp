@@ -6,6 +6,7 @@
 #include "room.h"
 #include "ui.h"
 #include "pet.h"
+#include "games.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -138,7 +139,8 @@ static void card(Canvas &g, int x, int y, int w, int h, uint16_t fill, uint16_t 
   g.fillRoundRect(x + bw, y + bw, w - 2 * bw, h - 2 * bw, 6, fill);
 }
 
-static void backdrop(Canvas &g) { drawBackdrop(g, HOME_SLOT, 150); }
+// Zoomed in we are inside the pet's head: a cute brain behind the cards (Ber, 2026-12-09).
+static void backdrop(Canvas &g) { gameBg(g, GBG_BRAIN); }
 
 // ---------------------------------------------------------------- the check-in walk (spec 12.1)
 enum { ST_BLEED = 0, ST_DIS = 1, ST_BODY = 2, ST_MIND = 3, ST_CAT = 100 };

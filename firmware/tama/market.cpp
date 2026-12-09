@@ -12,6 +12,7 @@
 #include "market_data.h"
 #include "store_data.h"
 #include "hal.h"
+#include "games.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -426,7 +427,7 @@ struct MarketScreen : Screen {
     if (e == EV_LONG_CLICK) e = EV_CLICK;
     if (e == EV_CW) { sel = (sel + 1) % N; return true; }
     if (e == EV_CCW) { sel = (sel + N - 1) % N; return true; }
-    if (e == EV_A) { app_pop(); return true; }
+    if (e == EV_A) { outdoorZoomOut(); app_pop(); return true; }
     if (e == EV_B) { app_push(&tillScreen); return true; }
     if (e == EV_CLICK) {
       if (sel < SC_COUNT) { shelfScreen.open((ShopCat)sel); app_push(&shelfScreen); }

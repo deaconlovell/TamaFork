@@ -14,6 +14,7 @@
 #include "room.h"
 #include "outdoor_data.h"
 #include "game_bg_data.h"
+#include "transition.h"
 
 // ---------------------------------------------------------------- high scores
 // One file for every game, room for 12 so adding games doesn't change it.
@@ -224,6 +225,7 @@ struct GameScreen : Screen {
   bool coversScreen() const override { return true; }
 
   void begin() {
+    transStart(TR_FADE_BLACK);  // spec 5.5: games start out of black
     game->over = false;
     game->score = game->coins = 0;
     gameT = 0;
@@ -236,6 +238,7 @@ struct GameScreen : Screen {
   }
 
   void finish() {
+    transStart(TR_FADE);        // the last moment of the game fades into the results
     app_block_sleep(false);
     if (gameT > 1000) hal_log("[game] %lu frames a second\n", (unsigned long)(frames * 1000 / gameT));
     res = scoresRecord(id, game->score, game->coins);
@@ -288,6 +291,7 @@ struct GameScreen : Screen {
 
   bool animate(uint32_t now) override {
     if (phase == PLAY) {
+      if (transBusy()) { lastMs = now; return false; }  // the game waits for the fade
       gameT += now - lastMs;
       lastMs = now;
       bool d = game->update(gameT);
@@ -449,10 +453,10 @@ struct CarnivalScreen : Screen {
 
   bool event(Ev e) override {
     if (e == EV_LONG_CLICK) e = EV_CLICK;
-    if (spinning) return e != EV_A ? true : (app_pop(), true);
+    if (spinning) return e != EV_A ? true : (outdoorZoomOut(), app_pop(), true);
     if (e == EV_CLICK) { gameScreen.open(result); app_push(&gameScreen); return true; }
     if (e == EV_B && !rerolled) { rerolled = true; spin(); return true; }
-    if (e == EV_A) { app_pop(); return true; }
+    if (e == EV_A) { outdoorZoomOut(); app_pop(); return true; }
     return true;
   }
   bool animate(uint32_t now) override {
@@ -536,17 +540,19 @@ static void drawOutdoorScene(Canvas &g, Light l) {
 
 struct OutdoorScreen : Screen {
   int sel = 0;   // 0 carnival, 1 market
+  static constexpr int AX[2] = {56, 196}, AY[2] = {98, 122};   // the arrow over each
   OutdoorScreen() : Screen("Outdoors") {}
   bool coversScreen() const override { return true; }
   bool event(Ev e) override {
     if (e == EV_LONG_CLICK) e = EV_CLICK;
     if (e == EV_CW || e == EV_CCW) { sel = e == EV_CW ? 1 : 0; return true; }
     if (e == EV_CLICK) {
+      transStart(TR_ZOOM_IN, AX[sel], AY[sel] + 50);  // into the tent, or the stall
       if (sel == 0) app_push(scrCarnival);
       else app_push(scrMarket);
       return true;
     }
-    if (e == EV_A) { app_pop(); return true; }
+    if (e == EV_A) { transStart(TR_SLIDE_RIGHT); app_pop(); return true; }  // back in through the front door
     return true;
   }
   bool animate(uint32_t now) override {
@@ -557,7 +563,6 @@ struct OutdoorScreen : Screen {
   void draw(Canvas &g) override {
     drawOutdoorScene(g, app_time_ok() ? lightAt(app_now()) : LIGHT_DAY);
     // a gold arrow bobbing over the choice
-    static const int AX[2] = {56, 196}, AY[2] = {98, 122};
     int bob = (int)((hal_millis() / 120) % 6);
     bob = bob < 3 ? bob : 6 - bob;
     int x = AX[sel], y = AY[sel] + bob * 2;
@@ -574,6 +579,12 @@ struct OutdoorScreen : Screen {
 } outdoorScreen;
 
 Screen *scrOutdoor = &outdoorScreen;
+
+// Leaving the Carnival or the Market: the square comes back out of the tent or the stall.
+void outdoorZoomOut() {
+  int s = outdoorScreen.sel;
+  transStart(TR_ZOOM_OUT, OutdoorScreen::AX[s], OutdoorScreen::AY[s] + 50);
+}
 
 // ---------------------------------------------------------------- the games
 Game *gameMaths();

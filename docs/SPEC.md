@@ -307,12 +307,13 @@ Debounce in software (around 5 ms for buttons; the encoder uses a quadrature sta
 | Transition | Style | Duration |
 |---|---|---|
 | Zoom out (Home → Floor Plan) | Scale down and reveal | ~400 ms |
-| Zoom in (Home → Zoomed In) | Scale up with atom/particle motif | ~400 ms |
+| Zoom in (Home → Zoomed In) | **[CHANGED]** Dive into the pet's head, then a cute brain background fades in (the zoomed-in screens sit over it); zooming out reverses it | ~900 ms |
 | Enter a room from the Floor Plan | Zoom-in fade | ~300 ms |
 | Back to the Floor Plan from a room | Fade out, plan appears | ~200 ms |
 | Enter the Outdoor Area | Slide left ("walking out the door") | ~400 ms |
 | Back from the Outdoor Area | Slide right | ~400 ms |
-| Game start | Fade to black | ~200 ms |
+| Outdoor Area → Carnival or Market, and back | **[CHANGED: new]** Zoom toward the tent or stall while fading; back zooms out | ~400 ms |
+| Game start | Fade to black | ~300 ms |
 | Game end → post-game | Fade | ~300 ms |
 | Wake → Home | Fade in from black | ~300 ms |
 | End-of-cycle | Full-screen scripted sequence, no HUD | — |

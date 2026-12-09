@@ -7,7 +7,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, 'games')
 OUT = os.path.join(HERE, '..', '..', 'firmware', 'tama', 'game_bg_data.h')
-NAMES = ['sword', 'flip', 'frog', 'train', 'shadow', 'shape', 'cubes']   # games.h's GameBg order
+NAMES = ['sword', 'flip', 'frog', 'train', 'shadow', 'shape', 'cubes', 'brain']   # games.h's GameBg order (brain: inside the pet's head, behind the mood form)
 
 def frog_well():
     im = Image.open(os.path.join(SRC, 'bg_frog_src.png')).convert('RGB')

@@ -19,6 +19,7 @@ extern Screen *scrSetup;                                  // the very first time
 extern Screen *scrLibrary, *scrFocus;                     // the focus timer
 
 // The fly-in/fly-out between the dollhouse (t = 0) and Home (t = 1).
+void homePetHead(int &x, int &y);         // where the pet's head is on Home (the dive into it)
 void zoomTransition(bool in);              // the whole way, gliding
 void zoomShow(float t);                    // held at t (a step of the knob)
 void zoomGlide(float from, float to);      // glide, then leave
