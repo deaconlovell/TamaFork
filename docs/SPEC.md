@@ -987,6 +987,8 @@ Maximum 75. Score = total coins. (Doc 2's "B switches hour/minute hand" is **dro
   during its adult days, are recorded in its CycleRecord, and **are wiped when a new pet hatches** (they must be bought again).
 - **Room items** (wallpaper, flooring, plants/decor, toys): **permanent**. They belong to the room and persist across all
   pets. A new pet moves into the current room.
+- **House colours** [LATER] (Ber, 2026-12-08): the Market also sells paint for the outside of the house on the floor
+  plan (siding, roof, trim, door), permanent like room items.
 
 ### 18.2 Equipment slots (5)
 | Slot | Label | Region |

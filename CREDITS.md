@@ -55,3 +55,4 @@ The "place" tunes are traditional, public-domain melodies: *Twinkle, Twinkle*, *
 ## Ber's Tama art
 
 - Habit icons (`tools/art/icons/`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)
+- House picture on the floor plan (`tools/art/house/`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)

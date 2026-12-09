@@ -1485,7 +1485,6 @@ struct FloorPlanScreen : Screen {
   void cell(Canvas &g, Room r) {
     Rect16 s = houseSlot(r);
     bool sel = RING[pos] == r;
-    if (r == R_DOOR) { s.x = SCREEN_W / 2 - 34; s.w = 68; s.y += 4; s.h -= 4; }  // the door, not the whole front
     if (sel)
       for (int i = 1; i <= 3; i++) g.drawRect(s.x - i, s.y - i, s.w + 2 * i, s.h + 2 * i, i == 2 ? col::GOLD : col::GOLD_DK);
     int ix = s.x + s.w - 9;

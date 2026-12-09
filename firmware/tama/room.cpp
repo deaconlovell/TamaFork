@@ -1,6 +1,7 @@
 #include "room.h"
 #include "hal.h"
 #include "room_data.h"
+#include "house_data.h"
 #include <string.h>
 
 // ---------------------------------------------------------------- light
@@ -240,125 +241,97 @@ void roomDrawFull(Canvas &g, Light l, RoomKind kind) {
   for (int y = 0; y < top; y++) memcpy(fb + y * SCREEN_W, fb + top * SCREEN_W, SCREEN_W * 2);
 }
 
-// ---------------------------------------------------------------- the dollhouse (floor plan)
-// Screen layout, top to bottom: the roof, three floors of two rooms with brick between them, and
-// the front of the ground floor with the door. Each opening shows a live miniature of its room.
-static const int HX = 8, HW = 224, WALL = 7, MIDW = 8, BAND = 6, SLOT_W = 101, SLOT_H = 50;
-static const int ROOF_Y = 22, ROW0_Y = 70, DOOR_Y = 238;   // screen rows
+// ---------------------------------------------------------------- the house (floor plan)
+// The storybook cottage (house_data.h, from tools/art/make_house.py) fills the screen between
+// the HUD and the hint bar. Each of its six windows shows a live miniature of its room, a third
+// of full size. Its sky is repainted for the time of day; the house is shaded like the rooms.
+static const int SCALE = 3, SLOT_W = 72, SLOT_H = 36;   // keep the windows in step with make_house.py
 static const RoomKind SLOT_KIND[6] = {RK_BEDROOM, RK_BATHROOM, RK_KITCHEN, RK_ATTIC, RK_LIVING, RK_LIBRARY};
 
 Rect16 houseSlot(int i) {
   if (i >= 0 && i < 6) {
     int col = i % 2, row = i / 2;
-    return {(int16_t)(HX + WALL + col * (SLOT_W + MIDW)), (int16_t)(ROW0_Y + row * (SLOT_H + BAND)), SLOT_W, SLOT_H};
+    return {(int16_t)(36 + col * 96), (int16_t)(HUD_ROW + 74 + row * 50), SLOT_W, SLOT_H};
   }
-  return {(int16_t)HX, (int16_t)(DOOR_Y), (int16_t)HW, (int16_t)(HINT_ROW - DOOR_Y)};
+  return {102, (int16_t)(HUD_ROW + 211), 36, 31};   // the front door
 }
 
-// The part of a room (room coordinates) its miniature shows: twice the opening's size.
-Rect16 houseCrop() { return {20, 140, SLOT_W * 2, SLOT_H * 2}; }  // wainscot to the pet's feet
+// The part of a room (room coordinates) its miniature shows: three times the window's size.
+Rect16 houseCrop() { return {12, 136, SLOT_W * SCALE, SLOT_H * SCALE}; }  // wainscot to the pet's feet
 
 static uint16_t *house = nullptr;
 static uint16_t *scratch = nullptr;   // one miniature's band of its room, at full size
 static int houseKey = -1;             // what the finished house shows
 static int buildKey = -1, buildStep = 0;   // the one being built, and its next step
-static const int BUILD_STEPS = 7;     // the shell, then each room
+static const int BUILD_STEPS = 7;     // the house, then each room
 
-static inline uint16_t tileAt(const uint16_t *t, int x, int y) { return t[(y & 31) * 32 + (x & 31)]; }
 static inline uint16_t shade(uint16_t c, const LightLook &k, int mul) {  // the room's light, times mul/256
   int r, g, b;
   unpack(c, r, g, b);
   return pack((r * k.mr / 256 + k.ar) * mul / 256, (g * k.mg / 256 + k.ag) * mul / 256, (b * k.mb / 256 + k.ab) * mul / 256);
 }
 
-// Glassy red behind the house: a deep gradient with two soft glossy bands and a thin bright
-// streak. `shift` slides the shine sideways (later: the motion sensor tilts it).
-static uint16_t glass(int x, int y, int shift) {
-  int t = y * 256 / SCREEN_H;
-  int r = 170 - t * 80 / 256, g = 12 + t * 6 / 256, b = 40 - t * 10 / 256;
-  int d = (x + y / 2 - 60 - shift) & 255;           // diagonal position, repeating
-  int band = d < 40 ? 40 - (d > 20 ? d - 20 : 20 - d) * 2 : 0;   // a soft band 40 px wide
-  int d2 = (x + y / 2 - 150 - shift) & 255;
-  if (d2 < 3) band += 70;                             // a thin bright streak
-  else if (d2 < 14) band += 14;
-  r += band * 2; g += band; b += band;
-  if (((x * 7 + y * 13) % 97) == 0) { r += 40; g += 30; b += 30; }  // tiny glints
-  return pack(r, g, b);
+// The sky behind the house at (x, y) of the picture. `cloud`: a cloud pixel, whose painted
+// colour `c` gives its brightness. By day the painted sky stays as it is.
+static uint16_t houseSky(Light l, int x, int y, bool cloud, uint16_t c) {
+  const int n = 232;   // the sky runs down to about here
+  int v = y < n ? y : n;
+  int r, g, b;
+  unpack(c, r, g, b);
+  int lum = (r * 3 + g * 6 + b) / 10;   // 0..255
+  switch (l) {
+    case LIGHT_DAY: return c;
+    case LIGHT_GOLDEN: {
+      if (cloud) return pack(255 * lum / 255, 190 * lum / 255, 175 * lum / 255);
+      int dx = x - 224, dy = y - 172;     // the sun, low behind the right of the house
+      if (dx * dx + dy * dy < 90) return pack(255, 236, 140);
+      if (dx * dx + dy * dy < 200) return pack(255, 214, 140);
+      if (v < n / 2) return pack(lerp(120, 240, v, n / 2), lerp(110, 150, v, n / 2), lerp(200, 150, v, n / 2));
+      return pack(255, lerp(150, 205, v - n / 2, n / 2), lerp(150, 120, v - n / 2, n / 2));
+    }
+    default: {
+      if (cloud) return pack(60 * lum / 255, 70 * lum / 255, 115 * lum / 255);
+      int dx = x - 216, dy = y - 26;      // a crescent moon and stars
+      if (dx * dx + dy * dy < 64 && (dx + 4) * (dx + 4) + (dy - 2) * (dy - 2) >= 46) return pack(250, 245, 210);
+      uint32_t h = (uint32_t)(x * 73856093u) ^ (uint32_t)(y * 19349663u);
+      if (h % 53 == 0) return pack(230, 230, 255);
+      if (h % 211 == 1) return pack(255, 250, 200);
+      return pack(lerp(10, 44, v, n), lerp(14, 56, v, n), lerp(45, 108, v, n));
+    }
+  }
 }
 
-// Step 0 draws the shell (glass, brick, roof, door); steps 1..6 put in one room each.
+// Step 0 draws the house and its sky; steps 1..6 put in one room each.
 static void buildHouse(Light l, int shift, int step) {
+  (void)shift;
   const LightLook &k = LOOK[l];
-  uint16_t *fb = house;
-  const int top = HUD_ROW;  // the buffer covers screen rows HUD_ROW .. HINT_ROW-1
-  auto put = [&](int x, int y, uint16_t c) { if (x >= 0 && x < SCREEN_W && y >= top && y < HINT_ROW) fb[(y - top) * SCREEN_W + x] = c; };
-  if (step > 0) {  // a room's miniature
+  uint16_t *fb = house;   // covers screen rows HUD_ROW .. HINT_ROW-1, the picture's rows
+  if (step > 0) {  // a room's miniature: the average of 3x3 pixels
     int i = step - 1;
     Rect16 s = houseSlot(i), c = houseCrop();
     compose(l, SLOT_KIND[i], c.y, c.y + c.h, scratch, c.y);
     for (int y = 0; y < s.h; y++)
       for (int x = 0; x < s.w; x++) {
-        const uint16_t *p = scratch + (y * 2) * ROOM_W + c.x + x * 2;
-        int r = 0, g = 0, b = 0;  // the average of 2x2 pixels
-        for (int k2 = 0; k2 < 4; k2++) {
-          int rr, gg, bb;
-          unpack(p[(k2 >> 1) * ROOM_W + (k2 & 1)], rr, gg, bb);
-          r += rr; g += gg; b += bb;
-        }
-        put(s.x + x, s.y + y, pack(r / 4, g / 4, b / 4));
+        const uint16_t *p = scratch + (y * SCALE) * ROOM_W + c.x + x * SCALE;
+        int r = 0, g = 0, b = 0;
+        for (int j = 0; j < SCALE; j++)
+          for (int q = 0; q < SCALE; q++) {
+            int rr, gg, bb;
+            unpack(p[j * ROOM_W + q], rr, gg, bb);
+            r += rr; g += gg; b += bb;
+          }
+        const int nn = SCALE * SCALE;
+        fb[(s.y - HUD_ROW + y) * SCREEN_W + s.x + x] = pack(r / nn, g / nn, b / nn);
       }
-    for (int x = s.x - 1; x <= s.x + s.w; x++) { put(x, s.y - 1, pack(50, 30, 20)); put(x, s.y + s.h, pack(50, 30, 20)); }
-    for (int y = s.y; y < s.y + s.h; y++) { put(s.x - 1, y, pack(50, 30, 20)); put(s.x + s.w, y, pack(50, 30, 20)); }
     return;
   }
-  for (int y = top; y < HINT_ROW; y++)
-    for (int x = 0; x < SCREEN_W; x++) put(x, y, glass(x, y, shift));
-  // brick body, darker toward the bottom edge of each band
-  for (int y = ROW0_Y - BAND; y < HINT_ROW; y++)
-    for (int x = HX; x < HX + HW; x++) put(x, y, shade(tileAt(HOUSE_BRICK, x, y), k, 256));
-  // the roof: a shingled triangle with eaves past the walls, a dark outline and a chimney
-  const int apexX = SCREEN_W / 2, eaveY = ROW0_Y - BAND, roofTop = ROOF_Y;
-  for (int y = roofTop; y < eaveY; y++) {
-    int half = (y - roofTop) * (SCREEN_W / 2 + 2) / (eaveY - roofTop);
-    for (int x = apexX - half; x <= apexX + half; x++) {
-      bool edge = x <= apexX - half + 1 || x >= apexX + half - 1 || y >= eaveY - 2;
-      put(x, y, edge ? pack(40, 14, 18) : shade(tileAt(HOUSE_ROOF, x, y - roofTop), k, 256));
+  for (int y = 0; y < HOUSE_PIC_H; y++)
+    for (int x = 0; x < HOUSE_PIC_W; x++) {
+      int i = y * HOUSE_PIC_W + x;
+      int m = (HOUSE_SKY[i >> 2] >> ((i & 3) * 2)) & 3;
+      uint16_t c = HOUSE_PIX[i];
+      fb[i] = m ? houseSky(l, x, y, m == 2, c) : shade(c, k, 256);
     }
-  }
-  for (int y = roofTop + 6; y < roofTop + 30; y++)   // chimney, drawn behind the roof's slope
-    for (int x = 176; x < 192; x++) {
-      int half = (y - roofTop) * (SCREEN_W / 2 + 2) / (eaveY - roofTop);
-      if (x <= apexX + half - 2) continue;
-      put(x, y, x == 176 || x == 191 || y == roofTop + 6 ? pack(40, 14, 18) : shade(tileAt(HOUSE_BRICK, x, y), k, 230));
-    }
-  // the front door, at the bottom middle, with a lantern each side that glows after dark
-  int dx = SCREEN_W / 2 - HOUSE_DOOR_W / 2, dy = HINT_ROW - HOUSE_DOOR_H;
-  for (int y = 0; y < HOUSE_DOOR_H; y++)
-    for (int x = 0; x < HOUSE_DOOR_W; x++) {
-      uint16_t c = HOUSE_DOOR[y * HOUSE_DOOR_W + x];
-      if (c != ROOM_WIN_KEY) put(dx + x, dy + y, shade(c, k, 256));
-    }
-  for (int side = -1; side <= 1; side += 2) {
-    int lx = SCREEN_W / 2 + side * 40, ly = dy + 16;
-    bool lit = l != LIGHT_DAY;
-    if (lit)
-      for (int y = -22; y <= 22; y++)
-        for (int x = -22; x <= 22; x++) {
-          int dd = x * x + y * y;
-          if (dd >= 22 * 22) continue;
-          int sy = ly + y, sx = lx + x;
-          if (sy < top || sy >= HINT_ROW || sx < 0 || sx >= SCREEN_W) continue;
-          int a = (22 * 22 - dd) * 110 / (22 * 22);
-          int r, g, b;
-          unpack(fb[(sy - top) * SCREEN_W + sx], r, g, b);
-          put(sx, sy, pack(r + 255 * a / 256, g + 190 * a / 256, b + 90 * a / 256));
-        }
-    for (int y = -6; y <= 6; y++)
-      for (int x = -4; x <= 4; x++) {
-        bool frame = x == -4 || x == 4 || y == -6 || y == 6 || y == 0;
-        put(lx + x, ly + y, frame ? pack(30, 24, 30) : lit ? pack(255, 230, 150) : pack(120, 130, 150));
-      }
-  }
 }
 
 static int houseKeyFor(Light l, int shift) {
@@ -367,7 +340,7 @@ static int houseKeyFor(Light l, int shift) {
 
 static bool houseBuffers() {
   if (!house) house = (uint16_t *)hal_big_alloc(SCREEN_W * (HINT_ROW - HUD_ROW) * sizeof(uint16_t));
-  if (!scratch) scratch = (uint16_t *)hal_big_alloc(ROOM_W * SLOT_H * 2 * sizeof(uint16_t));
+  if (!scratch) scratch = (uint16_t *)hal_big_alloc(ROOM_W * SLOT_H * SCALE * sizeof(uint16_t));
   return house && scratch;
 }
 
@@ -376,6 +349,7 @@ static bool houseStep(Light l, int shift) {
   int key = houseKeyFor(l, shift);
   if (key == houseKey) return true;
   if (key != buildKey) { buildKey = key; buildStep = 0; }
+  houseKey = -1;   // the buffer is changing: it no longer holds a finished house
   buildHouse(l, shift, buildStep++);
   if (buildStep >= BUILD_STEPS) { houseKey = key; buildKey = -1; return true; }
   return false;
@@ -402,7 +376,7 @@ void houseDraw(Canvas &g, Light l, int shift) {
 }
 
 // ---------------------------------------------------------------- the zoom
-// At t the house is magnified z = 1 + t, anchored so the room's opening slides from its place in
+// At t the house is magnified z = 1 + 2t, anchored so the room's opening slides from its place in
 // the house to where its part of the room sits when the room fills the screen. The room shows through a window
 // that starts as that opening and opens out to the whole screen as t nears 1.
 struct ZoomGeo { float z, px, py; float wx0, wy0, wx1, wy1; };
@@ -411,7 +385,7 @@ static ZoomGeo zoomGeo(float t, int slot) {
   if (t > 1) t = 1;
   Rect16 s = houseSlot(slot), c = houseCrop();
   ZoomGeo k;
-  k.z = 1 + t;
+  k.z = 1 + (SCALE - 1) * t;
   k.px = s.x + (c.x - s.x) * t;
   k.py = s.y + (c.y + HUD_ROW - s.y) * t;
   float e = t * t;  // the window opens late
@@ -426,7 +400,7 @@ static ZoomGeo zoomGeo(float t, int slot) {
 void zoomPlace(float t, int rx, int ry, int &sx, int &sy, float &scale, Rect16 &clip, int slot) {
   ZoomGeo k = zoomGeo(t, slot);
   Rect16 c = houseCrop();
-  scale = k.z / 2;
+  scale = k.z / SCALE;
   sx = (int)(k.px + (rx - c.x) * scale);
   sy = (int)(k.py + (ry - c.y) * scale);
   clip = {(int16_t)k.wx0, (int16_t)k.wy0, (int16_t)(k.wx1 - k.wx0), (int16_t)(k.wy1 - k.wy0)};
@@ -443,12 +417,12 @@ void zoomDraw(Canvas &g, Light l, float t, int slot) {
   // per row and per column: where to read in the house and in the room (-1 = outside)
   static int16_t hx[SCREEN_W], rx[SCREEN_W], hy[SCREEN_H], ry[SCREEN_H];
   for (int x = 0; x < SCREEN_W; x++) {
-    int a = (int)(s.x + (x - k.px) / k.z), b = (int)(c.x + (x - k.px) * 2 / k.z);
+    int a = (int)(s.x + (x - k.px) / k.z), b = (int)(c.x + (x - k.px) * SCALE / k.z);
     hx[x] = a < 0 ? 0 : a >= SCREEN_W ? SCREEN_W - 1 : a;
     rx[x] = b < 0 || b >= ROOM_W ? -1 : b;
   }
   for (int y = HUD_ROW; y < HINT_ROW; y++) {
-    int a = (int)(s.y + (y - k.py) / k.z), b = (int)(c.y + (y - k.py) * 2 / k.z);
+    int a = (int)(s.y + (y - k.py) / k.z), b = (int)(c.y + (y - k.py) * SCALE / k.z);
     hy[y] = a < HUD_ROW ? HUD_ROW : a >= HINT_ROW ? HINT_ROW - 1 : a;
     ry[y] = b < 0 || b >= CACHE_H ? -1 : b;
   }
