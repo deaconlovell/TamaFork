@@ -58,3 +58,4 @@ The "place" tunes are traditional, public-domain melodies: *Twinkle, Twinkle*, *
 - House picture on the floor plan (`tools/art/house/`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)
 
 - Check-in and mood icons (`tools/art/checkin/icons/`, `tools/art/mood-styles/raw/`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)
+- Outdoor market square, day, dawn/dusk and night (`tools/art/outdoor/`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)

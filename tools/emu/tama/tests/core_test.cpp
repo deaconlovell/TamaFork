@@ -930,7 +930,12 @@ static void testCarnival() {
   settings.sleepIdx = SLEEP_COUNT - 1;
   openScreen(scrOutdoor);
   CHECK(app_top() == scrOutdoor);
-  run(100); shot("25a-outdoors");
+  run(100); shot("25a-outdoors");                                 // 19:00: dusk
+  emu.rtcFixedTime += 2 * 3600; app_time_changed(); run(1100);
+  shot("25a2-outdoors-night");                                   // 21:00
+  emu.rtcFixedTime -= 13 * 3600; app_time_changed(); run(1100);
+  shot("25a3-outdoors-day");                                     // 08:00, the same day
+  emu.rtcFixedTime += 11 * 3600; app_time_changed(); run(1100);
   turn(1); press(BTN_PUSH);
   run(100); shot("25b-outdoors-market");
   turn(-1); press(BTN_PUSH);

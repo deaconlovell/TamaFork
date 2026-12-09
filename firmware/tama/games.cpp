@@ -10,6 +10,8 @@
 #include "wallet.h"
 #include "clock.h"
 #include "screens.h"
+#include "room.h"
+#include "outdoor_data.h"
 
 // ---------------------------------------------------------------- high scores
 // One file for every game, room for 12 so adding games doesn't change it.
@@ -450,8 +452,20 @@ void carnivalPlay(GameID g) {
 }
 
 // ---------------------------------------------------------------- outdoors (spec 14.9)
-// A placeholder street drawn in code until its PixelLab picture: the Carnival's tent on the
-// left, the Market on the right. Turn picks, click goes in, A back to the house.
+// The market square (PixelLab): the Carnival's tent on the left, the Market's stall on the
+// right, in daylight, at dawn and dusk, or at night, on the same hours as the Living Room's
+// window. Turn picks, click goes in, A back to the house.
+static void drawOutdoorScene(Canvas &g, Light l) {
+  const uint8_t *px = l == LIGHT_DAY ? OUTDOOR_DAY : l == LIGHT_NIGHT ? OUTDOOR_NIGHT : OUTDOOR_GOLDEN;
+  const uint16_t *pal = l == LIGHT_DAY ? OUTDOOR_PAL_DAY : l == LIGHT_NIGHT ? OUTDOOR_PAL_NIGHT : OUTDOOR_PAL_GOLDEN;
+  uint16_t *fb = g.getFramebuffer();
+  for (int y = 0; y < OUTDOOR_H; y++) {
+    uint16_t *row = fb + (HUD_H + y) * SCREEN_W;
+    const uint8_t *src = px + y * OUTDOOR_W;
+    for (int x = 0; x < OUTDOOR_W; x++) row[x] = pal[src[x]];
+  }
+}
+
 struct OutdoorScreen : Screen {
   int sel = 0;   // 0 carnival, 1 market
   uint32_t soonAt = 0;
@@ -469,41 +483,27 @@ struct OutdoorScreen : Screen {
     if (e == EV_A) { app_pop(); return true; }
     return true;
   }
-  bool animate(uint32_t now) override { return soonAt && now - soonAt < 1700; }
+  bool animate(uint32_t now) override {
+    static uint32_t last;
+    if (now / 120 != last) { last = now / 120; return true; }   // the arrow bobs
+    return false;
+  }
   void draw(Canvas &g) override {
-    // sky, hills, the path
-    g.fillRect(0, HUD_H, SCREEN_W, 150, 0x6DDF);
-    g.fillCircle(196, 60, 16, 0xFF60);
-    g.fillCircle(60, 180, 90, 0x4DE9);
-    g.fillCircle(190, 190, 80, 0x3D67);
-    g.fillRect(0, 170, SCREEN_W, SCREEN_H - 170, 0x5E8A);
-    g.fillTriangle(120, 170, 70, 300, 170, 300, 0xD5F1);
-    g.fillTriangle(120, 170, 0, 230, 0, 250, 0xD5F1);
-    g.fillTriangle(120, 170, SCREEN_W, 230, SCREEN_W, 250, 0xD5F1);
-    // the carnival tent (left)
-    int tx = 56, ty = 150;
-    g.fillTriangle(tx - 46, ty, tx + 46, ty, tx, ty - 56, TENT_RED);
-    for (int i = -2; i <= 2; i += 2) g.fillTriangle(tx + i * 12 - 6, ty, tx + i * 12 + 6, ty, tx, ty - 56, TENT_CREAM);
-    g.fillRect(tx - 40, ty, 80, 40, TENT_CREAM);
-    for (int x = tx - 40; x < tx + 40; x += 16) g.fillRect(x, ty, 8, 40, TENT_RED);
-    g.fillRoundRect(tx - 10, ty + 14, 20, 26, 8, PLUM);
-    g.fillTriangle(tx, ty - 72, tx, ty - 60, tx + 12, ty - 66, col::GOLD);
-    g.drawLine(tx, ty - 72, tx, ty - 56, col::BLACK);
-    // the market (right)
-    int mx = 184, my = 118;
-    g.fillRect(mx - 40, my, 80, 72, 0xFE18);
-    for (int x = mx - 44; x < mx + 44; x += 11) g.fillRect(x, my - 10, 11, 14, (x / 11) % 2 ? 0x4C9F : col::WHITE);
-    g.fillRect(mx - 32, my + 16, 26, 20, 0x9EFF);
-    g.fillRect(mx + 8, my + 30, 20, 42, 0x8A22);
-    g.fillRoundRect(mx - 30, my - 30, 60, 18, 4, 0x8A22);
-    textMid(g, mx, my - 21, 1, col::WHITE, "MARKET");
-    // the choice
-    int cx = sel == 0 ? tx : mx;
-    g.fillTriangle(cx - 9, 214, cx + 9, 214, cx, 226, col::GOLD);
-    panel(g, 20, 236, SCREEN_W - 40, 50, TENT_CREAM, sel == 0 ? TENT_RED : 0x4C9F);
-    textCentre(g, 246, 2, PLUM, sel == 0 ? "Carnival" : "Market");
+    drawOutdoorScene(g, app_time_ok() ? lightAt(app_now()) : LIGHT_DAY);
+    // a gold arrow bobbing over the choice
+    static const int AX[2] = {56, 196}, AY[2] = {98, 122};
+    int bob = (int)((hal_millis() / 120) % 6);
+    bob = bob < 3 ? bob : 6 - bob;
+    int x = AX[sel], y = AY[sel] + bob * 2;
+    g.fillTriangle(x - 13, y - 2, x + 13, y - 2, x, y + 15, col::BLACK);
+    g.fillTriangle(x - 9, y, x + 9, y, x, y + 11, col::GOLD);
+    g.fillRect(x - 5, y - 14, 11, 14, col::BLACK);
+    g.fillRect(x - 3, y - 12, 7, 13, col::GOLD);
+    // the name card
+    panel(g, 30, 242, SCREEN_W - 60, 46, TENT_CREAM, sel == 0 ? TENT_RED : 0x4C9F);
+    textCentre(g, 250, 2, PLUM, sel == 0 ? "Carnival" : "Market");
     bool soon = sel == 1 && soonAt && hal_millis() - soonAt < 1700;
-    textCentre(g, 268, 1, col::GREY, sel == 0 ? "Games for coins" : soon ? "Opening soon!" : "Spend your coins");
+    textCentre(g, 272, 1, col::GREY, sel == 0 ? "Games for coins" : soon ? "Opening soon!" : "Spend your coins");
     drawKeys(g, "turn", "pick", "click", "go in", "A", "house");
   }
 } outdoorScreen;
