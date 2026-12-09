@@ -1567,8 +1567,8 @@ static void testItems() {
     hal_save("items", &o, sizeof o);
     itemsBegin();
     CHECK(itemOwned(42) && itemOwned(3) && itemWorn(IK_HEAD) == 3 && inventory().spot[SPOT_FLOOR_L] == 42);
-    CHECK(itemOwned(49) && inventory().spot[SPOT_WALL_R] == 49 && inventory().version == 3);
-    CHECK(itemOwned(50) && inventory().spot[SPOT_RUG] == 50);
+    CHECK(itemOwned(49) && inventory().spot[SPOT_WALL_R] == 49 && inventory().version == 4);
+    CHECK(!itemOwned(50) && !inventory().spot[SPOT_RUG]);
   }
   {  // a version-2 save (four spots, no tilt, no rug) keeps its fit and gains the rug
     struct V2 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[4]; int8_t fit[3][3]; } o = {};
@@ -1579,16 +1579,23 @@ static void testItems() {
     itemsBegin();
     CHECK(itemWorn(IK_EYES) == 2 && inventory().spot[SPOT_WALL] == 48 && inventory().spot[SPOT_WALL_R] == 49);
     CHECK(itemFit(IK_EYES, FIT_X) == 5 && itemFit(IK_EYES, FIT_SIZE) == -2 && !itemFit(IK_EYES, FIT_ROT));
-    CHECK(itemOwned(50) && inventory().spot[SPOT_RUG] == 50 && inventory().version == 3);
+    CHECK(!itemOwned(50) && !inventory().spot[SPOT_RUG] && inventory().version == 4);
+  }
+  {  // a version-3 save gave back the free pink rug; one bought since stays
+    Inventory o = inventory();
+    o.version = 3; o.room |= 1ULL << 50; o.spot[SPOT_RUG] = 50; o.room |= 1ULL << 52;
+    hal_save("items", &o, sizeof o);
+    itemsBegin();
+    CHECK(!itemOwned(50) && !inventory().spot[SPOT_RUG] && itemOwned(52) && inventory().version == 4);
   }
   // the rug is its own spot: swapped for a bought one, or rolled up
   itemsReset();
   walletEarn(500, "test");
-  CHECK(inventory().spot[SPOT_RUG] == 50 && itemFits(51, SPOT_RUG) && !itemFits(51, SPOT_FLOOR_L) && !itemFits(42, SPOT_RUG));
+  CHECK(!inventory().spot[SPOT_RUG] && !itemOwned(50) && itemFits(51, SPOT_RUG) && !itemFits(51, SPOT_FLOOR_L) && !itemFits(42, SPOT_RUG));
   CHECK(itemCat(*itemById(51)) == SC_FLOOR);
   CHECK(itemBuy(51) && itemUse(51) && inventory().spot[SPOT_RUG] == 51 && inventory().floor == 29);  // the flooring stays
   CHECK(itemPlace(SPOT_RUG, 0) && !inventory().spot[SPOT_RUG]);
-  CHECK(itemPlace(SPOT_RUG, 50) && inventory().spot[SPOT_RUG] == 50);
+  CHECK(!itemPlace(SPOT_RUG, 50) && itemPlace(SPOT_RUG, 51) && inventory().spot[SPOT_RUG] == 51);
   itemSetFit(IK_HEAD, FIT_ROT, 50);
   CHECK(itemFit(IK_HEAD, FIT_ROT) == itemFitLimit(FIT_ROT));
   if (!shots.empty()) {   // each rug in the room

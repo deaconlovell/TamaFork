@@ -24,7 +24,7 @@ static const Item ITEMS[] = {
   {43, "Teddy", IK_FLOORDECOR, 125, ART_PLUSH, -1},
   {44, "Arcade Cabinet", IK_FLOORDECOR, 300, ART_ARCADE, -1},
   {49, "Landscape", IK_WALLDECOR, 0, ART_LANDSCAPE, -1},   // the room came with it
-  {50, "Pink Rug", IK_RUG, 0, ART_RUG_PINK, -1},            // so did this
+  {50, "Pink Rug", IK_RUG, 100, ART_RUG_PINK, -1},
   {51, "Rainbow Rug", IK_RUG, 125, ART_RUG_RAINBOW, -1},
   {52, "Fluffy Rug", IK_RUG, 125, ART_RUG_SHEEP, -1},
   {53, "Candy Stripe Rug", IK_RUG, 150, ART_RUG_STARS, -1},
@@ -41,7 +41,7 @@ static const Item ITEMS[] = {
   {46, "Walnut", IK_FLOOR, 150, -1, 2},
 };
 static const int N = sizeof ITEMS / sizeof ITEMS[0];
-static const int DEFAULT_WALL = 21, DEFAULT_FLOOR = 29, DEFAULT_PICTURE = 49, DEFAULT_RUG = 50;
+static const int DEFAULT_WALL = 21, DEFAULT_FLOOR = 29, DEFAULT_PICTURE = 49, OLD_RUG = 50;   // version 3 gave every room the pink rug
 
 int itemCount() { return N; }
 const Item &itemAt(int i) { return ITEMS[i < 0 ? 0 : i >= N ? N - 1 : i]; }
@@ -72,7 +72,7 @@ const char *spotName(DecorSpot s) {
 
 // ---------------------------------------------------------------- inventory
 static const char *KEY = "items";
-static const uint8_t VERSION = 3;
+static const uint8_t VERSION = 4;
 static Inventory inv;
 
 static uint64_t idBit(int id) { return id > 0 && id < 64 ? 1ULL << id : 0; }
@@ -82,11 +82,10 @@ static void save() { hal_save(KEY, &inv, sizeof inv); }
 static void fresh() {
   memset(&inv, 0, sizeof inv);
   inv.version = VERSION;
-  inv.room = idBit(DEFAULT_WALL) | idBit(DEFAULT_FLOOR) | idBit(DEFAULT_PICTURE) | idBit(DEFAULT_RUG);
+  inv.room = idBit(DEFAULT_WALL) | idBit(DEFAULT_FLOOR) | idBit(DEFAULT_PICTURE);
   inv.wallpaper = DEFAULT_WALL;
   inv.floor = DEFAULT_FLOOR;
   inv.spot[SPOT_WALL_R] = DEFAULT_PICTURE;
-  inv.spot[SPOT_RUG] = DEFAULT_RUG;
 }
 
 // Older saves keep what was bought and gain what the room came with: version 1 had three
@@ -106,13 +105,12 @@ static bool upgrade() {
     memcpy(o.spot, o1.spot, 3); o.spot[SPOT_WALL_R] = DEFAULT_PICTURE;
   } else return false;
   fresh();
-  inv.room = o.room | idBit(DEFAULT_RUG);
+  inv.room = o.room;
   inv.pet = o.pet;
   memcpy(inv.wear, o.wear, sizeof inv.wear);
   inv.wallpaper = o.wallpaper;
   inv.floor = o.floor;
   memcpy(inv.spot, o.spot, sizeof o.spot);
-  inv.spot[SPOT_RUG] = DEFAULT_RUG;
   for (int k = 0; k < 3; k++) memcpy(inv.fit[k], o.fit[k], 3);
   save();
   return true;
@@ -128,7 +126,14 @@ void itemsApplyRoom() {
 }
 
 void itemsBegin() {
-  if ((hal_load(KEY, &inv, sizeof inv) != sizeof inv || inv.version != VERSION) && !upgrade()) fresh();
+  bool ok = hal_load(KEY, &inv, sizeof inv) == sizeof inv;
+  if (ok && inv.version == 3) {   // the room no longer comes with a rug: take back the free pink one
+    inv.version = VERSION;
+    inv.room &= ~idBit(OLD_RUG);
+    if (inv.spot[SPOT_RUG] == OLD_RUG) inv.spot[SPOT_RUG] = 0;
+    save();
+  }
+  if ((!ok || inv.version != VERSION) && !upgrade()) fresh();
   itemsApplyRoom();
   int n = 0;
   for (auto &it : ITEMS) n += itemOwned(it.id);

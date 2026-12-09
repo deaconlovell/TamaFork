@@ -517,7 +517,7 @@ struct StatusScreen : Screen {
 // light bursts out of it, the screen goes white, and the white fades to show the creature
 // with bits of shell flying off.
 struct HatchScreen : Screen {
-  static const int GROUND = HUD_H + HOME_FEET, EGG_CY = GROUND - 40;  // on the Living Room rug, where Home has the pet
+  static const int GROUND = HUD_H + HOME_FEET, EGG_CY = GROUND - 40;  // on the Living Room floor (or rug), where Home has the pet
   static const uint16_t OUTLINE = 0x28A4;
   static const uint32_t BURST_MS = 3700, WHITE_MS = 4100, REVEAL_MS = 4300, CLEAR_MS = 5300;
   uint32_t t0 = 0, t = 0;
