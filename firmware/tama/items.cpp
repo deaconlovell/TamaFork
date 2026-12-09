@@ -67,14 +67,14 @@ static const char *KEY = "items";
 static const uint8_t VERSION = 1;
 static Inventory inv;
 
-static uint64_t bit(int id) { return id > 0 && id < 64 ? 1ULL << id : 0; }
+static uint64_t idBit(int id) { return id > 0 && id < 64 ? 1ULL << id : 0; }
 static bool petItem(const Item &it) { return it.kind <= IK_NECK; }
 static void save() { hal_save(KEY, &inv, sizeof inv); }
 
 static void fresh() {
   memset(&inv, 0, sizeof inv);
   inv.version = VERSION;
-  inv.room = bit(DEFAULT_WALL) | bit(DEFAULT_FLOOR);
+  inv.room = idBit(DEFAULT_WALL) | idBit(DEFAULT_FLOOR);
   inv.wallpaper = DEFAULT_WALL;
   inv.floor = DEFAULT_FLOOR;
 }
@@ -102,14 +102,14 @@ const Inventory &inventory() { return inv; }
 bool itemOwned(int id) {
   const Item *it = itemById(id);
   if (!it) return false;
-  return ((petItem(*it) ? inv.pet : inv.room) & bit(id)) != 0;
+  return ((petItem(*it) ? inv.pet : inv.room) & idBit(id)) != 0;
 }
 
 bool itemBuy(int id) {
   const Item *it = itemById(id);
   if (!it || itemOwned(id)) return false;
   if (!walletSpend(it->price, it->name)) return false;
-  (petItem(*it) ? inv.pet : inv.room) |= bit(id);
+  (petItem(*it) ? inv.pet : inv.room) |= idBit(id);
   save();
   hal_log("[items] bought %s\n", it->name);
   return true;
