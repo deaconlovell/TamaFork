@@ -37,6 +37,8 @@ Items marked **[LATER]** are planned but out of scope for the first builds.
 | 22 | Sleep timer end | When the bedroom sleep time runs out the pet wakes (and `wakeTime` is recorded) but **the screen stays off**; the next input shows Home. An early wake by any button works as before. | §6.4 |
 | 23 | Stage names | The three stages are called **Baby** (days 1–10), **Little guy** (11–20) and **Adult** (21–30) everywhere (was cub / juvenile / adult). | §7, §14 |
 | 24 | Daily check-in | The mood and cycle forms become **one daily check-in** of symbol tiles (bleeding, discharge, body and mind categories, then their items), and the zoomed-in view becomes a **cycle dashboard** that learns the phases, predicts the next period, finds Ber's own symptom patterns and explains "why you might feel this way". Fertility info is off by default. | §12, §13, §14.13, §14.14 |
+| 25 | Coin sources | Besides games: a **habit allowance** (1 coin per log up to the day's goal for Water, Food, Coffee and Teeth; 1 per 10 min of Focus up to its goal; 3 for a Shower or Tidy logged that day; 5 for reaching the Steps goal when Steps is on) and a **full-day bonus of 10** when every habit that's on is met (count goals reached, Focus goal reached, nothing overdue). Undoing or editing a log takes its coins back. Rates provisional. | §16.1 |
+| 26 | Phase 6 order and look | Games are drawn **in code (simple shapes) first**, with an art pass at the end of phase 6. The Front Door flies into an **outdoor street scene** (PixelLab, options page first): Carnival tent left, Market right. First games: **Quick Maths, Dino Run, Clock Game**. Re-roll resets on every visit to the carnival, including Exit to Carnival; leaderboards keep the top 20. | §14.9, §14.10, §14.11, §17 |
 
 ## Table of contents
 0. How to use this spec
@@ -817,10 +819,10 @@ Total earned:         🪙 42
   Exit to Carnival
 ```
   The coin total animates into the HUD counter. Play Again = the same game, no roulette. Exit to Carnival = back to the roulette
-  (a new spin; **[TBD]** whether re-roll availability resets, suggested yes, since it counts as a new visit).
+  (a new spin; re-roll availability resets, decision 26).
   **Finishing any game clears the Entertainment need.**
 - **Leaderboard:** "🏆 {GAME} — All Time": rank, score (with the unit word, such as "correct"), pet name, Mon YYYY.
-  Sorted descending; rotate scrolls; A = back to post-game. Keep the top 20 per game **[TBD]**.
+  Sorted descending; rotate scrolls; A = back to post-game. Keep the top 20 per game.
 
 ### 14.12 Market
 - **Category list:** 👒 Clothing & Accessories / 🖼 Wallpaper / 🟫 Flooring / 🌱 Plants & Decorations / 🧸 Toys
@@ -900,7 +902,7 @@ See §8. The HUD is hidden.
 ### 16.1 Coins
 - Coins are **permanent**: they never reset between cycles or pets. They can only be spent in the Market. They don't decay.
 - Wallet: `totalCoins`, `lifetimeEarned`, `lifetimeSpent`, plus **`coinsEarnedThisCycle`** **[CHANGED: new, for the Bestiary]**.
-- Coins are only earned from games (v1). **[TBD]** whether to give a small daily or habit-completion coin bonus (not in the docs).
+- Coins come from games, a habit allowance and a full-day bonus **[CHANGED: decision 25]**.
 
 ### 16.2 Highscore bonuses
 Two tiers per game, applied to the session's **base coins** after any in-game multipliers:
@@ -1481,9 +1483,9 @@ Ask Ber about these when the build reaches them. Suggested defaults are given in
 12. Where the steps display goes (§9.6). HUD extras: battery, Wi-Fi, music (§5.2).
 13. Wi-Fi provisioning method (§20.1); weather location, display and cadence (§20.2).
 14. Train Turn round timer, Flip the Frog redirect rules, and Flip the Frog hazards (§17.3).
-15. Leaderboard length (§14.11/§16.4); whether re-roll resets on "Exit to Carnival" (§14.11).
+15. ~~Leaderboard length; re-roll reset~~ (decision 26).
 16. A room-management (decor placement) screen (§18.4); fixed art per room vs decor on Home only.
-17. Extra coin sources beyond games (§16.1).
+17. ~~Extra coin sources beyond games~~ (decision 25).
 18. The range of dates for retroactive cycle entries; cycle predictions/stats (§13).
 19. E-reader details (§21).
 20. Game balance (decision 7): tune after the structure exists.

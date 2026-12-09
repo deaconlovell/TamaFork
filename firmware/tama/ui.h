@@ -32,6 +32,8 @@ void drawHint(Canvas &g, const char *line1, const char *line2 = nullptr);  // bo
 void drawKeys(Canvas &g, const char *k1, const char *l1, const char *k2 = nullptr, const char *l2 = nullptr,
               const char *k3 = nullptr, const char *l3 = nullptr, const char *k4 = nullptr, const char *l4 = nullptr);
 void drawHud(Canvas &g);
+bool hudAnimating(uint32_t t);   // a coin change is floating under the counter
+#define HUD_GAIN_MS 1500
 void drawCoin(Canvas &g, int cx, int cy, int r);
 void drawHabitIcon(Canvas &g, uint8_t habit, int cx, int cy, int r);  // placeholder art
 

@@ -73,6 +73,12 @@ HabitID habitFaceNeed();                  // the need behind that face, or HABIT
 bool habitMessy();                         // tidy is overdue (the room looks messy even at night)
 bool habitSmelly();                        // shower is overdue (stink lines even at night)
 
+// Coins (decision 25): what today's logs are worth, and whether today is a full day.
+// Both follow today's counts, so an undo or an edit takes coins back.
+int habitCoinsToday();                     // the allowance, without the full-day bonus
+bool habitDayComplete();                   // every habit that's on is met: the full-day bonus
+#define HABIT_FULL_DAY_COINS 10
+
 // The slot rule, exposed for the tests: how many should be done by `minutesAwake` into a
 // waking day `wakingMins` long, for a goal of `goal`.
 int habitExpected(int goal, int minutesAwake, int wakingMins);

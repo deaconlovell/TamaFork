@@ -234,5 +234,44 @@ uint8_t habitFaceAction() {
   }
   return 0xFF;
 }
+int habitCoinsToday() {
+  int n = 0;
+  for (int i = 0; i < HABIT_COUNT; i++) {
+    const HabitConfig &c = cfg.h[i];
+    if (!c.enabled) continue;
+    int t = st.today[i];
+    switch (i) {
+      case HABIT_WATER: case HABIT_FOOD: case HABIT_COFFEE: case HABIT_TEETH:
+        n += t < c.goal ? t : c.goal;
+        break;
+      case HABIT_FOCUS: n += (t < c.goal ? t : c.goal) / 10; break;
+      case HABIT_SHOWER: case HABIT_TIDY: n += t ? 3 : 0; break;
+      case HABIT_STEPS: n += c.goal && t >= c.goal ? 5 : 0; break;
+      default: break;  // entertainment: the games pay
+    }
+  }
+  return n;
+}
+
+bool habitDayComplete() {
+  int on = 0;
+  for (int i = 0; i < HABIT_COUNT; i++) {
+    const HabitConfig &c = cfg.h[i];
+    if (!c.enabled) continue;
+    on++;
+    int t = st.today[i];
+    switch (i) {
+      case HABIT_WATER: case HABIT_FOOD: case HABIT_COFFEE: case HABIT_TEETH: case HABIT_FOCUS: case HABIT_STEPS:
+        if (t < c.goal) return false;
+        break;
+      case HABIT_SHOWER: if (smelly) return false; break;
+      case HABIT_TIDY: if (messy) return false; break;
+      case HABIT_ENTERTAIN: if (st.bored) return false; break;
+      default: break;
+    }
+  }
+  return on > 0;
+}
+
 bool habitMessy() { return messy; }
 bool habitSmelly() { return smelly; }

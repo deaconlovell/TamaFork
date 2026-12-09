@@ -45,7 +45,7 @@ Screen *app_top();
 bool app_backdrop();     // this frame, a room was drawn behind the top screen
 int app_depth();
 bool app_asleep();
-uint32_t app_coins();     // the wallet (step 6); 0 until then
+uint32_t app_coins();     // the wallet (wallet.h)
 bool app_time_ok();
 const DateTime &app_now();
 void app_time_changed();  // re-read the clock now (after setting it)

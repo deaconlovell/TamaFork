@@ -14,6 +14,7 @@
 #include "settings.h"
 #include "pet.h"
 #include "habits.h"
+#include "wallet.h"
 #include "sprite.h"
 #include "room.h"
 #include <vector>
@@ -903,6 +904,80 @@ static void testHabits() {
   CHECK(habitState().log[0][HABIT_WATER] == 0 && habitSmelly());
 }
 
+// Coins (decision 25): the habit allowance follows today's logs (an undo takes it back), a
+// full day pays a bonus once, a new day starts again, and spending can't go below zero.
+static void testWallet() {
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emuClearStore();
+  walletBegin();
+  CHECK(walletCoins() == 0);
+  const uint16_t WAKE = 7 * 60, SLEEP = 23 * 60;
+  DateTime t = {2026, 12, 7, 9, 0, 0};
+  habitsBegin(t, true);
+  auto at = [&](int d, int h, int mi) {
+    t.d = d; t.h = h; t.mi = mi;
+    habitsUpdate(t, true, d - 6, WAKE, SLEEP, false);
+    walletHabitsUpdate();
+  };
+  for (int h = 0; h < HABIT_COUNT; h++) {   // just water (goal 3) and teeth (goal 2), to keep it short
+    HabitConfig c = habitConfig((HabitID)h);
+    c.enabled = h == HABIT_WATER || h == HABIT_TEETH;
+    if (h == HABIT_WATER) c.goal = 3;
+    if (h == HABIT_TEETH) c.goal = 2;
+    habitSetConfig((HabitID)h, c);
+  }
+  at(7, 9, 0);
+  CHECK(walletCoins() == 0);
+  habitLog(HABIT_WATER, t); at(7, 9, 1);
+  CHECK(walletCoins() == 1);
+  habitLog(HABIT_WATER, t); at(7, 9, 2);
+  CHECK(walletCoins() == 2 && habitUndo());
+  at(7, 9, 3);
+  CHECK(walletCoins() == 1);                          // the undo took its coin back
+  for (int i = 0; i < 4; i++) habitLog(HABIT_WATER, t);
+  at(7, 9, 4);
+  CHECK(walletCoins() == 3);                          // no more than the goal pays
+  habitLog(HABIT_TEETH, t); habitLog(HABIT_TEETH, t);
+  at(7, 9, 5);
+  CHECK(habitDayComplete() && walletCoins() == 5 + HABIT_FULL_DAY_COINS);
+  uint32_t ms;
+  CHECK(walletFullDayJustNow(ms) && walletLastChange(ms) == 2 + HABIT_FULL_DAY_COINS);
+  at(7, 9, 6);
+  CHECK(walletCoins() == 15);                         // paid once
+  habitSetToday(HABIT_TEETH, 1);
+  at(7, 9, 7);
+  CHECK(walletCoins() == 4);                          // edited down: the bonus goes too
+  habitSetToday(HABIT_TEETH, 2);
+  at(7, 9, 8);
+  CHECK(walletCoins() == 15 && wallet().lifetimeEarned == 15);
+  // the next day starts again; yesterday's coins stay
+  at(8, 9, 0);
+  CHECK(walletCoins() == 15 && wallet().habitPaid == 0 && !wallet().bonusPaid);
+  habitLog(HABIT_WATER, t); at(8, 9, 1);
+  CHECK(walletCoins() == 16);
+  // games and spending
+  walletEarn(30, "test");
+  CHECK(walletCoins() == 46 && wallet().earnedThisCycle == 46);
+  CHECK(!walletSpend(100, "too much") && walletCoins() == 46);
+  CHECK(walletSpend(40, "hat") && walletCoins() == 6 && wallet().lifetimeSpent == 40);
+  // an undo after spending can't take the wallet below zero
+  habitSetToday(HABIT_WATER, 0); habitSetToday(HABIT_TEETH, 0);
+  at(8, 9, 1);
+  CHECK(walletCoins() == 5 && walletSpend(5, "all"));
+  habitLog(HABIT_WATER, t); at(8, 9, 2);
+  CHECK(walletSpend(1, "all"));
+  habitUndo(); at(8, 9, 3);
+  CHECK(walletCoins() == 0);
+  // saved, and a new pet only resets this cycle's count
+  walletBegin();
+  CHECK(wallet().lifetimeSpent == 46);
+  walletNewCycle();
+  CHECK(wallet().earnedThisCycle == 0 && wallet().lifetimeSpent == 46);
+  habitsBegin(t, true);
+}
+
 // Clicking a room on the floor plan flies into it, and its menu sits over the room, dimmed;
 // leaving flies back out. Stills of each room's menu for the reel.
 static void testRoomZoom() {
@@ -1279,6 +1354,7 @@ int main(int argc, char **argv) {
   testRoomZoom();
   testCheckinLogic();
   testCheckinScreens();
+  testWallet();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

@@ -5,6 +5,7 @@
 #include "ui.h"
 #include "pet.h"
 #include "habits.h"
+#include "wallet.h"
 
 static InputDecoder input;
 static Screen *stack[8];
@@ -28,7 +29,7 @@ static int lastMinute = -1, lastBatPct = -2;
 Screen *app_top() { return depth ? stack[depth - 1] : nullptr; }
 int app_depth() { return depth; }
 bool app_asleep() { return asleep; }
-uint32_t app_coins() { return 0; }
+uint32_t app_coins() { return walletCoins(); }
 bool app_time_ok() { return timeOk; }
 const DateTime &app_now() { return now; }
 void app_dirty() { dirty = true; }
@@ -194,6 +195,7 @@ static void readClock(uint32_t t) {
   petUpdate(now, timeOk);
   if ((petAlive() ? petSpecies() * 100 + petDay() : 0) != before) dirty = true;
   if (habitsUpdate(now, timeOk, petDay(), petWakeMinute(), petSleepMinute(), petAsleep())) dirty = true;
+  if (timeOk && walletHabitsUpdate()) dirty = true;
 }
 
 static void readBattery(uint32_t t) {
@@ -223,6 +225,7 @@ void app_setup() {
   hal_begin();
   settingsLoad();
   petBegin();
+  walletBegin();
   habitsBegin(now, false);
   checkinLoad();
   zoomLevels[0] = scrFloorPlan;
@@ -282,6 +285,8 @@ void app_loop() {
     app_sleep_now();
     return;
   }
+  if (timeOk && walletHabitsUpdate()) dirty = true;  // a log just now: its coins show at once
+  if (hudAnimating(t)) dirty = true;
   if (app_top()->animate(t)) dirty = true;
   if (dirty) render();
   fadeStep(hal_millis());

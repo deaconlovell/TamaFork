@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "wallet.h"
 #include "checkin_ui.h"
 #include "fonts_data.h"
 #include "icons_data.h"
@@ -129,6 +130,11 @@ void drawHabitIcon(Canvas &g, uint8_t h, int cx, int cy, int r) {
   }
 }
 
+bool hudAnimating(uint32_t t) {
+  uint32_t at;
+  return walletLastChange(at) && t - at < HUD_GAIN_MS + 100;
+}
+
 // The HUD (spec 5.2): coins on the left, the most pressing need in the middle,
 // time and date on the right. The battery only shows when it's low or charging.
 void drawHud(Canvas &g) {
@@ -137,6 +143,16 @@ void drawHud(Canvas &g) {
   drawCoin(g, CORNER + 5, 10, 5);
   snprintf(s, sizeof s, "%lu", (unsigned long)app_coins());
   textAt(g, CORNER + 14, 6, 1, col::WHITE, s);
+  // a coin change floats down under the counter for a moment
+  uint32_t at;
+  int ch = walletLastChange(at);
+  uint32_t age = hal_millis() - at;
+  if (ch && age < HUD_GAIN_MS) {
+    char d[12];
+    snprintf(d, sizeof d, "%+d", ch);
+    int y = HUD_H + 2 + (int)(age * 10 / HUD_GAIN_MS);
+    textOutlined(g, CORNER + 14, y, 1, ch > 0 ? col::GOLD : col::WARN, col::BLACK, d);
+  }
   int pct = hal_battery_pct();
   if (hal_charging() || (pct >= 0 && pct < 20)) drawBattery(g, CORNER + 44, 4);
   // centre: the most pressing need (then the date makes room, spec 5.2)
