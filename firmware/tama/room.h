@@ -22,6 +22,11 @@ int roomFloorCount();
 const char *roomWallpaperName(int i);
 const char *roomFloorName(int i);
 void roomStyle(int wallpaper, int floor);   // colourways (indices into the lists above)
+// The Living Room's bought decor: spot 0 the wall above the TV, 1 and 2 the floor's left and
+// right. art = a MARKET_ART index (market_data.h), -1 = empty.
+void roomDecor(int spot, int art);
+// A patch of wallpaper (floor = false) or flooring in colourway i, for the Market.
+void roomSwatch(Canvas &g, bool floor, int i, int x, int y, int w, int h);
 
 // Draws the room into rows y0 .. y0 + roomHeight() - 1.
 void roomDraw(Canvas &g, int y0, Light l, RoomKind kind = RK_HOME);

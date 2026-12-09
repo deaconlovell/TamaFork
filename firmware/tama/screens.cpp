@@ -6,6 +6,8 @@
 #include "pet.h"
 #include "habits.h"
 #include "room.h"
+#include "market.h"
+#include "wear.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -374,6 +376,7 @@ struct HomeScreen : Screen {
       spriteTint(tr, tg, tb);
       spriteDraw(g, s, act, fr, (int)x, GROUND, 1);
       spriteTint(256, 256, 256);
+      if (wearShows()) wearDraw(g, s, act, fr, (int)x, GROUND, false, tr, tg, tb);
       if (petAsleep() && act != ACT_SLEEP) {  // the art's own sleep animation has its Zs
         textAt(g, (int)x + 30, GROUND - 120, 2, col::GREY, "z");
         textAt(g, (int)x + 42, GROUND - 140, 3, col::GREY, "Z");
@@ -798,7 +801,7 @@ static void drawRoomPet(Canvas &g, Light light, int slot, float t, bool leaving)
 // ---------------------------------------------------------------- In-room menus (style G)
 // No list: a bubble floats over each thing in the room (the fridge, the bath...), turning hops
 // between them and the chosen one bobs; a caption box at the bottom tells about it.
-enum : uint8_t { IC_MOON = 100, IC_SHIRT, IC_BOOK, IC_CLOCK };
+enum : uint8_t { IC_MOON = 100, IC_SHIRT, IC_BOOK, IC_CLOCK, IC_DECOR };
 static inline uint16_t rgb565(int r, int g, int b) { return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)); }
 static const uint16_t INK = 0x0000, BUBBLE_GOLD = 0xFEA9, CAPTION = 0x3A2F, CAPTION_HI = 0x5B37, TAG_PINK = 0xFBD2;
 
@@ -825,6 +828,13 @@ static void drawMenuIcon(Canvas &g, uint8_t ic, int cx, int cy) {
       g.fillRect(cx - 7, cy - 8, 2, 17, 0xFEA0);
       g.fillRect(cx - 9, cy + 7, 19, 2, col::CREAM);
       g.fillRect(cx - 2, cy - 4, 9, 2, 0xFEA0);
+      break;
+    case IC_DECOR:   // a little framed picture
+      g.fillRect(cx - 12, cy - 10, 24, 20, 0x3186);
+      g.fillRect(cx - 10, cy - 8, 20, 16, 0xFEA0);
+      g.fillRect(cx - 8, cy - 6, 16, 12, 0x7E7F);
+      g.fillTriangle(cx - 8, cy + 5, cx - 1, cy - 2, cx + 6, cy + 5, 0x2E6A);
+      g.fillCircle(cx + 4, cy - 2, 2, 0xFFE0);
       break;
     case IC_CLOCK:
       g.fillCircle(cx, cy + 1, 11, 0x3186);
@@ -987,6 +997,7 @@ struct HabitRoomScreen : Screen {
   HabitID items[3];
   uint8_t spotOf[3];
   int n = 0, sel = 0;
+  bool deco = false;   // the Living Room's last bubble: Decorate
   RoomView view;
   uint32_t nowMs = 0;
   // the effect and the undo prompt after a log
@@ -1009,9 +1020,12 @@ struct HabitRoomScreen : Screen {
       if (h != HABIT_NONE && habitConfig(h).enabled) { spotOf[n] = (uint8_t)i; items[n++] = h; }
     }
     sel = 0;
+    deco = room == R_LIVING;
     toastOn = editing = false;
     fxH = HABIT_NONE;
   }
+  int total() const { return n + (deco ? 1 : 0); }
+  bool onDeco() const { return deco && sel == n; }
   bool returns() const { return room != R_KITCHEN; }  // one log and done
   HabitID cur() const { return n ? items[sel] : HABIT_NONE; }
 
@@ -1061,8 +1075,12 @@ struct HabitRoomScreen : Screen {
       return true;
     }
     if (toastOn && !undone && e == EV_A) { undo(); return true; }
-    if (!n) return false;  // nothing here: A goes back
-    if (e == EV_CW || e == EV_CCW) { sel = (sel + n + (e == EV_CW ? 1 : -1)) % n; return true; }
+    if (!total()) return false;  // nothing here: A goes back
+    if (e == EV_CW || e == EV_CCW) { sel = (sel + total() + (e == EV_CW ? 1 : -1)) % total(); return true; }
+    if (onDeco()) {
+      if (e == EV_CLICK) { toastOn = false; app_push(scrDecorate); return true; }
+      return e == EV_B;
+    }
     if (e == EV_CLICK) {
       if (returns() && toastOn && !undone) return true;  // already done: on its way out
       logIt();
@@ -1107,6 +1125,7 @@ struct HabitRoomScreen : Screen {
     uint32_t t = nowMs - fxAt;
     float k = t / (float)FX_MS;
     int bx, by;
+    if (onDeco()) return;
     spotOn(sel, bx, by);
     if (fxH == HABIT_SHOWER) {
       for (int i = 0; i < 14; i++) {
@@ -1160,14 +1179,21 @@ struct HabitRoomScreen : Screen {
   void draw(Canvas &g) override {
     if (room == R_LIVING && habitMessy()) drawMessOverlay(g);
     drawRoomTag(g, ROOM_NAMES[room]);
-    if (!n) {
+    if (!total()) {
       drawCaption(g, "Nothing to do", nullptr, 0, "Turn habits on in the Attic");
       drawKeys(g, "A", "back");
       return;
     }
-    Spot sp[3];
+    Spot sp[4];
     for (int i = 0; i < n; i++) sp[i] = spotFor(i);
-    drawSpots(g, sp, n, sel, view.pop(), nowMs);
+    if (deco) sp[n] = {IC_DECOR, 72, 112, false, false};   // the wall above the TV
+    drawSpots(g, sp, total(), sel, view.pop(), nowMs);
+    if (onDeco() && !toastOn) {
+      drawCaption(g, "Decorate", nullptr, 0, "Wallpaper, flooring, decor");
+      if (total() > 1) drawKeys(g, "turn", "pick", "click", "go", "A", "back");
+      else drawKeys(g, "click", "go", "A", "back");
+      return;
+    }
     if (fxH != HABIT_NONE && !editing) drawFx(g);
     if (editing) {
       drawEdit(g);
@@ -1186,7 +1212,7 @@ struct HabitRoomScreen : Screen {
       if (timedHabit(h)) drawCaption(g, LOG_VERB[h], tag, tc, line);
       else drawCaption(g, LOG_VERB[h], tag, tc, line, c.goal, habitToday(h));
     }
-    if (n > 1) drawKeys(g, "turn", "pick", "click", "log it", "B", "edit", "A", "back");
+    if (total() > 1) drawKeys(g, "turn", "pick", "click", "log it", "B", "edit", "A", "back");
     else drawKeys(g, "click", "log it", "B", "edit", "A", "back");
   }
 } habitRoomScreen;
@@ -1298,8 +1324,8 @@ struct BedroomScreen : Screen {
   bool event(Ev e) override {
     if (e == EV_CW || e == EV_CCW) { sel ^= 1; return true; }
     if (e == EV_CLICK) {
-      if (sel == 0) app_push(&sleepPickScreen);
-      return true;  // the wardrobe comes with the market (step 6)
+      app_push(sel == 0 ? (Screen *)&sleepPickScreen : scrWardrobe);
+      return true;
     }
     return false;
   }
@@ -1313,8 +1339,8 @@ struct BedroomScreen : Screen {
       fmtClockMin(petSleepMinute(), b, sizeof b);
       snprintf(line, sizeof line, "Usually awake %s - %s", a, b);
       drawCaption(g, "Put to sleep", nullptr, 0, line);
-    } else drawCaption(g, "Wardrobe", "Soon", 0xCE7F, "Opens with the market");
-    drawKeys(g, "turn", "pick", "click", sel == 0 ? "go" : "-", "A", "back");
+    } else drawCaption(g, "Wardrobe", nullptr, 0, "Hats, glasses and neckwear");
+    drawKeys(g, "turn", "pick", "click", "go", "A", "back");
   }
 } bedroomScreen;
 

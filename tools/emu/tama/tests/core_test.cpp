@@ -18,6 +18,9 @@
 #include "games.h"
 #include "sprite.h"
 #include "room.h"
+#include "items.h"
+#include "wear.h"
+#include "market.h"
 #include <vector>
 #include <cstdlib>
 #include <filesystem>
@@ -938,6 +941,8 @@ static void testCarnival() {
   emu.rtcFixedTime += 11 * 3600; app_time_changed(); run(1100);
   turn(1); press(BTN_PUSH);
   run(100); shot("25b-outdoors-market");
+  CHECK(app_top() == scrMarket);
+  press(BTN_A);
   turn(-1); press(BTN_PUSH);
   CHECK(app_top() == scrCarnival);
   run(500); shot("25c-carnival-spin");
@@ -1420,6 +1425,135 @@ static void testFilms() {
   press(BTN_A);
 }
 
+// The Market's inventory, and accessories placed on very different creatures.
+static void testItems() {
+  walletReset();
+  itemsReset();
+  CHECK(itemOwned(21) && itemOwned(29) && !itemOwned(1));     // the default wallpaper and floor
+  CHECK(!itemBuy(1));                                         // no coins
+  walletEarn(3000, "test");
+  CHECK(itemBuy(1) && itemOwned(1) && walletCoins() == 2950);
+  CHECK(!itemBuy(1) && walletCoins() == 2950);                 // no duplicates
+  CHECK(itemUse(1) && itemWorn(IK_HEAD) == 1);
+  CHECK(itemBuy(42) && itemUse(42) && inventory().spot[SPOT_FLOOR_L] == 42);
+  CHECK(itemBuy(44) && itemUse(44) && inventory().spot[SPOT_FLOOR_R] == 44);
+  CHECK(itemPlace(SPOT_FLOOR_R, 42) && inventory().spot[SPOT_FLOOR_R] == 42 && !inventory().spot[SPOT_FLOOR_L]);
+  CHECK(!itemPlace(SPOT_WALL, 42));                           // floor decor doesn't hang on the wall
+  CHECK(itemBuy(22) && itemUse(22) && inventory().wallpaper == 22);
+  itemsNewPet();
+  CHECK(!itemOwned(1) && !itemWorn(IK_HEAD) && itemOwned(42) && itemOwned(22));  // accessories go with the pet
+  // the look on a spread of creatures, for tuning where things sit
+  if (!shots.empty()) {
+    static const int DEX[] = {1, 33, 65, 97, 129, 161, 193, 225, 257, 289, 321, 385};
+    static const int WEAR[3][3] = {{3, 2, 6}, {1, 47, 8}, {5, 2, 7}};   // head, eyes, neck
+    Canvas &g = hal_canvas();
+    for (int page = 0; page < 3; page++) {
+      itemsNewPet();
+      for (int k = 0; k < 3; k++) { itemBuy(WEAR[page][k]); itemUse(WEAR[page][k]); }
+      g.fillScreen(0x9CF3);
+      for (int c = 0; c < 4; c++) {
+        Sprite sp;
+        if (!sp.load(DEX[page * 4 + c], 2)) continue;
+        int cx = 60 + (c % 2) * 120, gy = 150 + (c / 2) * 160;
+        spriteDraw(g, sp, ACT_IDLE, 0, cx, gy, 1);
+        wearDraw(g, sp, ACT_IDLE, 0, cx, gy, false);
+        sp.unload();
+      }
+      char n[32];
+      snprintf(n, sizeof n, "26w%d-wear", page);
+      shot(n);
+    }
+    itemsNewPet();
+  }
+  // the screens: the Market, buying, the wardrobe and decorating
+  itemsReset();
+  walletEarn(2000, "test");
+  app_home(); run(20);
+  app_push(scrMarket);
+  run(100); shot("26a-market");
+  press(BTN_PUSH);                                   // Accessories
+  run(100); shot("26b-market-accessories");
+  turn(1); press(BTN_PUSH);                          // the Top Hat
+  run(100); shot("26c-market-buy");
+  uint32_t had = walletCoins();
+  press(BTN_PUSH);                                   // Buy
+  CHECK(itemOwned(3) && walletCoins() == had - 100);
+  run(100); shot("26d-market-bought");
+  press(BTN_PUSH);                                   // Wear it now
+  CHECK(itemWorn(IK_HEAD) == 3);
+  turn(3); press(BTN_PUSH); press(BTN_PUSH); press(BTN_PUSH);  // Sunglasses: open, buy, wear
+  turn(1); press(BTN_PUSH); press(BTN_PUSH); press(BTN_PUSH);  // Heart Glasses
+  turn(1); press(BTN_PUSH); press(BTN_PUSH); press(BTN_PUSH);  // Scarf
+  CHECK(itemWorn(IK_EYES) == 47 && itemWorn(IK_NECK) == 6);
+  run(100); shot("26e-market-owned");
+  press(BTN_A);
+  turn(1); press(BTN_PUSH);                          // Decor & toys
+  turn(1); press(BTN_PUSH); press(BTN_PUSH); press(BTN_PUSH);  // Wall Clock: open, buy, put out
+  turn(3); press(BTN_PUSH); press(BTN_PUSH); press(BTN_PUSH);  // Toy Box
+  turn(2); press(BTN_PUSH); press(BTN_PUSH); press(BTN_PUSH);  // Arcade Cabinet
+  CHECK(inventory().spot[SPOT_WALL] == 48 && inventory().spot[SPOT_FLOOR_L] == 42 && inventory().spot[SPOT_FLOOR_R] == 44);
+  run(100); shot("26f-market-decor");
+  press(BTN_A);
+  turn(1); press(BTN_PUSH);                          // Wallpaper
+  turn(2); press(BTN_PUSH);                          // Dusty Rose
+  run(100); shot("26g-market-wallpaper");
+  press(BTN_PUSH); press(BTN_PUSH);                  // buy, use it now
+  CHECK(inventory().wallpaper == 24);
+  press(BTN_A); press(BTN_A);
+  app_push(scrWardrobe);
+  run(100); shot("26h-wardrobe");
+  turn(1); press(BTN_PUSH);
+  run(100); shot("26i-wardrobe-eyes");
+  turn(-1); press(BTN_PUSH);                         // back to the Sunglasses
+  CHECK(itemWorn(IK_EYES) == 2);
+  press(BTN_A);
+  app_push(scrDecorate);
+  run(100); shot("26j-decorate");
+  press(BTN_A);
+  app_home(); run(300);
+  shot("26k-home-decorated");
+  if (petStage() < 2) {                              // grown up, it wears them on Home
+    petJumpToDay(25, app_now()); app_time_changed(); run(4100);
+    press(BTN_PUSH); run(1500);
+  }
+  CHECK(petStage() == 2 && wearShows());
+  app_home(); run(300);
+  shot("26l-home-wearing");
+  if (getenv("WEAR_DEBUG")) {
+    Canvas &g = hal_canvas();
+    const Sprite &sp = petSprite();
+    printf("species %d\n", petSpecies());
+    for (int a = 0; a < ACT_COUNT; a++)
+      if (sp.has(a)) printf("act %d: %dx%d base %d\n", a, sp.acts[a].w, sp.acts[a].h, sp.acts[a].base);
+    for (int pg = 0; pg < 2; pg++) {
+      g.fillScreen(0x9CF3);
+      for (int k = 0; k < 9; k++) {
+        int a = pg * 9 + k;
+        if (!sp.has(a)) continue;
+        int cx = 40 + (k % 3) * 80, gy = 100 + (k / 3) * 100;
+        spriteDraw(g, sp, a, 0, cx, gy, 1);   // 1x: overlaps, fine
+        wearDraw(g, sp, a, 0, cx, gy, false);
+        char n[8]; snprintf(n, sizeof n, "%d", a); textAt(g, cx - 30, gy - 90, 1, 0, n);
+      }
+      char n[32]; snprintf(n, sizeof n, "dbg-acts%d", pg); shot(n);
+    }
+    for (int a = 12; a < 18; a++) {   // every frame of the mood faces
+      g.fillScreen(0x9CF3);
+      for (int k = 0; k < sp.acts[a].frames && k < 9; k++) {
+        int cx = 40 + (k % 3) * 80, gy = 100 + (k / 3) * 100;
+        spriteDraw(g, sp, a, k, cx, gy, 1);
+        wearDraw(g, sp, a, k, cx, gy, false);
+      }
+      char n[32]; snprintf(n, sizeof n, "dbg-frames%d", a); shot(n);
+    }
+  }
+  app_push(scrWardrobe);
+  run(100); shot("26m-wardrobe-adult");
+  press(BTN_A);
+  walletReset();
+  itemsReset();
+}
+
 int main(int argc, char **argv) {
   if (argc > 1) shots = argv[1];
   bool films = argc > 2 && !strcmp(argv[2], "films");
@@ -1439,6 +1573,7 @@ int main(int argc, char **argv) {
   testCheckinLogic();
   testCheckinScreens();
   testCarnival();
+  testItems();
   testWallet();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);

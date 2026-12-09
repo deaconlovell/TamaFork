@@ -2,6 +2,7 @@
 #include "hal.h"
 #include "room_data.h"
 #include "house_data.h"
+#include "market_data.h"
 #include <string.h>
 
 // ---------------------------------------------------------------- light
@@ -44,6 +45,29 @@ const char *roomFloorName(int i) { return i >= 0 && i < ROOM_FLOORS ? ROOM_FLOOR
 void roomStyle(int w, int f) {
   if (w >= 0 && w < ROOM_WALLPAPERS) wallpaper = w;
   if (f >= 0 && f < ROOM_FLOORS) flooring = f;
+}
+// the bought decor's spots: centre x and bottom y, in room coordinates
+static const int16_t SPOT_AT[3][2] = {{72, 156}, {26, 272}, {170, 272}};
+static int8_t spotArt[3] = {-1, -1, -1};
+static int decorGen = 0;  // part of each cache's key: a change recomposes the Living Room
+void roomDecor(int spot, int art) {
+  if (spot < 0 || spot >= 3) return;
+  if (art >= MARKET_ARTS) art = -1;
+  if (spotArt[spot] == art) return;
+  spotArt[spot] = (int8_t)art;
+  decorGen = (decorGen + 1) & 63;
+}
+void roomSwatch(Canvas &g, bool floor, int i, int x, int y, int w, int h) {
+  uint16_t *fb = g.getFramebuffer();
+  int W = g.width(), H = g.height(), floorH = ROOM_H - ROOM_FLOOR_Y;
+  if (floor ? i < 0 || i >= ROOM_FLOORS : i < 0 || i >= ROOM_WALLPAPERS) return;
+  for (int v = 0; v < h; v++)
+    for (int u = 0; u < w; u++) {
+      int sx = x + u, sy = y + v;
+      if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+      fb[sy * W + sx] = floor ? ROOM_FLOOR_PALS[i][ROOM_FLOOR[(v % floorH) * ROOM_W + (u + 40) % ROOM_W]]
+                              : ROOM_TILE_PALS[i][ROOM_TILE[(v % ROOM_TILE_H) * ROOM_TILE_W + u % ROOM_TILE_W]];
+    }
 }
 int roomHeight() { return ROOM_H; }
 int roomFloorTop() { return ROOM_FLOOR_Y; }
@@ -109,6 +133,15 @@ static int partKeys[ROOM_KINDS] = {-1, -1, -1, -1, -1, -1}, partRows[ROOM_KINDS]
 static uint16_t decorAt(RoomKind kind, int x, int y, bool &glowing) {
   glowing = false;
   if (kind >= ROOM_KINDS) return ROOM_WIN_KEY;
+  if (kind == RK_LIVING)  // what was bought, in front of the furniture
+    for (int k = 0; k < 3; k++) {
+      if (spotArt[k] < 0) continue;
+      const MarketArt &m = MARKET_ART[spotArt[k]];
+      int u = x - (SPOT_AT[k][0] - m.w / 2), v = y - (SPOT_AT[k][1] - m.h);
+      if (u < 0 || v < 0 || u >= m.w || v >= m.h) continue;
+      uint16_t c = m.px[v * m.w + u];
+      if (c != MARKET_KEY) return c;
+    }
   const RoomLook &look = ROOM_LOOKS[kind];
   for (int i = look.count - 1; i >= 0; i--) {  // the front-most first
     const RoomDecor &d = look.decor[i];
@@ -186,7 +219,9 @@ static void compose(Light l, RoomKind kind, int y0, int y1, uint16_t *dst, int d
   }
 }
 
-static int roomKey(RoomKind kind, Light l) { return ((kind * 16 + wallpaper) * 16 + flooring) * 4 + l; }
+static int roomKey(RoomKind kind, Light l) {
+  return (((kind * 16 + wallpaper) * 16 + flooring) * 4 + l) * 64 + (kind == RK_LIVING ? decorGen : 0);
+}
 
 // A room's buffer, up to date (what is left of it composed now); null if out of memory.
 static uint16_t *roomBuf(RoomKind kind, Light l) {
@@ -335,7 +370,7 @@ static void buildHouse(Light l, int shift, int step) {
 }
 
 static int houseKeyFor(Light l, int shift) {
-  return ((wallpaper * 16 + flooring) * 4 + l) * 1024 + (shift & 1023);  // Home's style shows in its window
+  return (((wallpaper * 16 + flooring) * 4 + l) * 64 + decorGen) * 1024 + (shift & 1023);  // Home's look shows in its window
 }
 
 static bool houseBuffers() {

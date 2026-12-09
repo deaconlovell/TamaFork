@@ -1,6 +1,7 @@
 // The carnival: high scores, the outdoor area, the roulette and the screen every game runs in
 // (pre-game, playing, paused, results, leaderboard). Spec 14.9-14.11, 16, 17.
 #include "games.h"
+#include "market.h"
 #include <stdio.h>
 #include <string.h>
 #include "hal.h"
@@ -468,16 +469,14 @@ static void drawOutdoorScene(Canvas &g, Light l) {
 
 struct OutdoorScreen : Screen {
   int sel = 0;   // 0 carnival, 1 market
-  uint32_t soonAt = 0;
   OutdoorScreen() : Screen("Outdoors") {}
-  void enter() override { soonAt = 0; }
   bool coversScreen() const override { return true; }
   bool event(Ev e) override {
     if (e == EV_LONG_CLICK) e = EV_CLICK;
     if (e == EV_CW || e == EV_CCW) { sel = e == EV_CW ? 1 : 0; return true; }
     if (e == EV_CLICK) {
       if (sel == 0) app_push(scrCarnival);
-      else soonAt = hal_millis();   // the market is the next step
+      else app_push(scrMarket);
       return true;
     }
     if (e == EV_A) { app_pop(); return true; }
@@ -502,8 +501,7 @@ struct OutdoorScreen : Screen {
     // the name card
     panel(g, 30, 242, SCREEN_W - 60, 46, TENT_CREAM, sel == 0 ? TENT_RED : 0x4C9F);
     textCentre(g, 250, 2, PLUM, sel == 0 ? "Carnival" : "Market");
-    bool soon = sel == 1 && soonAt && hal_millis() - soonAt < 1700;
-    textCentre(g, 272, 1, col::GREY, sel == 0 ? "Games for coins" : soon ? "Opening soon!" : "Spend your coins");
+    textCentre(g, 272, 1, col::GREY, sel == 0 ? "Games for coins" : "Spend your coins");
     drawKeys(g, "turn", "pick", "click", "go in", "A", "house");
   }
 } outdoorScreen;

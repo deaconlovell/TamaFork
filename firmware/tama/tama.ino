@@ -13,6 +13,8 @@
 #include "games.h"
 #include "wallet.h"
 #include "screens.h"
+#include "market.h"
+#include "items.h"
 
 static String cmd;
 
@@ -31,6 +33,8 @@ static void help() {
       "                                          shower tidy focus entertainment); undo the last\n"
       "  ckclear                                 forget today's check-in\n"
       "  carnival | play maths|dino|clock        go outdoors / straight to a game\n"
+      "  market | wardrobe | decorate            open the Market, the wardrobe, Decorate\n"
+      "  itemsclear                              own nothing again (coins kept)\n"
       "  coins N                                 add N coins (or take, with -N)\n"
       "  long                                    pretend to long-click the knob\n"
       "  LS                                      list the sprites on the card\n"
@@ -99,6 +103,11 @@ static void handle(String s) {
   } else if (s == "carnival") {
     app_home();
     app_push(scrOutdoor);
+  } else if (s == "market" || s == "wardrobe" || s == "decorate") {
+    app_home();
+    app_push(s == "market" ? scrMarket : s == "wardrobe" ? scrWardrobe : scrDecorate);
+  } else if (s == "itemsclear") {   // owns nothing again (coins are kept)
+    itemsReset();
   } else if (s.startsWith("coins ")) {   // add (or take, with -) coins
     long n = s.substring(6).toInt();
     if (n > 0) walletEarn(n, "serial");

@@ -1,0 +1,62 @@
+// The Market's items and what you own (spec 18, decision 27). Pure C++: tested on the desktop.
+//
+// Accessories belong to the current pet: bought for it, worn by it, wiped when a new pet hatches.
+// Wallpaper, flooring and decor belong to the Living Room and stay forever.
+#pragma once
+#include <stdint.h>
+
+enum ItemKind : uint8_t {
+  IK_HEAD, IK_EYES, IK_NECK,         // worn (one of each)
+  IK_WALLPAPER, IK_FLOOR,            // the Living Room's colourways (one of each)
+  IK_WALLDECOR, IK_FLOORDECOR,       // placed in the Living Room's spots
+  IK_COUNT
+};
+enum ShopCat : uint8_t { SC_WEAR, SC_DECOR, SC_WALLPAPER, SC_FLOOR, SC_COUNT };
+// The Living Room's decor spots: one on the wall above the TV, two on the floor.
+enum DecorSpot : uint8_t { SPOT_WALL, SPOT_FLOOR_L, SPOT_FLOOR_R, SPOT_COUNT };
+
+struct Item {
+  uint8_t id;          // the spec's catalog id (provisional): saved, never reuse one
+  const char *name;
+  ItemKind kind;
+  uint16_t price;
+  int8_t art;          // its picture in market_data.h, or -1
+  int8_t style;        // wallpaper / flooring: the room's colourway
+};
+
+int itemCount();
+const Item &itemAt(int i);               // in catalog order
+const Item *itemById(int id);            // null if unknown
+ShopCat itemCat(const Item &it);
+const char *shopCatName(ShopCat c);
+const char *itemKindName(ItemKind k);    // "Head", "Eyes", ...
+
+struct Inventory {
+  uint8_t version;
+  uint64_t room;                 // owned room items (bit = id)
+  uint64_t pet;                  // owned accessories, this pet's
+  uint8_t wear[3];               // worn on head / eyes / neck (item id, 0 = none)
+  uint8_t wallpaper, floor;      // item ids
+  uint8_t spot[SPOT_COUNT];      // decor in each spot (item id, 0 = none)
+};
+
+void itemsBegin();
+void itemsReset();                     // tests
+const Inventory &inventory();
+bool itemOwned(int id);
+// Buys it: false (nothing changes) if it is owned already or there aren't enough coins.
+bool itemBuy(int id);
+// Puts it on / in the room: wear it, use the colourway, or place decor (in its first
+// free fitting spot, else the first fitting spot). False if not owned.
+bool itemUse(int id);
+bool itemInUse(int id);
+void itemTakeOff(ItemKind slot);       // IK_HEAD / IK_EYES / IK_NECK
+// Decor: which items may go in a spot, and putting one there (0 = empty it). An item
+// already in another spot moves.
+bool itemFits(int id, DecorSpot s);
+bool itemPlace(DecorSpot s, int id);
+const char *spotName(DecorSpot s);
+int itemWorn(ItemKind slot);           // item id or 0
+void itemsNewPet();                    // a new pet: its accessories are gone
+// Sends the Living Room its look (call after any change; itemsBegin does it).
+void itemsApplyRoom();

@@ -6,6 +6,7 @@
 #include "pet.h"
 #include "habits.h"
 #include "wallet.h"
+#include "items.h"
 #include "games.h"
 
 static InputDecoder input;
@@ -227,6 +228,7 @@ void app_setup() {
   settingsLoad();
   petBegin();
   walletBegin();
+  itemsBegin();
   scoresLoad();
   habitsBegin(now, false);
   checkinLoad();
