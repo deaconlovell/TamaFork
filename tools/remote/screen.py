@@ -52,7 +52,15 @@ def main():
 
     import serial
     s = serial.Serial(a.port, 115200, timeout=5)
-    time.sleep(0.8)
+    # Opening the port may restart the board: wait for "[app] ready" (or a quiet spell if it didn't restart).
+    s.timeout = 1.5
+    t0 = time.time()
+    while time.time() - t0 < 12:
+        l = s.readline()
+        if not l or b"[app] ready" in l:
+            break
+    time.sleep(0.5)
+    s.timeout = 5
     s.reset_input_buffer()
     for c in a.commands:
         if c.startswith("wait:"):
@@ -66,12 +74,19 @@ def main():
 
     s.write(b"SHOT\n")
     t0 = time.time()
-    while True:  # skip log lines until the header
-        if time.time() - t0 > 10:
-            sys.exit("the board didn't answer SHOT (is the new firmware flashed? is another program using the port?)")
+    tries = 1
+    while True:  # skip log lines until the header; ask again if a (re)starting board missed it
+        if time.time() - t0 > 6:
+            if tries == 3:
+                sys.exit("the board didn't answer SHOT (is the new firmware flashed? is another program using the port?)")
+            tries += 1
+            s.reset_input_buffer()
+            s.write(b"SHOT\n")
+            t0 = time.time()
         l = s.readline().decode(errors="replace").strip()
-        if l.startswith("SHOT "):
-            w, h = map(int, l.split()[1:3])
+        p = l.split()
+        if len(p) == 3 and p[0] == "SHOT" and p[1].isdigit() and p[2].isdigit():  # not the help text line
+            w, h = int(p[1]), int(p[2])
             break
     need = w * h * 2
     data = bytearray()
