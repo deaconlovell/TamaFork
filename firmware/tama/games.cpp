@@ -117,7 +117,7 @@ static void panel(Canvas &g, int x, int y, int w, int h, uint16_t fill, uint16_t
 }
 
 static const uint16_t TENT_RED = 0xE8C4, TENT_CREAM = 0xFFBA, NIGHT = 0x18E8, PLUM = 0x3007;
-static const uint16_t GAME_COL[G_COUNT] = {0x4C9F, 0x2E6A, 0xFC60};   // each game's colour
+static const uint16_t GAME_COL[G_COUNT] = {0x4C9F, 0x2E6A, 0xFC60, 0xB3A6, 0xFB56, 0x4E8A, 0xE8C4, 0x8A7F, 0xFBB5, 0x5E7F};   // each game's colour
 
 // A little picture of each game, drawn in code (art pass later).
 static void gameIcon(Canvas &g, GameID id, int cx, int cy) {
@@ -138,6 +138,48 @@ static void gameIcon(Canvas &g, GameID id, int cx, int cy) {
       g.drawLine(cx, cy, cx, cy - 11, col::BLACK);
       g.drawLine(cx, cy, cx + 7, cy + 2, col::BLACK);
       g.fillCircle(cx, cy, 2, col::BLACK);
+      break;
+    case G_SWORD:
+      g.fillCircle(cx, cy - 4, 9, col::WHITE);
+      g.fillRect(cx - 1, cy + 4, 3, 14, col::WHITE);
+      g.fillRect(cx - 5, cy + 12, 11, 2, col::GOLD);
+      break;
+    case G_FLIP:
+      g.fillTriangle(cx - 8, cy - 2, cx + 2, cy - 12, cx + 12, cy - 2, col::WHITE);
+      g.fillTriangle(cx - 8, cy - 2, cx + 2, cy + 8, cx + 12, cy - 2, col::WHITE);
+      g.fillRect(cx - 14, cy + 12, 28, 3, col::WHITE);
+      break;
+    case G_FROG:
+      g.fillCircle(cx, cy + 2, 10, col::WHITE);
+      g.fillCircle(cx - 5, cy - 7, 4, col::WHITE);
+      g.fillCircle(cx + 5, cy - 7, 4, col::WHITE);
+      g.fillCircle(cx - 5, cy - 7, 1, col::BLACK);
+      g.fillCircle(cx + 5, cy - 7, 1, col::BLACK);
+      break;
+    case G_TRAIN:
+      g.fillRoundRect(cx - 12, cy - 6, 24, 14, 3, col::WHITE);
+      g.fillRect(cx + 3, cy - 12, 5, 6, col::WHITE);
+      g.fillCircle(cx - 6, cy + 10, 3, col::WHITE);
+      g.fillCircle(cx + 6, cy + 10, 3, col::WHITE);
+      break;
+    case G_SHADOW:
+      g.fillCircle(cx - 4, cy - 2, 9, col::BLACK);
+      g.fillCircle(cx + 5, cy + 4, 8, col::BLACK);
+      textMid(g, cx, cy, 2, col::WHITE, "?");
+      break;
+    case G_SHAPE:
+      g.fillRect(cx - 12, cy - 12, 12, 12, col::WHITE);
+      g.fillRect(cx, cy - 12, 12, 12, col::WHITE);
+      g.fillRect(cx - 12, cy, 12, 12, col::WHITE);
+      g.drawRect(cx, cy, 12, 12, col::WHITE);
+      break;
+    case G_CUBES:
+      g.fillTriangle(cx, cy - 14, cx + 13, cy - 7, cx - 13, cy - 7, col::WHITE);
+      g.fillTriangle(cx, cy, cx + 13, cy - 7, cx - 13, cy - 7, col::WHITE);
+      g.fillTriangle(cx - 13, cy - 7, cx, cy, cx, cy + 15, 0xC618);
+      g.fillTriangle(cx - 13, cy - 7, cx - 13, cy + 8, cx, cy + 15, 0xC618);
+      g.fillTriangle(cx + 13, cy - 7, cx, cy, cx, cy + 15, 0x8410);
+      g.fillTriangle(cx + 13, cy - 7, cx + 13, cy + 8, cx, cy + 15, 0x8410);
       break;
     default: break;
   }
@@ -212,13 +254,18 @@ struct GameScreen : Screen {
         return true;
       case PLAY:
         if (e == EV_A) { phase = PAUSE; return true; }
-        if (e == EV_CW || e == EV_CCW || e == EV_CLICK) game->input(e, gameT);
+        if (game->clickHeld()) {   // it reads the button; a turn while held is still a turn
+          if (e == EV_ZOOM_STEP_IN) e = EV_CW;
+          else if (e == EV_ZOOM_STEP_OUT) e = EV_CCW;
+          if (e == EV_CW || e == EV_CCW) game->input(e, gameT);
+        } else if (e == EV_CW || e == EV_CCW || e == EV_CLICK) game->input(e, gameT);
         return true;
       case PAUSE:
         if (e == EV_CLICK) { phase = PLAY; lastMs = hal_millis(); return true; }
         if (e == EV_A) { finish(); return true; }
         return true;
       case POST:
+        if (e == EV_CLICK && hal_millis() - postAt < 700) return true;   // a click meant for the game doesn't play again
         if (e == EV_CW) sel = sel < 2 ? sel + 1 : 2;
         else if (e == EV_CCW) sel = sel > 0 ? sel - 1 : 0;
         else if (e == EV_CLICK) {
@@ -512,10 +559,24 @@ Screen *scrOutdoor = &outdoorScreen;
 Game *gameMaths();
 Game *gameDino();
 Game *gameClock();
+Game *gameSword();
+Game *gameFlip();
+Game *gameFrog();
+Game *gameTrain();
+Game *gameShadow();
+Game *gameShape();
+Game *gameCubes();
 Game *gameGet(GameID id) {
   switch (id) {
     case G_DINO: return gameDino();
     case G_CLOCK: return gameClock();
+    case G_SWORD: return gameSword();
+    case G_FLIP: return gameFlip();
+    case G_FROG: return gameFrog();
+    case G_TRAIN: return gameTrain();
+    case G_SHADOW: return gameShadow();
+    case G_SHAPE: return gameShape();
+    case G_CUBES: return gameCubes();
     default: return gameMaths();
   }
 }

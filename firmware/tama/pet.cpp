@@ -3,6 +3,7 @@
 #include "wallet.h"
 #include "items.h"
 #include "games.h"
+#include "species_pool.h"
 #include "hal.h"
 #include <stdio.h>
 #include <string.h>
@@ -50,7 +51,7 @@ static int pickSpecies() {
   for (int pass = 0; pass < 2; pass++) {
     int n = 0;
     for (int d = 1; d <= SPECIES_COUNT; d++)
-      if (d != pet.species && !petRaised(d) && hasArt(d)) cand[n++] = d;
+      if (d != pet.species && !petRaised(d) && !speciesRetired(d) && hasArt(d)) cand[n++] = d;
     if (n) return cand[hal_random(n)];
     // every creature has been raised: start the "not yet" list over (keep the one just gone)
     hal_log("[pet] every creature has been raised once; starting over\n");

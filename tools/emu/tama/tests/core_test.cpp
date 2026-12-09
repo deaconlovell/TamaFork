@@ -23,6 +23,7 @@
 #include "wear.h"
 #include "market.h"
 #include "species.h"
+#include "species_pool.h"
 #include <vector>
 #include <cstdlib>
 #include <filesystem>
@@ -526,13 +527,17 @@ static void testPet() {
   // a new creature every time until every one has been raised
   bool seen[SPECIES_COUNT + 1] = {};
   seen[first] = seen[second] = true;
-  bool repeat = false;
-  for (int i = 2; i < SPECIES_COUNT; i++) {
+  bool repeat = false, retired = false;
+  int inGame = 0;
+  for (int d = 1; d <= SPECIES_COUNT; d++) inGame += !speciesRetired(d);
+  CHECK(inGame == SPECIES_COUNT - 175);
+  for (int i = 2; i < inGame; i++) {
     petNewCycle(t);
     if (seen[petSpecies()]) repeat = true;
+    retired |= speciesRetired(petSpecies());
     seen[petSpecies()] = true;
   }
-  CHECK(!repeat);
+  CHECK(!repeat && !retired);
   petNewCycle(t);                               // all raised: the list starts over
   CHECK(petAlive() && petSpecies() >= 1);
 
@@ -987,6 +992,71 @@ static void testCarnival() {
   run(200); shot("25m-clock-answer");
   run(40000);
   CHECK(gameGet(G_CLOCK)->over);
+  press(BTN_A);
+  CHECK(app_top() == scrCarnival);
+
+  // the seven newer games: each starts, draws, and ends (or is ended with A)
+  carnivalPlay(G_SWORD);
+  press(BTN_PUSH);
+  for (int k = 0; k < 80 && !gameGet(G_SWORD)->over; k++) {   // throw until one hits
+    press(BTN_PUSH); run(250);
+    if (k == 2) shot("25n-sword");
+  }
+  CHECK(gameGet(G_SWORD)->over && gameGet(G_SWORD)->score >= 1);
+  press(BTN_A);
+  CHECK(app_top() == scrCarnival);
+
+  carnivalPlay(G_FLIP);
+  press(BTN_PUSH);
+  run(300);
+  emu.buttons |= BTN_PUSH; run(200); shot("25o-flip"); emu.buttons &= ~BTN_PUSH;
+  run(6000);                                                     // it lands askew sooner or later
+  CHECK(gameGet(G_FLIP)->over);
+  press(BTN_A);
+
+  carnivalPlay(G_FROG);
+  press(BTN_PUSH);
+  emu.buttons |= BTN_PUSH; run(400);
+  turn(-3);                                                      // aim a little to the left
+  run(300); shot("25p-frog-aim");
+  emu.buttons &= ~BTN_PUSH; run(500); shot("25q-frog-jump");
+  run(3000);
+  press(BTN_A); press(BTN_A);                                    // pause, then stop
+  CHECK(app_top() != scrCarnival);
+  press(BTN_A);
+
+  carnivalPlay(G_TRAIN);
+  press(BTN_PUSH);
+  run(300); shot("25r-train");
+  turn(1); run(100); shot("25r2-train-pick");
+  run(7000);                                                     // the round runs out, or the piece was wrong
+  CHECK(gameGet(G_TRAIN)->over);
+  press(BTN_A);
+
+  carnivalPlay(G_SHADOW);
+  press(BTN_PUSH);
+  run(300); shot("25s-shadow");
+  press(BTN_PUSH); run(100); shot("25s2-shadow-answer");
+  run(61000);
+  CHECK(gameGet(G_SHADOW)->over);
+  press(BTN_A);
+
+  carnivalPlay(G_SHAPE);
+  press(BTN_PUSH);
+  run(300); shot("25t-shape");
+  for (int k = 0; k < 6; k++) { press(BTN_PUSH); run(100); }
+  shot("25t2-shape-picked");
+  run(61000);
+  CHECK(gameGet(G_SHAPE)->over);
+  press(BTN_A);
+
+  carnivalPlay(G_CUBES);
+  press(BTN_PUSH);
+  turn(6);
+  run(300); shot("25u-cubes");
+  press(BTN_PUSH); run(100); shot("25u2-cubes-answer");
+  run(61000);
+  CHECK(gameGet(G_CUBES)->over);
   press(BTN_A);
   CHECK(app_top() == scrCarnival);
   press(BTN_A);

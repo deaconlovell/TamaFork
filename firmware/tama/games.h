@@ -7,7 +7,8 @@
 #include <stdint.h>
 #include "app.h"
 
-enum GameID : uint8_t { G_MATHS, G_DINO, G_CLOCK, G_COUNT };
+// Saved in the scores: add new games at the end.
+enum GameID : uint8_t { G_MATHS, G_DINO, G_CLOCK, G_SWORD, G_FLIP, G_FROG, G_TRAIN, G_SHADOW, G_SHAPE, G_CUBES, G_COUNT };
 
 struct Game {
   const char *name;
@@ -20,7 +21,9 @@ struct Game {
   virtual void input(Ev e, uint32_t t) = 0;   // turns and clicks (A is the host's)
   virtual bool update(uint32_t t) = 0;        // true = redraw
   virtual void draw(Canvas &g, uint32_t t) = 0;  // the whole 240 x 320 screen
-  virtual bool clickHeld() const { return false; }  // wants raw hold/let go (none yet)
+  // Reads the knob's button itself (hal_buttons) for hold and let go; turns while it is held
+  // still come to input() as EV_CW / EV_CCW, and clicks don't come at all.
+  virtual bool clickHeld() const { return false; }
   bool over = false;
   int score = 0;
   int coins = 0;      // base coins, before the highscore bonuses
