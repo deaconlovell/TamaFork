@@ -1530,6 +1530,17 @@ struct ZoomScreen : Screen {
   int dimTo = 0;
   bool gliding = false;
   float t = 0, from = 0, to = 0;
+  // Held by the knob: t slides to `aim` over STEP_MS after each click, rather than jumping.
+  static const uint32_t STEP_MS = 200;
+  bool chasing = false;
+  float aim = 0, chaseFrom = 0;
+  uint32_t c0 = 0;
+  void chase(float target) {
+    aim = target;
+    chaseFrom = t;
+    c0 = 0;
+    chasing = true;
+  }
   uint32_t t0 = 0, ms = 0;
   int frames = 0;  // drawn, for the log: how smooth it is on the board
   uint32_t drawMs = 0;
@@ -1538,6 +1549,7 @@ struct ZoomScreen : Screen {
   void enter() override { frames = 0; drawMs = 0; }
   bool event(Ev e) override { (void)e; return true; }
   void glideTo(float target) {
+    chasing = false;
     gliding = true;
     from = t;
     to = target;
@@ -1547,6 +1559,14 @@ struct ZoomScreen : Screen {
     if (ms < 120) ms = 120;
   }
   bool animate(uint32_t now) override {
+    if (chasing) {
+      if (!c0) c0 = now;
+      float u = (now - c0) / (float)STEP_MS;
+      if (u >= 1) { t = aim; chasing = false; return true; }
+      float e = 1 - (1 - u) * (1 - u);  // quick, then settling
+      t = chaseFrom + (aim - chaseFrom) * e;
+      return true;
+    }
     if (!gliding) return false;
     if (!t0) t0 = now;
     float u = (now - t0) / (float)ms;
@@ -1576,11 +1596,14 @@ bool zoomBusy() { return app_top() == &zoomScreen; }
 bool zoomGliding() { return zoomBusy() && zoomScreen.gliding; }
 
 void zoomShow(float t) {
-  if (!zoomBusy()) app_push(&zoomScreen);
+  if (!zoomBusy()) {  // the first click: start from the level we're on (a quarter step from it)
+    app_push(&zoomScreen);
+    zoomScreen.t = t < 0.5f ? 0 : 1;
+  }
   zoomScreen.slot = HOME_SLOT;
   zoomScreen.dim = false;
   zoomScreen.gliding = false;
-  zoomScreen.t = t;
+  zoomScreen.chase(t);
   app_dirty();
 }
 
@@ -1633,6 +1656,110 @@ struct PlaceholderScreen : Screen {
 static PlaceholderScreen mood("Mood & cycle", "Forms go here", "(step 5)");
 
 // ---------------------------------------------------------------- Settings > Habits
+// ---- The wooden sign (menu style D), for the Attic and its pages: planks hung from a hook by a
+// rope, one plank a row. The board is longer than the screen and slides up as the choice moves down.
+struct WoodSign {
+  static const int BOARD_Y = 54, BX = 14, BW = SCREEN_W - 28;
+  int headH = 46, rowH = 34, rows = 0, footH = 0;
+  float scroll = 0;
+  uint32_t lastT = 0;
+  WoodSign(int n, int rh, int fh) : rowH(rh), rows(n), footH(fh) {}
+  static uint16_t ink() { return rgb565(70, 34, 10); }
+  void reset() { scroll = 0; lastT = 0; }
+  int contentH() const { return headH + rows * rowH + footH; }
+  int target(int sel) const {
+    int maxS = contentH() + 6 - (HINT_Y - BOARD_Y);
+    if (maxS < 0) maxS = 0;   // it all fits: stays put
+    int t = headH + sel * rowH + rowH / 2 + BOARD_Y - 170;
+    return t < 0 ? 0 : t > maxS ? maxS : t;
+  }
+  bool animate(uint32_t now, int sel) {
+    uint32_t dt = lastT ? now - lastT : 16;
+    lastT = now;
+    float d = target(sel) - scroll;
+    if (d > -0.5f && d < 0.5f) {
+      if (scroll != (float)target(sel)) { scroll = target(sel); return true; }
+      return false;
+    }
+    float k = dt / 70.0f;
+    scroll += d * (k > 1 ? 1 : k);
+    return true;
+  }
+  static void plank(Canvas &g, int y, int h, int tone, bool sel) {
+    static const uint8_t T[3][3] = {{196, 130, 72}, {182, 116, 62}, {208, 144, 84}};
+    int r = T[tone % 3][0], gg = T[tone % 3][1], b = T[tone % 3][2];
+    if (sel) { r = 238; gg = 196; b = 132; }
+    uint16_t base = rgb565(r, gg, b), hi = rgb565(r + (255 - r) / 4, gg + (255 - gg) / 4, b + (255 - b) / 4),
+             grain = rgb565(r * 3 / 4, gg * 3 / 4, b * 3 / 4);
+    g.fillRect(BX + 2, y, BW - 4, h, base);
+    g.fillRect(BX + 2, y, BW - 4, 1, hi);
+    g.fillRect(BX + 2, y + h - 1, BW - 4, 1, rgb565(100, 56, 26));
+    for (int k = 0; k < 5; k++) {  // grain, the same each time for a plank
+      int gx = BX + 12 + (k * 47 + tone * 29) % (BW - 50), gy = y + 5 + (k * 11 + tone * 5) % (h > 12 ? h - 10 : 1);
+      g.fillRect(gx, gy, 16 + (k % 3) * 7, 1, grain);
+    }
+    for (int k = 0; k < 2; k++) {  // nails
+      int nx = k ? BX + BW - 9 : BX + 7, ny = y + h / 2;
+      g.fillCircle(nx, ny, 2, rgb565(80, 80, 92));
+      g.drawPixel(nx - 1, ny - 1, col::WHITE);
+    }
+  }
+  // The rope, the board and its heading; returns where the first row goes.
+  int begin(Canvas &g, const char *title, const char *sub) const {
+    int top = BOARD_Y - (int)(scroll + 0.5f);
+    const uint16_t ROPE = rgb565(150, 110, 60), ROPE_DK = rgb565(90, 60, 30);
+    int hy = top - 26;
+    g.drawLine(SCREEN_W / 2, hy, BX + 26, top + 2, ROPE_DK); g.drawLine(SCREEN_W / 2 + 1, hy, BX + 27, top + 2, ROPE);
+    g.drawLine(SCREEN_W / 2, hy, BX + BW - 26, top + 2, ROPE_DK); g.drawLine(SCREEN_W / 2 - 1, hy, BX + BW - 27, top + 2, ROPE);
+    g.fillCircle(SCREEN_W / 2, hy, 4, col::GOLD);
+    g.drawCircle(SCREEN_W / 2, hy, 4, INK);
+    int H = contentH() + 60;  // runs on past the last plank, off the screen
+    g.fillRect(BX + 4, top + 5, BW, H, rgb565(40, 26, 20));
+    g.fillRoundRect(BX, top, BW, H, 6, INK);
+    plank(g, top + 2, headH - 2, 2, false);
+    textCentreOutlined(g, top + 9, 2, col::CREAM, ink(), title);
+    textCentreOutlined(g, top + 29, 1, col::CREAM, ink(), sub);
+    return top + headH;
+  }
+  // One plank: a label (with a habit's icon, if given) and its value on the right. `ed`: being
+  // changed, shown as < value >. `done`: already set (the clock's earlier fields).
+  void row(Canvas &g, int y, int i, bool s, bool ed, const char *label, const char *value, int icon = -1,
+           bool dim = false, bool done = false) const {
+    plank(g, y, rowH, i, s);
+    char v[28] = "";
+    if (value) snprintf(v, sizeof v, ed ? "< %s >" : "%s", value);
+    int lx = BX + 14;
+    if (icon >= 0) { drawHabitIcon(g, icon, BX + 22, y + rowH / 2, 7); lx = BX + 34; }
+    int ty = y + (rowH - 8) / 2;
+    // dimmed (off, or not reached yet): carved into the wood, unless it's the chosen one
+    const uint16_t CARVED = rgb565(112, 62, 26);
+    bool carved = dim && !s;
+    if (carved) textAt(g, lx, ty, 1, CARVED, label);
+    else textOutlined(g, lx, ty, 1, s ? col::WHITE : col::CREAM, ink(), label);
+    if (value) {
+      int vx = BX + BW - 13 - textW(v, 1);
+      if (carved) textAt(g, vx, ty, 1, CARVED, v);
+      else textOutlined(g, vx, ty, 1, ed ? col::GOLD : done ? rgb565(150, 240, 120) : col::WHITE, ink(), v);
+    }
+    if (s) {  // the pointer
+      int px = 3, py = y + rowH / 2;
+      g.fillTriangle(px - 1, py - 9, px - 1, py + 9, px + 11, py, INK);
+      g.fillTriangle(px + 1, py - 6, px + 1, py + 6, px + 8, py, col::WHITE);
+      g.drawRect(BX + 1, y, BW - 2, rowH, col::GOLD);
+    }
+  }
+  // The last plank with a line or two of notes, then more board running off the bottom.
+  void foot(Canvas &g, int y, const char *l1, const char *l2) const {
+    if (footH) {
+      plank(g, y, footH, 1, false);
+      if (l1 && l2) { textCentreOutlined(g, y + 9, 1, col::CREAM, ink(), l1); textCentreOutlined(g, y + 23, 1, col::CREAM, ink(), l2); }
+      else if (l1) textCentreOutlined(g, y + footH / 2 - 4, 1, col::CREAM, ink(), l1);
+      y += footH;
+    }
+    for (int k = 0; k < 4; k++) plank(g, y + k * 34, 34, k + 1, false);
+  }
+};
+
 static const char *const HABIT_ABOUT[HABIT_COUNT] = {
     "Glasses, spread over your day", "Meals, spread over your day", "Cups, spread over your day",
     "Brushes, spread over your day", "Due this long after the last", "Due this long after the last",
@@ -1643,8 +1770,11 @@ struct HabitEditScreen : Screen {
   enum { ON, REMIND, GOAL, COUNT };
   int sel = 0;
   bool editing = false;
+  WoodSign sign{COUNT, 34, 40};
   HabitEditScreen() : Screen("Habit") {}
-  void enter() override { sel = 0; editing = false; }
+  int backdropDim() const override { return 90; }
+  void enter() override { sel = 0; editing = false; sign.reset(); }
+  bool animate(uint32_t now) override { return sign.animate(now, sel); }
   bool event(Ev e) override {
     HabitConfig c = habitConfig(h);
     if (editing) {
@@ -1670,19 +1800,18 @@ struct HabitEditScreen : Screen {
     return false;
   }
   void draw(Canvas &g) override {
-    drawTitle(g, HABIT_NAMES[h]);
+    if (!app_backdrop()) drawBackdrop(g, R_ATTIC, backdropDim());
     const HabitConfig &c = habitConfig(h);
     const HabitGoalRange &r = habitGoalRange(h);
     char v[24];
     habitGoalText(h, c.goal, v, sizeof v);
-    int y = BODY_Y + 8;
-    drawRow(g, y, sel == ON, false, "Habit", c.enabled ? "On" : "Off");
-    drawRow(g, y += ROW_H, sel == REMIND, false, "Reminders", c.reminders ? "On" : "Off");
-    drawRow(g, y += ROW_H, sel == GOAL, editing, r.every ? "How often" : "Amount", v);
-    y += ROW_H + 10;
-    textCentre(g, y, 1, col::GREY, HABIT_ABOUT[h]);
-    if (!c.enabled) textCentre(g, y + 14, 1, col::MID, "Off: no reminders, not scored");
-    else if (!c.reminders) textCentre(g, y + 14, 1, col::MID, "Still logged and scored, never nags");
+    int y = sign.begin(g, HABIT_NAMES[h], "Habit");
+    sign.row(g, y, 0, sel == ON, false, "Habit", c.enabled ? "On" : "Off", h);
+    sign.row(g, y += sign.rowH, 1, sel == REMIND, false, "Reminders", c.reminders ? "On" : "Off", -1, !c.enabled);
+    sign.row(g, y += sign.rowH, 2, sel == GOAL, editing, r.every ? "How often" : "Amount", v, -1, !c.enabled);
+    const char *note = !c.enabled ? "Off: no reminders, not scored"
+                       : !c.reminders ? "Logged and scored, never nags" : nullptr;
+    sign.foot(g, y + sign.rowH, HABIT_ABOUT[h], note);
     if (editing) drawKeys(g, "turn", "change", "click", "done");
     else drawKeys(g, "turn", "move", "click", "change", "A", "back");
   }
@@ -1690,33 +1819,32 @@ struct HabitEditScreen : Screen {
 
 struct HabitListScreen : Screen {
   int sel = 0;
+  WoodSign sign{HABIT_COUNT, 30, 0};
   HabitListScreen() : Screen("Habits") {}
+  int backdropDim() const override { return 90; }
+  void enter() override { sign.reset(); sign.scroll = sign.target(sel); }
+  bool animate(uint32_t now) override { return sign.animate(now, sel); }
   bool event(Ev e) override {
     if (e == EV_CW || e == EV_CCW) { sel = (sel + HABIT_COUNT + (e == EV_CW ? 1 : -1)) % HABIT_COUNT; return true; }
     if (e == EV_CLICK) { habitEditScreen.h = (HabitID)sel; app_push(&habitEditScreen); return true; }
     return false;
   }
   void draw(Canvas &g) override {
-    drawTitle(g, "Habits");
-    const int RH = 26;
-    int y = BODY_Y + 2;
-    for (int i = 0; i < HABIT_COUNT; i++, y += RH) {
+    if (!app_backdrop()) drawBackdrop(g, R_ATTIC, backdropDim());
+    int y = sign.begin(g, "Habits", "Click one to change it");
+    for (int i = 0; i < HABIT_COUNT; i++, y += sign.rowH) {
       HabitID h = (HabitID)i;
       const HabitConfig &c = habitConfig(h);
-      bool s = i == sel;
-      g.fillRect(0, y, SCREEN_W, RH - 2, s ? col::ACCENT : col::BLACK);
-      drawHabitIcon(g, h, 12, y + RH / 2 - 1, 7);
-      uint16_t fg = s ? col::BLACK : c.enabled ? col::WHITE : col::MID;
-      textAt(g, 26, y + 8, 1, fg, HABIT_NAMES[h]);
       char v[24];
       if (!c.enabled) snprintf(v, sizeof v, "off");
       else habitGoalText(h, c.goal, v, sizeof v);
-      if (textW(HABIT_NAMES[h], 1) + 30 + textW(v, 1) > SCREEN_W - 6) {  // too tight: "up to 2 a day" -> "up to 2"
+      if (textW(HABIT_NAMES[h], 1) + 48 + textW(v, 1) > WoodSign::BW - 16) {  // too tight: "up to 2 a day" -> "up to 2"
         char *d = strstr(v, " a day");
         if (d) *d = 0;
       }
-      textRight(g, SCREEN_W - 6, y + 8, 1, fg, v);
+      sign.row(g, y, i, i == sel, false, HABIT_NAMES[h], v, h, !c.enabled);
     }
+    sign.foot(g, y, nullptr, nullptr);
     drawKeys(g, "turn", "move", "click", "change", "A", "back");
   }
 } habitListScreen;
@@ -1729,7 +1857,7 @@ struct SettingsScreen : Screen {
   SettingsScreen() : Screen("Attic: Settings") {}
   int houseRoom() const override { return R_ATTIC; }
   int backdropDim() const override { return 90; }
-  void enter() override { sel = 0; editing = false; scroll = 0; lastT = 0; }
+  void enter() override { sel = 0; editing = false; sign.reset(); }
   void leave() override { settingsSave(); }
 
   void change(int dir) {
@@ -1761,97 +1889,26 @@ struct SettingsScreen : Screen {
     }
     return false;
   }
-  // ---- the wooden sign (style D): hung on the wall, longer than the screen; it slides up as the
-  // choice moves down. Content rows are counted from the board's top.
-  static const int BOARD_Y = 54, HEAD_H = 46, ROW = 34, FOOT_H = 40, BX = 14, BW = SCREEN_W - 28;
-  static int contentH() { return HEAD_H + COUNT * ROW + FOOT_H; }
-  float scroll = 0;
-  uint32_t lastT = 0;
-  int targetScroll() const {
-    int maxS = contentH() + 6 - (HINT_Y - BOARD_Y);
-    int t = HEAD_H + sel * ROW + ROW / 2 + BOARD_Y - 170;
-    return t < 0 ? 0 : t > maxS ? maxS : t;
-  }
-  bool animate(uint32_t now) override {
-    uint32_t dt = lastT ? now - lastT : 16;
-    lastT = now;
-    float d = targetScroll() - scroll;
-    if (d > -0.5f && d < 0.5f) { if (scroll != (float)targetScroll()) { scroll = targetScroll(); return true; } return false; }
-    float k = dt / 70.0f;
-    scroll += d * (k > 1 ? 1 : k);
-    return true;
-  }
-  static void plank(Canvas &g, int y, int h, int tone, bool sel) {
-    static const uint8_t T[3][3] = {{196, 130, 72}, {182, 116, 62}, {208, 144, 84}};
-    int r = T[tone % 3][0], gg = T[tone % 3][1], b = T[tone % 3][2];
-    if (sel) { r = 238; gg = 196; b = 132; }
-    uint16_t base = rgb565(r, gg, b), hi = rgb565(r + (255 - r) / 4, gg + (255 - gg) / 4, b + (255 - b) / 4),
-             grain = rgb565(r * 3 / 4, gg * 3 / 4, b * 3 / 4);
-    g.fillRect(BX + 2, y, BW - 4, h, base);
-    g.fillRect(BX + 2, y, BW - 4, 1, hi);
-    g.fillRect(BX + 2, y + h - 1, BW - 4, 1, rgb565(100, 56, 26));
-    for (int k = 0; k < 5; k++) {  // grain, the same each time for a plank
-      int gx = BX + 12 + (k * 47 + tone * 29) % (BW - 50), gy = y + 5 + (k * 11 + tone * 5) % (h > 12 ? h - 10 : 1);
-      g.fillRect(gx, gy, 16 + (k % 3) * 7, 1, grain);
-    }
-    for (int k = 0; k < 2; k++) {  // nails
-      int nx = k ? BX + BW - 9 : BX + 7, ny = y + h / 2;
-      g.fillCircle(nx, ny, 2, rgb565(80, 80, 92));
-      g.drawPixel(nx - 1, ny - 1, col::WHITE);
-    }
-  }
-  void row(Canvas &g, int i, int y, const char *label, const char *value, bool canEdit) {
-    bool s = i == sel, ed = s && editing && canEdit;
-    plank(g, y, ROW, i, s);
-    const uint16_t WOOD_INK = rgb565(70, 34, 10);
-    char v[28] = "";
-    if (value) snprintf(v, sizeof v, ed ? "< %s >" : "%s", value);
-    int vw = value ? textW(v, 1) : 0;
-    textOutlined(g, BX + 14, y + 13, 1, s ? col::WHITE : col::CREAM, WOOD_INK, label);
-    if (value) textOutlined(g, BX + BW - 13 - vw, y + 13, 1, ed ? col::GOLD : col::WHITE, WOOD_INK, v);
-    if (s) {  // the pointer
-      int px = 3, py = y + ROW / 2;
-      g.fillTriangle(px - 1, py - 9, px - 1, py + 9, px + 11, py, INK);
-      g.fillTriangle(px + 1, py - 6, px + 1, py + 6, px + 8, py, col::WHITE);
-      g.drawRect(BX + 1, y, BW - 2, ROW, col::GOLD);
-    }
-  }
+  WoodSign sign{COUNT, 34, 40};
+  bool animate(uint32_t now) override { return sign.animate(now, sel); }
   void draw(Canvas &g) override {
-    int top = BOARD_Y - (int)(scroll + 0.5f);
-    // the rope up to a hook
-    const uint16_t ROPE = rgb565(150, 110, 60), ROPE_DK = rgb565(90, 60, 30);
-    int hy = top - 26;
-    g.drawLine(SCREEN_W / 2, hy, BX + 26, top + 2, ROPE_DK); g.drawLine(SCREEN_W / 2 + 1, hy, BX + 27, top + 2, ROPE);
-    g.drawLine(SCREEN_W / 2, hy, BX + BW - 26, top + 2, ROPE_DK); g.drawLine(SCREEN_W / 2 - 1, hy, BX + BW - 27, top + 2, ROPE);
-    g.fillCircle(SCREEN_W / 2, hy, 4, col::GOLD);
-    g.drawCircle(SCREEN_W / 2, hy, 4, INK);
-    // the board: its shadow, edges, then planks
-    int H = contentH() + 60;  // runs on past the last plank, off the screen
-    g.fillRect(BX + 4, top + 5, BW, H, rgb565(40, 26, 20));
-    g.fillRoundRect(BX, top, BW, H, 6, INK);
-    plank(g, top + 2, HEAD_H - 2, 2, false);
-    const uint16_t WOOD_INK = rgb565(70, 34, 10);
-    textCentreOutlined(g, top + 9, 2, col::CREAM, WOOD_INK, "ATTIC");
-    textCentreOutlined(g, top + 29, 1, col::CREAM, WOOD_INK, "Settings");
+    if (!app_backdrop()) drawBackdrop(g, R_ATTIC, backdropDim());
     char v[16];
-    int y = top + HEAD_H;
+    int y = sign.begin(g, "ATTIC", "Settings");
+    const int R = sign.rowH;
     snprintf(v, sizeof v, "%d%%", settings.brightness);
-    row(g, NAME, y, "Pet name", petAlive() ? petName() : "-", false);
-    row(g, HABITS, y += ROW, "Habits", ">", false);
-    row(g, BRIGHT, y += ROW, "Brightness", v, true);
-    row(g, SLEEP, y += ROW, "Screen off", SLEEP_NAMES[settings.sleepIdx], true);
-    row(g, BKEY, y += ROW, "B button", B_ACTION_NAMES[settings.bAction], true);
-    row(g, CLOCK, y += ROW, "Clock", settings.clock24 ? "24 h" : "12 h", true);
-    row(g, SETTIME, y += ROW, "Date & time", ">", false);
-    y += ROW;
-    plank(g, y, FOOT_H, 1, false);
+    sign.row(g, y, NAME, sel == NAME, false, "Pet name", petAlive() ? petName() : "-");
+    sign.row(g, y += R, HABITS, sel == HABITS, false, "Habits", ">");
+    sign.row(g, y += R, BRIGHT, sel == BRIGHT, editing, "Brightness", v);
+    sign.row(g, y += R, SLEEP, sel == SLEEP, editing, "Screen off", SLEEP_NAMES[settings.sleepIdx]);
+    sign.row(g, y += R, BKEY, sel == BKEY, editing, "B button", B_ACTION_NAMES[settings.bAction]);
+    sign.row(g, y += R, CLOCK, sel == CLOCK, editing, "Clock", settings.clock24 ? "24 h" : "12 h");
+    sign.row(g, y += R, SETTIME, sel == SETTIME, false, "Date & time", ">");
     char bat[32];
     int mv = hal_battery_mv();
     if (mv > 0) snprintf(bat, sizeof bat, "Battery %d.%02d V", mv / 1000, mv % 1000 / 10);
     else snprintf(bat, sizeof bat, "Battery: unknown");
-    textCentreOutlined(g, y + 9, 1, col::CREAM, WOOD_INK, bat);
-    textCentreOutlined(g, y + 23, 1, col::CREAM, WOOD_INK, "Tama v0.3");
-    for (int k = 0; k < 3; k++) plank(g, y + FOOT_H + k * ROW, ROW, k + 1, false);  // more board below
+    sign.foot(g, y + R, bat, "Tama v0.3");
     if (editing) drawKeys(g, "turn", "change", "click", "done", "A", "done");
     else drawKeys(g, "turn", "move", "click", "change", "A", "back");
   }
@@ -1865,6 +1922,7 @@ struct SetClockScreen : Screen {
   SetClockScreen() : Screen("Date & time") {}
   void enter() override {
     field = 0;
+    sign.reset();
     t = app_time_ok() ? app_now() : DateTime{2026, 1, 1, 12, 0, 0};
     t.s = 0;
   }
@@ -1894,26 +1952,26 @@ struct SetClockScreen : Screen {
     }
     return e == EV_B;  // no shortcut in the middle of setting the time
   }
+  WoodSign sign{COUNT, 34, 30};
+  int backdropDim() const override { return 90; }
+  bool animate(uint32_t now) override { return sign.animate(now, field); }
   void draw(Canvas &g) override {
-    drawTitle(g, title);
+    if (!app_backdrop()) drawBackdrop(g, R_ATTIC, backdropDim());
     static const char *names[] = {"Year", "Month", "Day", "Hour", "Minute"};
     int vals[] = {t.y, t.mo, t.d, t.h, t.mi};
-    int y = BODY_Y + 10;
-    for (int i = 0; i < COUNT; i++, y += 34) {
-      bool sel = i == field;
-      g.fillRect(0, y, SCREEN_W, 30, sel ? col::WARN : col::BLACK);
-      uint16_t fg = sel ? col::BLACK : (i < field ? col::GOOD : col::WHITE);
-      textAt(g, 10, y + 8, 2, fg, names[i]);
+    int y = sign.begin(g, "Date & time", "Click moves to the next");
+    for (int i = 0; i < COUNT; i++, y += sign.rowH) {
       char v[12];
       if (i == MONTH) snprintf(v, sizeof v, "%s", monthName(t.mo));
       else if (i == YEAR) snprintf(v, sizeof v, "%d", vals[i]);
       else snprintf(v, sizeof v, "%02d", vals[i]);
-      textRight(g, SCREEN_W - 12, y + 4, 3, fg, v);
+      sign.row(g, y, i, i == field, i == field, names[i], v, -1, i > field, i < field);
     }
-    char d[24];
+    char d[24], line[40];
     dtFormatDate(t, d, sizeof d);
-    textCentre(g, y + 6, 2, col::GREY, d);
-    drawKeys(g, "turn", "change", "click", "next", "A", "cancel");
+    snprintf(line, sizeof line, "%s, %02d:%02d", d, t.h, t.mi);
+    sign.foot(g, y, line, nullptr);
+    drawKeys(g, "turn", "change", "click", field == COUNT - 1 ? "save" : "next", "A", "cancel");
   }
 } setClockScreen;
 

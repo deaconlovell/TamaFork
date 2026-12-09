@@ -150,8 +150,8 @@ static void testZoomSteps() {  // runs after testHomeWithPet: a pet on Home
   emu.buttons |= BTN_PUSH; run(60);
   emu.clicks -= 1; run(40);
   CHECK(app_top() != scrHome && app_depth() == 2);                 // a step: the zoom picture, held
-  emu.clicks += 1; run(40);
-  CHECK(app_top() == scrHome);                                     // turned back: Home again
+  emu.clicks += 1; run(300);
+  CHECK(app_top() == scrHome);                                     // turned back: slides to Home again
   emu.clicks -= 1; run(40);
   emu.buttons &= ~BTN_PUSH; run(800);
   CHECK(app_top() == scrHome);                                     // 1 of 4 and let go: back home
@@ -161,7 +161,8 @@ static void testZoomSteps() {  // runs after testHomeWithPet: a pet on Home
   CHECK(app_top() == scrFloorPlan);                                // half-way: through to the floor plan
   emu.buttons |= BTN_PUSH; run(60);
   for (int i = 0; i < 4; i++) { emu.clicks += 1; run(40); }
-  CHECK(app_top() == scrHome);                                     // four steps: there, at once
+  run(600);
+  CHECK(app_top() == scrHome);                                     // four steps: glides the rest of the way
   emu.buttons &= ~BTN_PUSH; run(100);
   CHECK(app_top() == scrHome);
 }

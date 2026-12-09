@@ -128,17 +128,21 @@ static void zoomInput(Ev e) {
     zoomP = 0;
     return;
   }
-  if (zoomGliding()) zoomHide();  // still gliding from before: jump to its end
+  // still gliding from before: the next step carries on from wherever the picture is
   zoomP += e == EV_ZOOM_STEP_IN ? 1 : -1;
   int to = zoomIdx + (zoomP > 0 ? 1 : -1);
   if (zoomP && (to < 0 || to > 2)) { zoomP = 0; zoomHide(); return; }  // nothing further that way
   if (zoomP >= InputDecoder::ZOOM_CLICKS || zoomP <= -InputDecoder::ZOOM_CLICKS) {
-    zoomHide();
+    bool pictured = zoomPictured(zoomIdx, zoomP);
+    float end = zoomP > 0 ? 1.f : 0.f;
+    if (!pictured) zoomHide();
     setZoom(to);
+    if (pictured) zoomGlide(end, end);  // the last step glides there too, then the zoom leaves itself
     zoomP = 0;
     return;
   }
   if (zoomP && zoomPictured(zoomIdx, zoomP)) zoomShow(zoomPos(zoomIdx, zoomP));
+  else if (!zoomP && zoomBusy() && zoomIdx <= 1) zoomGlide(zoomIdx, zoomIdx);  // turned back: slide home
   else zoomHide();
 }
 
@@ -185,13 +189,16 @@ static void readBattery(uint32_t t) {
   if (p != lastBatPct) { lastBatPct = p; dirty = true; }
 }
 
+static bool backdropOn;
+bool app_backdrop() { return backdropOn; }
+
 static void render() {
   Canvas &g = hal_canvas();
   g.fillScreen(col::BLACK);
   Screen *top = app_top();
   // inside a room opened from the dollhouse, its menus sit over the room, dimmed
-  if (depth > 1 && stack[0] == scrFloorPlan && stack[1]->houseRoom() >= 0 && !zoomBusy())
-    drawBackdrop(g, stack[1]->houseRoom(), top->backdropDim());
+  backdropOn = depth > 1 && stack[0] == scrFloorPlan && stack[1]->houseRoom() >= 0 && !zoomBusy();
+  if (backdropOn) drawBackdrop(g, stack[1]->houseRoom(), top->backdropDim());
   top->draw(g);
   if (top->showHud()) drawHud(g);
   hal_present();

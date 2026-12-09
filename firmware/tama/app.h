@@ -41,6 +41,7 @@ void app_block_sleep(bool on);  // the focus timer keeps the screen on
 #endif
 
 Screen *app_top();
+bool app_backdrop();     // this frame, a room was drawn behind the top screen
 int app_depth();
 bool app_asleep();
 uint32_t app_coins();     // the wallet (step 6); 0 until then
