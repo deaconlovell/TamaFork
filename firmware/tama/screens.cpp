@@ -278,7 +278,7 @@ struct HomeScreen : Screen {
     if (!s.has(act)) act = ACT_IDLE;
     int f = s.frameAt(act, now - actStart) + act * 32;
     if (f != lastFrame || (int)x != lastX) { lastFrame = f; lastX = (int)x; return true; }
-    if (habitSmelly() && (int)(now / 120) != lastWave) { lastWave = (int)(now / 120); return true; }  // stink lines move
+    if ((habitSmelly() || habitDue(HABIT_TEETH)) && (int)(now / 120) != lastWave) { lastWave = (int)(now / 120); return true; }  // stink moves
     return false;
   }
 
@@ -293,6 +293,22 @@ struct HomeScreen : Screen {
         g.drawPixel(bx + dx, GROUND - 70 - y, 0x47E8);
         g.drawPixel(bx + dx + 1, GROUND - 70 - y, 0x2585);
       }
+    }
+  }
+  // Little green puffs of bad breath drifting up from the pet's head: teeth are due (spec 5.4).
+  void drawBreath(Canvas &g, int cx) {
+    const int period = 1800;  // each puff takes this long to rise and fade
+    for (int k = 0; k < 3; k++) {
+      uint32_t age = (lastT + k * period / 3) % period;
+      float u = age / (float)period;
+      int side = k % 2 ? 1 : -1;
+      int px = cx + side * (16 + (int)(u * 10)) + (int)(3 * sinf(u * 12.f));
+      int py = GROUND - 58 - (int)(u * 34);
+      int r = 3 + (int)(u * 4);
+      if (u > 0.8f) r--;   // thinning out
+      g.fillCircle(px, py, r + 1, 0x2585);
+      g.fillCircle(px, py, r, u < 0.6f ? 0x9FEA : 0x6F2C);
+      g.drawPixel(px - r / 2, py - r / 2, 0xDFFB);   // a glint
     }
   }
   // A thought cloud with the most pressing need (spec 10), joined to the pet by little puffs.
@@ -349,6 +365,7 @@ struct HomeScreen : Screen {
         textAt(g, (int)x + 42, GROUND - 140, 3, col::GREY, "Z");
       }
       if (habitSmelly()) drawStink(g, (int)x);
+      if (habitDue(HABIT_TEETH) && !petAsleep()) drawBreath(g, (int)x);
       if (habitMessy()) drawMessOverlay(g);
       // while it pulls a need face, the cloud shows the need behind that face
       HabitID need = act == habitFaceAction() ? habitFaceNeed() : habitTopNeed();
@@ -479,7 +496,8 @@ struct StatusScreen : Screen {
 // light bursts out of it, the screen goes white, and the white fades to show the creature
 // with bits of shell flying off.
 struct HatchScreen : Screen {
-  static const int GROUND = 230, EGG_CY = GROUND - 40;
+  static const int GROUND = HUD_H + HOME_FEET, EGG_CY = GROUND - 40;  // on the Living Room rug, where Home has the pet
+  static const uint16_t OUTLINE = 0x28A4;
   static const uint32_t BURST_MS = 3700, WHITE_MS = 4100, REVEAL_MS = 4300, CLEAR_MS = 5300;
   uint32_t t0 = 0, t = 0;
   int lastKey = -1;
@@ -518,13 +536,13 @@ struct HatchScreen : Screen {
     return 0;
   }
   void draw(Canvas &g) override {
-    drawGround(g, GROUND, SCREEN_H);
+    roomDrawFull(g, app_time_ok() ? lightAt(app_now()) : LIGHT_DAY, RK_LIVING);   // it hatches at home
     int cx = SCREEN_W / 2;
     if (t < BURST_MS) {
       int cracks = t > 3300 ? 3 : t > 2400 ? 2 : t > 1300 ? 1 : 0;
       drawShadow(g, cx, GROUND + 1, 30);
       drawEgg(g, cx, GROUND, tilt(), cracks);
-      textCentre(g, 60, 2, col::WHITE, t < 1300 ? "An egg..." : t < 2400 ? "Did it move?" : "It's hatching!");
+      textCentreOutlined(g, 50, 2, col::WHITE, OUTLINE, t < 1300 ? "An egg..." : t < 2400 ? "Did it move?" : "It's hatching!");
       return;
     }
     if (t < WHITE_MS) {  // light bursts out of the cracks
@@ -544,9 +562,9 @@ struct HatchScreen : Screen {
     if (rt < 1300) drawShellBits(g, cx, EGG_CY, rt, GROUND);
     if (t < CLEAR_MS) { washWhite(g, 256 - (int)(rt * 256 / (CLEAR_MS - REVEAL_MS))); return; }
     drawSparkles(g, cx, GROUND - 40, t);
-    textCentre(g, 40, 2, col::WHITE, "It's a");
-    textCentre(g, 62, 2, col::GOLD, petSpeciesName());
-    if (t > CLEAR_MS + 800) textCentre(g, 290, 1, col::GREY, "Click: give it a name");
+    textCentreOutlined(g, 40, 2, col::WHITE, OUTLINE, "It's a");
+    textCentreOutlined(g, 62, 2, col::GOLD, OUTLINE, petSpeciesName());
+    if (t > CLEAR_MS + 800) drawKeys(g, "click", "give it a name");
   }
 } hatchScreen;
 
@@ -1850,9 +1868,68 @@ struct HabitListScreen : Screen {
   }
 } habitListScreen;
 
+// ---------------------------------------------------------------- Attic > About (spec 14.8: About, Storage)
+struct AboutScreen : Screen {
+  enum { VERSION, BATTERY, CARD, COUNT };
+  WoodSign sign{COUNT, 34, 40};
+  AboutScreen() : Screen("About") {}
+  int backdropDim() const override { return 90; }
+  void enter() override { sign.reset(); }
+  bool event(Ev e) override { return e == EV_CW || e == EV_CCW || e == EV_CLICK; }  // nothing to choose
+  void draw(Canvas &g) override {
+    if (!app_backdrop()) drawBackdrop(g, R_ATTIC, backdropDim());
+    char bat[32], card[32];
+    int mv = hal_battery_mv(), pct = hal_battery_pct();
+    if (mv > 0) snprintf(bat, sizeof bat, "%d%%, %d.%02d V%s", pct, mv / 1000, mv % 1000 / 10, hal_charging() ? " +" : "");
+    else snprintf(bat, sizeof bat, "unknown");
+    uint32_t used, total;
+    if (hal_sd_space(used, total)) snprintf(card, sizeof card, "%lu.%lu of %lu.%lu GB", (unsigned long)(used / 1024),
+                                            (unsigned long)(used % 1024 * 10 / 1024), (unsigned long)(total / 1024),
+                                            (unsigned long)(total % 1024 * 10 / 1024));
+    else snprintf(card, sizeof card, "no card");
+    int y = sign.begin(g, "About", "Ber's ESP32 Tama");
+    sign.row(g, y, 0, false, false, "Version", TAMA_VERSION);
+    sign.row(g, y += sign.rowH, 1, false, false, "Battery", bat);
+    sign.row(g, y += sign.rowH, 2, false, false, "SD card", card);
+    sign.foot(g, y + sign.rowH, "Forked from Tamanimals", "Credits: CREDITS.md");
+    drawKeys(g, "A", "back");
+  }
+} aboutScreen;
+
+// ---------------------------------------------------------------- Attic > Reset settings (spec 14.8)
+struct ResetScreen : Screen {
+  int sel = 0;  // 0 = no (the safe default), 1 = yes
+  WoodSign sign{2, 34, 40};
+  ResetScreen() : Screen("Reset settings") {}
+  int backdropDim() const override { return 90; }
+  void enter() override { sel = 0; sign.reset(); }
+  bool event(Ev e) override {
+    if (e == EV_CW || e == EV_CCW) { sel ^= 1; return true; }
+    if (e == EV_CLICK) {
+      if (sel) {
+        settingsDefaults();
+        settingsSave();
+        hal_backlight(settingsBacklight());
+        hal_log("[settings] reset to defaults\n");
+      }
+      app_pop();
+      return true;
+    }
+    return false;
+  }
+  void draw(Canvas &g) override {
+    if (!app_backdrop()) drawBackdrop(g, R_ATTIC, backdropDim());
+    int y = sign.begin(g, "Reset?", "Settings back to the start");
+    sign.row(g, y, 0, sel == 0, false, "No, keep them", nullptr);
+    sign.row(g, y + sign.rowH, 1, sel == 1, false, "Yes, reset", nullptr);
+    sign.foot(g, y + 2 * sign.rowH, "Your pet and habits stay", nullptr);
+    drawKeys(g, "turn", "choose", "click", "ok", "A", "back");
+  }
+} resetScreen;
+
 // ---------------------------------------------------------------- Settings
 struct SettingsScreen : Screen {
-  enum { NAME, HABITS, BRIGHT, SLEEP, BKEY, CLOCK, SETTIME, COUNT };
+  enum { NAME, HABITS, BRIGHT, SLEEP, BKEY, CLOCK, SETTIME, ABOUT, RESET, COUNT };
   int sel = 0;
   bool editing = false;
   SettingsScreen() : Screen("Attic: Settings") {}
@@ -1885,6 +1962,8 @@ struct SettingsScreen : Screen {
       if (sel == SETTIME) app_push(scrSetClock);
       else if (sel == NAME) { if (petAlive()) { nameRenaming = true; app_push(scrName); } }
       else if (sel == HABITS) app_push(&habitListScreen);
+      else if (sel == ABOUT) app_push(&aboutScreen);
+      else if (sel == RESET) app_push(&resetScreen);
       else editing = true;
       return true;
     }
@@ -1905,11 +1984,13 @@ struct SettingsScreen : Screen {
     sign.row(g, y += R, BKEY, sel == BKEY, editing, "B button", B_ACTION_NAMES[settings.bAction]);
     sign.row(g, y += R, CLOCK, sel == CLOCK, editing, "Clock", settings.clock24 ? "24 h" : "12 h");
     sign.row(g, y += R, SETTIME, sel == SETTIME, false, "Date & time", ">");
+    sign.row(g, y += R, ABOUT, sel == ABOUT, false, "About", ">");
+    sign.row(g, y += R, RESET, sel == RESET, false, "Reset settings", ">");
     char bat[32];
     int mv = hal_battery_mv();
     if (mv > 0) snprintf(bat, sizeof bat, "Battery %d.%02d V", mv / 1000, mv % 1000 / 10);
     else snprintf(bat, sizeof bat, "Battery: unknown");
-    sign.foot(g, y + R, bat, "Tama v0.3");
+    sign.foot(g, y + R, bat, "Tama v" TAMA_VERSION);
     if (editing) drawKeys(g, "turn", "change", "click", "done", "A", "done");
     else drawKeys(g, "turn", "move", "click", "change", "A", "back");
   }

@@ -38,6 +38,7 @@ void hal_save(const char *key, const void *buf, size_t len);
 
 // The SD card (FAT32). Files are loaded whole into PSRAM.
 bool hal_sd_ok();
+bool hal_sd_space(uint32_t &usedMB, uint32_t &totalMB);  // the card's use; false = no card
 uint8_t *hal_file_load(const char *path, size_t *size, size_t maxSize);  // nullptr if missing/too big
 void hal_file_free(uint8_t *p);
 void *hal_big_alloc(size_t n);  // a big buffer that lives for good (PSRAM on the board)

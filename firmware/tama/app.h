@@ -51,3 +51,4 @@ const DateTime &app_now();
 void app_time_changed();  // re-read the clock now (after setting it)
 
 #define HUD_H 20
+#define TAMA_VERSION "0.4"  // shown in the Attic

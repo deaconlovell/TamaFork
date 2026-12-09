@@ -86,6 +86,18 @@ void app_sleep_now() {
   hal_log("[sleep] screen off\n");
 }
 
+// Waking fades the screen in from black over FADE_MS (spec 5.5): the backlight rises once Home is drawn.
+static const uint32_t FADE_MS = 300;
+static bool fading = false;
+static uint32_t fadeT0 = 0;
+static void fadeStep(uint32_t t) {
+  if (!fading || dirty) return;  // wait for the first frame to be on the screen
+  if (!fadeT0) fadeT0 = t;
+  float k = (t - fadeT0) / (float)FADE_MS;
+  if (k >= 1) { fading = false; hal_backlight(settingsBacklight()); return; }
+  hal_backlight((uint8_t)(settingsBacklight() * k * k));  // eyes see light roughly squared
+}
+
 static void wake(uint32_t t) {
   asleep = false;
   if (petAsleep()) petWake(now);  // put to bed: any button wakes it early (spec 6.4)
@@ -95,7 +107,8 @@ static void wake(uint32_t t) {
   lastInput = t;
   clockForce = true;
   dirty = true;
-  hal_backlight(settingsBacklight());
+  fading = true;   // the backlight comes up after Home is drawn
+  fadeT0 = 0;
   hal_log("[sleep] awake\n");
 }
 
@@ -269,4 +282,5 @@ void app_loop() {
   }
   if (app_top()->animate(t)) dirty = true;
   if (dirty) render();
+  fadeStep(hal_millis());
 }

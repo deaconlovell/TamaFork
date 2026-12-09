@@ -92,6 +92,12 @@ void hal_save(const char *key, const void *buf, size_t len) {
 void emuClearStore() { store.clear(); storeLoaded = true; storeWrite(); }
 
 // ---------------------------------------------------------------- SD card (a folder)
+bool hal_sd_space(uint32_t &usedMB, uint32_t &totalMB) {  // a pretend 8 GB card
+  if (!hal_sd_ok()) return false;
+  usedMB = 1210;
+  totalMB = 7580;
+  return true;
+}
 bool hal_sd_ok() {
   if (emu.sdPath.empty()) return false;
   FILE *f = fopen((emu.sdPath + "/animals/p001.bin").c_str(), "rb");

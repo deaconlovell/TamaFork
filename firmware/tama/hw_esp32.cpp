@@ -159,6 +159,12 @@ void hal_save(const char *key, const void *buf, size_t len) { prefs.putBytes(key
 // flush and file reads simply take turns.
 static bool sdOk = false;
 bool hal_sd_ok() { return sdOk; }
+bool hal_sd_space(uint32_t &usedMB, uint32_t &totalMB) {
+  if (!sdOk) return false;
+  usedMB = (uint32_t)(SD.usedBytes() >> 20);
+  totalMB = (uint32_t)(SD.totalBytes() >> 20);
+  return true;
+}
 void *hal_big_alloc(size_t n) { return ps_malloc(n); }
 
 bool hal_file_exists(const char *path) { return sdOk && SD.exists(path); }

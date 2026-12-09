@@ -265,6 +265,28 @@ static void testApp() {
   CHECK(app_top() == scrSettings && !strcmp(petName(), "AD"));
   backHome();
 
+  // About shows the version and the card; Reset asks first (No is the default), then resets
+  openSettings();
+  turn(7);                         // to "About"
+  press(BTN_PUSH);
+  run(400);
+  shot("6f-about");
+  press(BTN_A);
+  turn(1);                         // "Reset settings"
+  press(BTN_PUSH);
+  run(400);
+  shot("6g-reset");
+  press(BTN_PUSH);                 // "No, keep them"
+  CHECK(app_top() == scrSettings && settings.brightness == 70);
+  press(BTN_PUSH);
+  turn(1);                         // "Yes, reset"
+  press(BTN_PUSH);
+  CHECK(app_top() == scrSettings && settings.brightness == 80);
+  CHECK(emu.backlight == settingsBacklight());
+  settings.brightness = 70;        // as the rest of the test expects
+  settingsSave();
+  backHome();
+
   // Zoom: in to Mood, out past Home to the floor plan, A goes home
   zoom(+1);
   CHECK(app_top() == scrMood);
