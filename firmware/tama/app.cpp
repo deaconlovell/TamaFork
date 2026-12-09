@@ -6,6 +6,7 @@
 #include "pet.h"
 #include "habits.h"
 #include "wallet.h"
+#include "games.h"
 
 static InputDecoder input;
 static Screen *stack[8];
@@ -226,6 +227,7 @@ void app_setup() {
   settingsLoad();
   petBegin();
   walletBegin();
+  scoresLoad();
   habitsBegin(now, false);
   checkinLoad();
   zoomLevels[0] = scrFloorPlan;

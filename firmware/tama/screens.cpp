@@ -1,5 +1,6 @@
 #include "screens.h"
 #include "checkin_ui.h"
+#include "games.h"
 #include "settings.h"
 #include "ui.h"
 #include "pet.h"
@@ -930,18 +931,6 @@ static const char *const ROOM_WHAT[R_COUNT] = {"Wardrobe, sleep", "Bathe, teeth"
 // clockwise around the house
 static const Room RING[R_COUNT] = {R_BEDROOM, R_BATHROOM, R_ATTIC, R_LIBRARY, R_DOOR, R_LIVING, R_KITCHEN};
 
-// A room that isn't built yet.
-struct RoomScreen : Screen {
-  Room room = R_BEDROOM;
-  RoomScreen() : Screen("Room") {}
-  void draw(Canvas &g) override {
-    drawTitle(g, ROOM_NAMES[room]);
-    textCentre(g, 120, 2, col::WHITE, ROOM_WHAT[room]);
-    textCentre(g, 150, 2, col::GREY, "(coming in step 4)");
-    drawHint(g, "A: back to the floor plan");
-  }
-} roomScreen;
-
 // The habits logged in each room (only the enabled ones are shown).
 static const HabitID ROOM_HABITS[R_COUNT][3] = {
     {HABIT_NONE, HABIT_NONE, HABIT_NONE},          // Bedroom: sleep (next)
@@ -1506,7 +1495,7 @@ struct FloorPlanScreen : Screen {
     if (e == EV_CW || e == EV_CCW) { pos = (pos + R_COUNT + (e == EV_CW ? 1 : -1)) % R_COUNT; return true; }
     if (e == EV_CLICK) {
       Room r = RING[pos];
-      if (r == R_DOOR) { roomScreen.room = r; app_push(&roomScreen); return true; }
+      if (r == R_DOOR) { app_push(scrOutdoor); return true; }
       if (r == R_ATTIC) app_push(scrSettings);
       else if (r == R_KITCHEN || r == R_BATHROOM || r == R_LIVING) { habitRoomScreen.room = r; app_push(&habitRoomScreen); }
       else if (r == R_BEDROOM) app_push(&bedroomScreen);

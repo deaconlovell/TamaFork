@@ -10,6 +10,9 @@
 #include "pet.h"
 #include "habits.h"
 #include "checkin_ui.h"
+#include "games.h"
+#include "wallet.h"
+#include "screens.h"
 
 static String cmd;
 
@@ -27,6 +30,8 @@ static void help() {
       "  habits | log HABIT | undo               today's habits; log one (water food coffee teeth\n"
       "                                          shower tidy focus entertainment); undo the last\n"
       "  ckclear                                 forget today's check-in\n"
+      "  carnival | play maths|dino|clock        go outdoors / straight to a game\n"
+      "  coins N                                 add N coins (or take, with -N)\n"
       "  long                                    pretend to long-click the knob\n"
       "  LS                                      list the sprites on the card\n"
       "  state                                   what is on screen, settings, battery\n"
@@ -85,6 +90,20 @@ static void handle(String s) {
     app_dirty();
   } else if (s.startsWith("bed ")) {
     petPutToBed(app_now(), s.substring(4).toInt());
+    app_dirty();
+  } else if (s.startsWith("play ")) {   // straight to a game's start screen
+    String n = s.substring(5);
+    GameID g = n == "dino" ? G_DINO : n == "clock" ? G_CLOCK : G_MATHS;
+    app_home();
+    carnivalPlay(g);
+  } else if (s == "carnival") {
+    app_home();
+    app_push(scrOutdoor);
+  } else if (s.startsWith("coins ")) {   // add (or take, with -) coins
+    long n = s.substring(6).toInt();
+    if (n > 0) walletEarn(n, "serial");
+    else if (n < 0) walletSpend(-n < (long)walletCoins() ? -n : walletCoins(), "serial");
+    Serial.printf("[coins] %lu\n", (unsigned long)walletCoins());
     app_dirty();
   } else if (s == "habits") {
     for (int i = 0; i < HABIT_COUNT; i++) {

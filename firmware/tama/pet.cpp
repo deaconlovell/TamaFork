@@ -1,6 +1,7 @@
 #include "pet.h"
 #include "habits.h"
 #include "wallet.h"
+#include "games.h"
 #include "hal.h"
 #include <stdio.h>
 #include <string.h>
@@ -71,6 +72,7 @@ void petNewCycle(const DateTime &now) {
   setRaised(pet.species);
   habitsNewCycle();  // the new pet starts its own 30-day habit log
   walletNewCycle();
+  scoresNewPet();   // each pet has its own bests
   save();
   day = 1;
   triedDex = 0;

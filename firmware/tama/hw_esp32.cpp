@@ -43,7 +43,33 @@ static Arduino_GFX *panel = new Arduino_ST7789(bus, GFX_NOT_DEFINED, 0, true, SC
 static Arduino_Canvas *canvas = new Arduino_Canvas(SCREEN_W, SCREEN_H, panel);  // 150 KB, lands in PSRAM
 
 Canvas &hal_canvas() { return *canvas; }
-void hal_present() { canvas->flush(); }
+// Sending a whole frame takes ~40 ms (the library feeds the SPI 32 pixels at a time), so only
+// the rows that changed since the last frame are sent: a copy of what's on the glass is kept
+// in PSRAM to compare with. Bands closer than a few rows are sent together.
+static uint16_t *shown = nullptr;
+static bool shownValid = false;
+void hal_present() {
+  uint16_t *fb = canvas->getFramebuffer();
+  const size_t ROW = SCREEN_W * 2;
+  if (!shown) shown = (uint16_t *)ps_malloc((size_t)SCREEN_W * SCREEN_H * 2);
+  if (!shown || !shownValid) {
+    canvas->flush();
+    if (shown) { memcpy(shown, fb, ROW * SCREEN_H); shownValid = true; }
+    return;
+  }
+  int y = 0;
+  while (y < SCREEN_H) {
+    if (!memcmp(fb + y * SCREEN_W, shown + y * SCREEN_W, ROW)) { y++; continue; }
+    int y0 = y, same = 0;
+    for (y++; y < SCREEN_H && same < 6; y++) {   // carry on through short runs of unchanged rows
+      if (memcmp(fb + y * SCREEN_W, shown + y * SCREEN_W, ROW)) same = 0;
+      else same++;
+    }
+    int y1 = y - same;   // last changed row + 1
+    panel->draw16bitRGBBitmap(0, y0, fb + y0 * SCREEN_W, SCREEN_W, y1 - y0);
+    memcpy(shown + y0 * SCREEN_W, fb + y0 * SCREEN_W, ROW * (y1 - y0));
+  }
+}
 void hal_backlight(uint8_t level) { ledcWrite(PIN_LCD_BL, level * 1023 / 255); }
 uint32_t hal_millis() { return millis(); }
 uint32_t hal_random(uint32_t n) { return n ? esp_random() % n : 0; }  // hardware random numbers

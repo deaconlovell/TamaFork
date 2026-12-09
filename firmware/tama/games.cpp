@@ -1,0 +1,523 @@
+// The carnival: high scores, the outdoor area, the roulette and the screen every game runs in
+// (pre-game, playing, paused, results, leaderboard). Spec 14.9-14.11, 16, 17.
+#include "games.h"
+#include <stdio.h>
+#include <string.h>
+#include "hal.h"
+#include "ui.h"
+#include "pet.h"
+#include "habits.h"
+#include "wallet.h"
+#include "clock.h"
+#include "screens.h"
+
+// ---------------------------------------------------------------- high scores
+// One file for every game, room for 12 so adding games doesn't change it.
+#define GAMES_MAX 12
+struct ScoresFile {
+  uint8_t version;
+  uint8_t n[GAMES_MAX];
+  ScoreEntry e[GAMES_MAX][SCORES_KEPT];
+};
+struct PetBests {
+  uint8_t version;
+  int16_t best[GAMES_MAX];   // -1 = not played yet by this pet
+};
+static const char *SCORES_PATH = "/scores.bin", *PETBEST_KEY = "petbest";
+static const uint8_t SCORES_VERSION = 1;
+static ScoresFile sf;
+static PetBests pb;
+
+static void scoresSave() { hal_data_write(SCORES_PATH, &sf, sizeof sf); }
+static void petBestSave() { hal_save(PETBEST_KEY, &pb, sizeof pb); }
+
+static void petBestClear() {
+  pb.version = SCORES_VERSION;
+  for (int i = 0; i < GAMES_MAX; i++) pb.best[i] = -1;
+}
+
+void scoresLoad() {
+  if (hal_data_read(SCORES_PATH, &sf, sizeof sf) != sizeof sf || sf.version != SCORES_VERSION) {
+    memset(&sf, 0, sizeof sf);
+    sf.version = SCORES_VERSION;
+  }
+  if (hal_load(PETBEST_KEY, &pb, sizeof pb) != sizeof pb || pb.version != SCORES_VERSION) petBestClear();
+}
+
+void scoresClearAll() {
+  memset(&sf, 0, sizeof sf);
+  sf.version = SCORES_VERSION;
+  scoresSave();
+  petBestClear();
+  petBestSave();
+}
+
+void scoresNewPet() {
+  petBestClear();
+  petBestSave();
+}
+
+int scoresCount(GameID g) { return g < GAMES_MAX ? sf.n[g] : 0; }
+const ScoreEntry &scoresAt(GameID g, int i) { return sf.e[g][i]; }
+int scoresPetBest(GameID g) { return pb.best[g]; }
+
+GameResult scoresRecord(GameID g, int score, int base) {
+  GameResult r = {};
+  r.score = score;
+  r.base = base;
+  // a best only counts if there's something to beat it with (a first game of 0 is no record)
+  r.petBest = score > 0 && score > pb.best[g];
+  r.deviceBest = score > 0 && (sf.n[g] == 0 || score > sf.e[g][0].score);
+  r.petBonus = r.petBest ? base / 2 : 0;
+  r.deviceBonus = r.deviceBest ? base : 0;
+  // both: +150% of base, rounded down once (spec 16.2)
+  if (r.petBest && r.deviceBest) { r.petBonus = base * 3 / 2 - base; r.deviceBonus = base; }
+  r.total = base + r.petBonus + r.deviceBonus;
+  if (r.petBest) { pb.best[g] = score; petBestSave(); }
+  // the leaderboard: after any equal scores already there
+  r.rank = -1;
+  int n = sf.n[g], at = n;
+  for (int i = 0; i < n; i++)
+    if (score > sf.e[g][i].score) { at = i; break; }
+  if (score > 0 && at < SCORES_KEPT) {
+    if (n == SCORES_KEPT) n--;
+    memmove(&sf.e[g][at + 1], &sf.e[g][at], (n - at) * sizeof(ScoreEntry));
+    ScoreEntry &e = sf.e[g][at];
+    memset(&e, 0, sizeof e);
+    e.score = score > 0xFFFF ? 0xFFFF : score;
+    e.coins = r.total > 0xFFFF ? 0xFFFF : r.total;
+    e.species = petSpecies();
+    e.day = app_time_ok() ? tamaDay(app_now()) : 0;
+    strncpy(e.pet, petName(), sizeof e.pet - 1);
+    sf.n[g] = n + 1;
+    r.rank = at;
+    scoresSave();
+  }
+  hal_log("[game] %s: score %d, base %d, total %d%s%s\n", gameName(g), score, base, r.total,
+          r.petBest ? ", pet best" : "", r.deviceBest ? ", device best" : "");
+  return r;
+}
+
+// ---------------------------------------------------------------- shared drawing
+static const char *const MONTHS[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                       "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+static void dayMonth(int32_t day, int &y, int &m) {
+  y = 2000;
+  while (dayNumber(y + 1, 1, 1) <= day) y++;
+  m = 1;
+  while (m < 12 && dayNumber(y, m + 1, 1) <= day) m++;
+}
+
+static void panel(Canvas &g, int x, int y, int w, int h, uint16_t fill, uint16_t border) {
+  g.fillRoundRect(x, y, w, h, 8, border);
+  g.fillRoundRect(x + 2, y + 2, w - 4, h - 4, 7, fill);
+}
+
+static const uint16_t TENT_RED = 0xE8C4, TENT_CREAM = 0xFFBA, NIGHT = 0x18E8, PLUM = 0x3007;
+static const uint16_t GAME_COL[G_COUNT] = {0x4C9F, 0x2E6A, 0xFC60};   // each game's colour
+
+// A little picture of each game, drawn in code (art pass later).
+static void gameIcon(Canvas &g, GameID id, int cx, int cy) {
+  g.fillCircle(cx, cy, 22, GAME_COL[id]);
+  g.drawCircle(cx, cy, 22, col::WHITE);
+  switch (id) {
+    case G_MATHS:
+      textMid(g, cx, cy, 2, col::WHITE, "+-");
+      break;
+    case G_DINO:
+      g.fillRect(cx - 14, cy + 8, 28, 3, col::WHITE);
+      g.fillRoundRect(cx - 10, cy - 8, 10, 14, 3, col::WHITE);
+      g.fillRect(cx + 5, cy - 2, 5, 10, col::WHITE);
+      g.fillRect(cx + 2, cy + 1, 11, 3, col::WHITE);
+      break;
+    case G_CLOCK:
+      g.fillCircle(cx, cy, 14, col::WHITE);
+      g.drawLine(cx, cy, cx, cy - 11, col::BLACK);
+      g.drawLine(cx, cy, cx + 7, cy + 2, col::BLACK);
+      g.fillCircle(cx, cy, 2, col::BLACK);
+      break;
+    default: break;
+  }
+}
+
+static void stripes(Canvas &g, int y, int h) {   // the carnival's awning
+  for (int x = 0; x < SCREEN_W; x += 20) {
+    g.fillRect(x, y, 10, h, TENT_RED);
+    g.fillRect(x + 10, y, 10, h, TENT_CREAM);
+  }
+  for (int x = 0; x < SCREEN_W; x += 20) {
+    g.fillCircle(x + 5, y + h, 5, TENT_RED);
+    g.fillCircle(x + 15, y + h, 5, TENT_CREAM);
+  }
+}
+
+const char *gameName(GameID g) { return gameGet(g)->name; }
+
+// ---------------------------------------------------------------- the game screen
+// One screen for a game's whole visit: before, playing, paused, results, leaderboard.
+struct GameScreen : Screen {
+  enum Phase { PRE, PLAY, PAUSE, POST, BOARD } phase = PRE;
+  static const int ROWS = 7;   // leaderboard rows on screen
+  GameID id = G_MATHS;
+  Game *game = nullptr;
+  uint32_t gameT = 0, lastMs = 0, postAt = 0, frames = 0;
+  GameResult res = {};
+  int sel = 0, top = 0;
+  bool toCarnival = false;   // "Exit to Carnival": the roulette spins again
+  GameScreen() : Screen("Game") {}
+
+  void open(GameID g) {
+    id = g;
+    game = gameGet(g);
+    phase = PRE;
+  }
+  void enter() override { phase = PRE; toCarnival = false; }
+  void leave() override { app_block_sleep(false); }
+  bool showHud() const override { return phase == POST || phase == BOARD || phase == PRE; }
+  bool zoomable() const override { return false; }
+  bool coversScreen() const override { return true; }
+
+  void begin() {
+    game->over = false;
+    game->score = game->coins = 0;
+    gameT = 0;
+    frames = 0;
+    lastMs = hal_millis();
+    game->start(gameT);
+    phase = PLAY;
+    app_block_sleep(true);   // no screen-off in the middle of a game
+    hal_log("[game] %s starts\n", game->name);
+  }
+
+  void finish() {
+    app_block_sleep(false);
+    if (gameT > 1000) hal_log("[game] %lu frames a second\n", (unsigned long)(frames * 1000 / gameT));
+    res = scoresRecord(id, game->score, game->coins);
+    walletEarn(res.total, game->name);
+    if (app_time_ok()) habitLog(HABIT_ENTERTAIN, app_now());   // any game clears the need
+    phase = POST;
+    postAt = hal_millis();
+    sel = 0;
+  }
+
+  bool event(Ev e) override {
+    if (e == EV_LONG_CLICK) e = EV_CLICK;
+    switch (phase) {
+      case PRE:
+        if (e == EV_CLICK) { begin(); return true; }
+        if (e == EV_A) { app_pop(); return true; }
+        return true;
+      case PLAY:
+        if (e == EV_A) { phase = PAUSE; return true; }
+        if (e == EV_CW || e == EV_CCW || e == EV_CLICK) game->input(e, gameT);
+        return true;
+      case PAUSE:
+        if (e == EV_CLICK) { phase = PLAY; lastMs = hal_millis(); return true; }
+        if (e == EV_A) { finish(); return true; }
+        return true;
+      case POST:
+        if (e == EV_CW) sel = sel < 2 ? sel + 1 : 2;
+        else if (e == EV_CCW) sel = sel > 0 ? sel - 1 : 0;
+        else if (e == EV_CLICK) {
+          if (sel == 0) begin();
+          else if (sel == 1) { phase = BOARD; top = 0; }
+          else { toCarnival = true; app_pop(); }
+        } else if (e == EV_A) { toCarnival = true; app_pop(); }
+        return true;
+      case BOARD: {
+        int n = scoresCount(id);
+        if (e == EV_CW && top + ROWS < n) top++;
+        else if (e == EV_CCW && top > 0) top--;
+        else if (e == EV_A || e == EV_CLICK) phase = POST;
+        return true;
+      }
+    }
+    return true;
+  }
+
+  bool animate(uint32_t now) override {
+    if (phase == PLAY) {
+      gameT += now - lastMs;
+      lastMs = now;
+      bool d = game->update(gameT);
+      frames += d;
+      if (game->over) { finish(); return true; }
+      return d;
+    }
+    if (phase == POST) return now - postAt < 1600;   // the rows appear one by one
+    return false;
+  }
+
+  void drawPre(Canvas &g) {
+    g.fillScreen(NIGHT);
+    stripes(g, HUD_H, 14);
+    textCentreOutlined(g, HUD_H + 34, 2, col::WHITE, PLUM, game->name);
+    gameIcon(g, id, SCREEN_W / 2, 118);
+    char buf[48];
+    panel(g, 14, 154, SCREEN_W - 28, 74, TENT_CREAM, TENT_RED);
+    if (scoresCount(id)) {
+      const ScoreEntry &b = scoresAt(id, 0);
+      int y, m;
+      dayMonth(b.day, y, m);
+      snprintf(buf, sizeof buf, "Best: %u %s", b.score, game->unit);
+      textCentre(g, 164, 1, PLUM, buf);
+      snprintf(buf, sizeof buf, "(%s, %s %d)", b.pet, MONTHS[m - 1], y);
+      textCentre(g, 178, 1, col::GREY, buf);
+    } else textCentre(g, 170, 1, PLUM, "No best yet: be the first!");
+    int pbs = scoresPetBest(id);
+    if (pbs >= 0) snprintf(buf, sizeof buf, "%s's best: %d", petName(), pbs);
+    else snprintf(buf, sizeof buf, "%s hasn't played yet", petName());
+    textCentre(g, 200, 1, 0x8A2A, buf);
+    textCentre(g, 244, 1, col::WHITE, game->hint);
+    textCentreOutlined(g, 268, 2, col::GOLD, PLUM, "Click to start");
+    drawKeys(g, "click", "start", "A", "back");
+  }
+
+  void drawPause(Canvas &g) {
+    game->draw(g, gameT);
+    panel(g, 30, 110, SCREEN_W - 60, 96, TENT_CREAM, TENT_RED);
+    textCentre(g, 124, 2, PLUM, "Paused");
+    char buf[32];
+    snprintf(buf, sizeof buf, "Score so far: %d", game->score);
+    textCentre(g, 152, 1, PLUM, buf);
+    textCentre(g, 172, 1, col::GREY, "click: carry on");
+    textCentre(g, 186, 1, col::GREY, "A: finish here");
+  }
+
+  void row(Canvas &g, int y, const char *l, const char *r, uint16_t c) {
+    textAt(g, 26, y, 1, c, l);
+    textRight(g, SCREEN_W - 26, y, 1, c, r);
+  }
+
+  void drawPost(Canvas &g) {
+    g.fillScreen(NIGHT);
+    stripes(g, HUD_H, 10);
+    textCentreOutlined(g, HUD_H + 26, 2, col::WHITE, PLUM, game->name);
+    panel(g, 14, 74, SCREEN_W - 28, 124, TENT_CREAM, TENT_RED);
+    uint32_t age = hal_millis() - postAt;
+    char l[40], r[24];
+    int y = 86;
+    snprintf(l, sizeof l, "Score (%s)", game->unit);
+    snprintf(r, sizeof r, "%d", res.score);
+    row(g, y, l, r, PLUM);
+    y += 18;
+    snprintf(r, sizeof r, "%d", res.base);
+    if (age > 300) row(g, y, "Base coins", r, PLUM);
+    y += 18;
+    if (res.petBest && age > 600) {
+      snprintf(l, sizeof l, "Pet best! (+50%%)");
+      snprintf(r, sizeof r, "+%d", res.petBonus);
+      row(g, y, l, r, 0x8A2A);
+      y += 18;
+    }
+    if (res.deviceBest && age > 900) {
+      snprintf(r, sizeof r, "+%d", res.deviceBonus);
+      row(g, y, "Device best! (+100%)", r, 0x8A2A);
+      y += 18;
+    }
+    if (age > 1200) {
+      g.fillRect(26, 172, SCREEN_W - 52, 1, PLUM);
+      snprintf(r, sizeof r, "%d", res.total);
+      textAt(g, 26, 178, 1, PLUM, "Total earned");
+      textRight(g, SCREEN_W - 40, 178, 1, PLUM, r);
+      drawCoin(g, SCREEN_W - 31, 182, 5);
+    }
+    static const char *const OPTS[3] = {"Play again", "Leaderboard", "Exit to Carnival"};
+    for (int i = 0; i < 3; i++) {
+      int yy = 210 + i * 27;
+      if (i == sel) panel(g, 30, yy, SCREEN_W - 60, 24, col::GOLD, col::WHITE);
+      textCentre(g, yy + 8, 1, i == sel ? PLUM : col::WHITE, OPTS[i]);
+    }
+    drawKeys(g, "turn", "pick", "click", "go", "A", "carnival");
+  }
+
+  void drawBoard(Canvas &g) {
+    g.fillScreen(NIGHT);
+    char t[40];
+    snprintf(t, sizeof t, "%s", game->name);
+    textCentreOutlined(g, HUD_H + 6, 2, col::GOLD, PLUM, t);
+    textCentre(g, HUD_H + 30, 1, col::GREY, "All time");
+    int n = scoresCount(id);
+    if (!n) textCentre(g, 150, 1, col::WHITE, "No scores yet");
+    for (int i = top; i < n && i < top + ROWS; i++) {
+      const ScoreEntry &e = scoresAt(id, i);
+      int y = HUD_H + 46 + (i - top) * 32;
+      bool mine = i == res.rank && (phase == BOARD);
+      panel(g, 8, y, SCREEN_W - 16, 30, mine ? col::GOLD : TENT_CREAM, mine ? col::WHITE : TENT_RED);
+      char b[40];
+      snprintf(b, sizeof b, "%d", i + 1);
+      textAt(g, 16, y + 11, 1, PLUM, b);
+      snprintf(b, sizeof b, "%u %s", e.score, game->unit);
+      textAt(g, 40, y + 4, 1, PLUM, b);
+      int yy, m;
+      dayMonth(e.day, yy, m);
+      snprintf(b, sizeof b, "%s, %s %d", e.pet, MONTHS[m - 1], yy);
+      textAt(g, 40, y + 17, 1, col::GREY, b);
+    }
+    drawKeys(g, "turn", "scroll", "A", "back");
+  }
+
+  void draw(Canvas &g) override {
+    switch (phase) {
+      case PRE: drawPre(g); break;
+      case PLAY: game->draw(g, gameT); break;
+      case PAUSE: drawPause(g); break;
+      case POST: drawPost(g); break;
+      case BOARD: drawBoard(g); break;
+    }
+  }
+} gameScreen;
+
+// ---------------------------------------------------------------- the roulette (spec 14.10)
+struct CarnivalScreen : Screen {
+  static const uint32_t SPIN_MS = 1500;
+  GameID result = G_MATHS;
+  uint32_t spinAt = 0;
+  bool spinning = false, rerolled = false;
+  int startIdx = 0, steps = 0;
+  CarnivalScreen() : Screen("Carnival") {}
+
+  void spin() {
+    spinning = true;
+    spinAt = hal_millis();
+    startIdx = result;
+    result = (GameID)hal_random(G_COUNT);
+    steps = 2 * G_COUNT * 3 + ((int)result - startIdx + G_COUNT) % G_COUNT;   // a few times round, then it
+  }
+  void enter() override { rerolled = false; spin(); }   // every visit, a fresh spin and re-roll
+  bool coversScreen() const override { return true; }
+
+  // where the wheel is now: eases out to the result
+  int shown(uint32_t now) const {
+    if (!spinning) return result;
+    float k = (float)(now - spinAt) / SPIN_MS;
+    if (k > 1) k = 1;
+    float e = 1 - (1 - k) * (1 - k) * (1 - k);
+    return (startIdx + (int)(e * steps)) % G_COUNT;
+  }
+
+  bool event(Ev e) override {
+    if (e == EV_LONG_CLICK) e = EV_CLICK;
+    if (spinning) return e != EV_A ? true : (app_pop(), true);
+    if (e == EV_CLICK) { gameScreen.open(result); app_push(&gameScreen); return true; }
+    if (e == EV_B && !rerolled) { rerolled = true; spin(); return true; }
+    if (e == EV_A) { app_pop(); return true; }
+    return true;
+  }
+  bool animate(uint32_t now) override {
+    if (gameScreen.toCarnival && app_top() == this) {   // back from "Exit to Carnival": a new visit
+      gameScreen.toCarnival = false;
+      rerolled = false;
+      spin();
+      return true;
+    }
+    if (!spinning) return false;
+    if (now - spinAt >= SPIN_MS) spinning = false;
+    return true;
+  }
+
+  void draw(Canvas &g) override {
+    g.fillScreen(NIGHT);
+    for (int i = 0; i < 18; i++) g.fillCircle((i * 53) % SCREEN_W, 60 + (i * 37) % 200, 1, 0x7BEF);  // stars
+    stripes(g, HUD_H, 18);
+    textCentreOutlined(g, HUD_H + 36, 2, col::GOLD, PLUM, "Carnival");
+    // the wheel: the game under the pointer, its neighbours either side
+    uint32_t now = hal_millis();
+    int s = shown(now);
+    g.fillCircle(SCREEN_W / 2, 168, 70, TENT_RED);
+    g.fillCircle(SCREEN_W / 2, 168, 64, TENT_CREAM);
+    for (int k = 0; k < 8; k++) {   // bulbs round the rim
+      static const int8_t DX[8] = {0, 47, 67, 47, 0, -47, -67, -47}, DY[8] = {-67, -47, 0, 47, 67, 47, 0, -47};
+      bool on = ((now / 120) + k) % 2 || !spinning;
+      g.fillCircle(SCREEN_W / 2 + DX[k], 168 + DY[k], 3, on ? col::GOLD : 0x8400);
+    }
+    gameIcon(g, (GameID)s, SCREEN_W / 2, 158);
+    textCentre(g, 192, 1, PLUM, gameName((GameID)s));
+    g.fillTriangle(SCREEN_W / 2 - 8, 88, SCREEN_W / 2 + 8, 88, SCREEN_W / 2, 100, col::GOLD);   // the pointer
+    if (!spinning) {
+      textCentreOutlined(g, 250, 2, col::WHITE, PLUM, "Click to play");
+      if (!rerolled) drawKeys(g, "click", "play", "B", "re-roll", "A", "back");
+      else drawKeys(g, "click", "play", "A", "back");
+    } else drawKeys(g, "A", "back");
+  }
+} carnivalScreen;
+
+Screen *scrCarnival = &carnivalScreen;
+
+void carnivalPlay(GameID g) {
+  gameScreen.open(g);
+  app_push(&gameScreen);
+}
+
+// ---------------------------------------------------------------- outdoors (spec 14.9)
+// A placeholder street drawn in code until its PixelLab picture: the Carnival's tent on the
+// left, the Market on the right. Turn picks, click goes in, A back to the house.
+struct OutdoorScreen : Screen {
+  int sel = 0;   // 0 carnival, 1 market
+  uint32_t soonAt = 0;
+  OutdoorScreen() : Screen("Outdoors") {}
+  void enter() override { soonAt = 0; }
+  bool coversScreen() const override { return true; }
+  bool event(Ev e) override {
+    if (e == EV_LONG_CLICK) e = EV_CLICK;
+    if (e == EV_CW || e == EV_CCW) { sel = e == EV_CW ? 1 : 0; return true; }
+    if (e == EV_CLICK) {
+      if (sel == 0) app_push(scrCarnival);
+      else soonAt = hal_millis();   // the market is the next step
+      return true;
+    }
+    if (e == EV_A) { app_pop(); return true; }
+    return true;
+  }
+  bool animate(uint32_t now) override { return soonAt && now - soonAt < 1700; }
+  void draw(Canvas &g) override {
+    // sky, hills, the path
+    g.fillRect(0, HUD_H, SCREEN_W, 150, 0x6DDF);
+    g.fillCircle(196, 60, 16, 0xFF60);
+    g.fillCircle(60, 180, 90, 0x4DE9);
+    g.fillCircle(190, 190, 80, 0x3D67);
+    g.fillRect(0, 170, SCREEN_W, SCREEN_H - 170, 0x5E8A);
+    g.fillTriangle(120, 170, 70, 300, 170, 300, 0xD5F1);
+    g.fillTriangle(120, 170, 0, 230, 0, 250, 0xD5F1);
+    g.fillTriangle(120, 170, SCREEN_W, 230, SCREEN_W, 250, 0xD5F1);
+    // the carnival tent (left)
+    int tx = 56, ty = 150;
+    g.fillTriangle(tx - 46, ty, tx + 46, ty, tx, ty - 56, TENT_RED);
+    for (int i = -2; i <= 2; i += 2) g.fillTriangle(tx + i * 12 - 6, ty, tx + i * 12 + 6, ty, tx, ty - 56, TENT_CREAM);
+    g.fillRect(tx - 40, ty, 80, 40, TENT_CREAM);
+    for (int x = tx - 40; x < tx + 40; x += 16) g.fillRect(x, ty, 8, 40, TENT_RED);
+    g.fillRoundRect(tx - 10, ty + 14, 20, 26, 8, PLUM);
+    g.fillTriangle(tx, ty - 72, tx, ty - 60, tx + 12, ty - 66, col::GOLD);
+    g.drawLine(tx, ty - 72, tx, ty - 56, col::BLACK);
+    // the market (right)
+    int mx = 184, my = 118;
+    g.fillRect(mx - 40, my, 80, 72, 0xFE18);
+    for (int x = mx - 44; x < mx + 44; x += 11) g.fillRect(x, my - 10, 11, 14, (x / 11) % 2 ? 0x4C9F : col::WHITE);
+    g.fillRect(mx - 32, my + 16, 26, 20, 0x9EFF);
+    g.fillRect(mx + 8, my + 30, 20, 42, 0x8A22);
+    g.fillRoundRect(mx - 30, my - 30, 60, 18, 4, 0x8A22);
+    textMid(g, mx, my - 21, 1, col::WHITE, "MARKET");
+    // the choice
+    int cx = sel == 0 ? tx : mx;
+    g.fillTriangle(cx - 9, 214, cx + 9, 214, cx, 226, col::GOLD);
+    panel(g, 20, 236, SCREEN_W - 40, 50, TENT_CREAM, sel == 0 ? TENT_RED : 0x4C9F);
+    textCentre(g, 246, 2, PLUM, sel == 0 ? "Carnival" : "Market");
+    bool soon = sel == 1 && soonAt && hal_millis() - soonAt < 1700;
+    textCentre(g, 268, 1, col::GREY, sel == 0 ? "Games for coins" : soon ? "Opening soon!" : "Spend your coins");
+    drawKeys(g, "turn", "pick", "click", "go in", "A", "house");
+  }
+} outdoorScreen;
+
+Screen *scrOutdoor = &outdoorScreen;
+
+// ---------------------------------------------------------------- the games
+Game *gameMaths();
+Game *gameDino();
+Game *gameClock();
+Game *gameGet(GameID id) {
+  switch (id) {
+    case G_DINO: return gameDino();
+    case G_CLOCK: return gameClock();
+    default: return gameMaths();
+  }
+}

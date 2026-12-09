@@ -1,0 +1,58 @@
+// The carnival (spec 14.10, 14.11, 16, 17): the games, their high scores and the screens
+// around them. Each game is a Game: the host screen runs it full screen (no HUD), pauses it
+// on A, and afterwards pays its coins with the highscore bonuses.
+//
+// Games are drawn in code for now (decision 26); an art pass comes at the end of phase 6.
+#pragma once
+#include <stdint.h>
+#include "app.h"
+
+enum GameID : uint8_t { G_MATHS, G_DINO, G_CLOCK, G_COUNT };
+
+struct Game {
+  const char *name;
+  const char *unit;   // the score's word on the leaderboard: "correct", "jumps", "coins"
+  const char *hint;   // one line on the pre-game screen
+  explicit Game(const char *n, const char *u, const char *h) : name(n), unit(u), hint(h) {}
+  virtual ~Game() {}
+  // t is the game's own clock in ms: it stands still while paused.
+  virtual void start(uint32_t t) = 0;
+  virtual void input(Ev e, uint32_t t) = 0;   // turns and clicks (A is the host's)
+  virtual bool update(uint32_t t) = 0;        // true = redraw
+  virtual void draw(Canvas &g, uint32_t t) = 0;  // the whole 240 x 320 screen
+  virtual bool clickHeld() const { return false; }  // wants raw hold/let go (none yet)
+  bool over = false;
+  int score = 0;
+  int coins = 0;      // base coins, before the highscore bonuses
+};
+Game *gameGet(GameID id);
+
+// High scores (spec 16.2, 16.4): the top 20 of each game, kept forever in the board's flash,
+// and the current pet's best of each, cleared when a new pet hatches.
+#define SCORES_KEPT 20
+struct ScoreEntry {
+  uint16_t score, coins;
+  int16_t species;
+  int32_t day;          // tamaDay() it was played
+  char pet[9];
+};
+void scoresLoad();
+int scoresCount(GameID g);
+const ScoreEntry &scoresAt(GameID g, int i);   // 0 = the best
+int scoresPetBest(GameID g);                   // -1 = none yet this pet
+void scoresNewPet();                           // petNewCycle calls this
+void scoresClearAll();                         // tests
+
+// The payout of one finished game (spec 16.2): bonuses on the base coins, rounded down.
+struct GameResult {
+  int score, base, petBonus, deviceBonus, total;
+  bool petBest, deviceBest;
+  int rank;                                    // its place on the leaderboard, -1 if not on it
+};
+GameResult scoresRecord(GameID g, int score, int baseCoins);
+
+// Screens
+extern Screen *scrOutdoor;      // through the front door: Carnival or Market
+extern Screen *scrCarnival;     // the roulette
+void carnivalPlay(GameID g);    // straight to a game's pre-game screen (tests, serial console)
+const char *gameName(GameID g);

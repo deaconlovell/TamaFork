@@ -15,6 +15,7 @@
 #include "pet.h"
 #include "habits.h"
 #include "wallet.h"
+#include "games.h"
 #include "sprite.h"
 #include "room.h"
 #include <vector>
@@ -904,6 +905,84 @@ static void testHabits() {
   CHECK(habitState().log[0][HABIT_WATER] == 0 && habitSmelly());
 }
 
+// The carnival: the highscore bonuses, the leaderboard, and a visit through every screen.
+static void testCarnival() {
+  scoresClearAll();
+  GameResult r = scoresRecord(G_MATHS, 10, 20);                 // the first game: both bests
+  CHECK(r.petBest && r.deviceBest && r.total == 50 && r.rank == 0);
+  r = scoresRecord(G_MATHS, 8, 16);
+  CHECK(!r.petBest && !r.deviceBest && r.total == 16 && r.rank == 1);
+  r = scoresRecord(G_MATHS, 10, 20);                            // a tie is no record, and goes below
+  CHECK(!r.petBest && r.total == 20 && r.rank == 1);
+  scoresNewPet();
+  r = scoresRecord(G_MATHS, 5, 11);                             // a new pet: its own best (+50%, rounded down)
+  CHECK(r.petBest && !r.deviceBest && r.total == 16 && scoresPetBest(G_MATHS) == 5);
+  r = scoresRecord(G_MATHS, 0, 0);
+  CHECK(!r.petBest && r.total == 0 && r.rank == -1);            // nothing scored: not on the board
+  for (int i = 0; i < 30; i++) scoresRecord(G_DINO, i + 1, i + 1);
+  CHECK(scoresCount(G_DINO) == SCORES_KEPT && scoresAt(G_DINO, 0).score == 30 && scoresAt(G_DINO, 19).score == 11);
+  scoresLoad();                                                  // kept in flash
+  CHECK(scoresCount(G_MATHS) == 4 && scoresAt(G_MATHS, 0).score == 10 && scoresPetBest(G_MATHS) == 5);
+  scoresClearAll();
+
+  // through the front door
+  app_home(); run(20);
+  settings.sleepIdx = SLEEP_COUNT - 1;
+  openScreen(scrOutdoor);
+  CHECK(app_top() == scrOutdoor);
+  run(100); shot("25a-outdoors");
+  turn(1); press(BTN_PUSH);
+  run(100); shot("25b-outdoors-market");
+  turn(-1); press(BTN_PUSH);
+  CHECK(app_top() == scrCarnival);
+  run(500); shot("25c-carnival-spin");
+  run(1200); shot("25d-carnival");
+  // each game: before, playing, paused, results
+  uint32_t before = walletCoins();
+  carnivalPlay(G_MATHS);
+  run(100); shot("25e-maths-pre");
+  press(BTN_PUSH);
+  run(500); shot("25f-maths");
+  for (int i = 0; i < 6; i++) { turn(i % 3); press(BTN_PUSH); run(600); }
+  press(BTN_A);
+  shot("25g-maths-paused");
+  int score = gameGet(G_MATHS)->score;
+  CHECK(score >= 0 && score <= 6);
+  press(BTN_A);                                                  // finish with that score
+  run(1700); shot("25h-maths-results");
+  CHECK(walletCoins() >= before + 2 * score && habitToday(HABIT_ENTERTAIN) >= 1);
+  turn(1); press(BTN_PUSH);
+  run(100); shot("25i-leaderboard");
+  press(BTN_A);
+  turn(1); press(BTN_PUSH);                                      // Exit to Carnival: a new spin
+  printf("exit: top %s depth %d\n", app_top()->title, app_depth());
+  CHECK(app_top() == scrCarnival);
+  run(1700);
+
+  carnivalPlay(G_DINO);
+  press(BTN_PUSH);
+  run(1700); press(BTN_PUSH); run(250); shot("25j-dino");
+  run(20000);                                                    // nobody jumps: it ends
+  CHECK(gameGet(G_DINO)->over);
+  run(1700); shot("25k-dino-results");
+  press(BTN_A);                                                  // back at the carnival
+
+  carnivalPlay(G_CLOCK);
+  press(BTN_PUSH);
+  turn(2);
+  run(300); shot("25l-clock");
+  press(BTN_PUSH);
+  run(200); shot("25m-clock-answer");
+  run(40000);
+  CHECK(gameGet(G_CLOCK)->over);
+  press(BTN_A);
+  CHECK(app_top() == scrCarnival);
+  press(BTN_A);
+  press(BTN_A);
+  CHECK(app_top() == scrFloorPlan);
+  app_home(); run(20);
+}
+
 // Coins (decision 25): the habit allowance follows today's logs (an undo takes it back), a
 // full day pays a bonus once, a new day starts again, and spending can't go below zero.
 static void testWallet() {
@@ -1354,6 +1433,7 @@ int main(int argc, char **argv) {
   testRoomZoom();
   testCheckinLogic();
   testCheckinScreens();
+  testCarnival();
   testWallet();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);

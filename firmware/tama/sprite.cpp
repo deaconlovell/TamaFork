@@ -192,6 +192,8 @@ void spriteDrawScaled(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, 
 
 void spriteDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, int scale) {
   if (!s.has(a)) return;
+  bool flip = scale < 0;   // a negative scale: mirrored left to right
+  if (flip) scale = -scale;
   uint16_t pal[256];
   tintedPalette(s, pal);
   const SpriteAct &act = s.acts[a];
@@ -202,7 +204,7 @@ void spriteDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int gr
   int x0 = cx - act.w * scale / 2, y0 = groundY - act.base * scale;
   for (int r = 0; r < act.h; r++) {
     for (int c = 0; c < act.w; c++) {
-      uint8_t i = src[r * act.w + c];
+      uint8_t i = src[r * act.w + (flip ? act.w - 1 - c : c)];
       if (i == 0xFF || i >= s.palCount) continue;
       uint16_t col = pal[i];
       for (int dy = 0; dy < scale; dy++) {
