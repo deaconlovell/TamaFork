@@ -1546,6 +1546,7 @@ struct ZoomScreen : Screen {
   uint32_t drawMs = 0;
   ZoomScreen() : Screen("Zoom") {}
   bool zoomable() const override { return false; }
+  bool coversScreen() const override { return true; }
   void enter() override { frames = 0; drawMs = 0; }
   bool event(Ev e) override { (void)e; return true; }
   void glideTo(float target) {

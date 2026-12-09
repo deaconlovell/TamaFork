@@ -194,10 +194,10 @@ bool app_backdrop() { return backdropOn; }
 
 static void render() {
   Canvas &g = hal_canvas();
-  g.fillScreen(col::BLACK);
   Screen *top = app_top();
   // inside a room opened from the dollhouse, its menus sit over the room, dimmed
   backdropOn = depth > 1 && stack[0] == scrFloorPlan && stack[1]->houseRoom() >= 0 && !zoomBusy();
+  if (!backdropOn && !top->coversScreen()) g.fillScreen(col::BLACK);  // (8 ms on the board: skip it when we can)
   if (backdropOn) drawBackdrop(g, stack[1]->houseRoom(), top->backdropDim());
   top->draw(g);
   if (top->showHud()) drawHud(g);

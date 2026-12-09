@@ -11,6 +11,11 @@
 #include "soc/gpio_reg.h"
 #include "hal.h"
 
+// The screen's SPI clock. 80 MHz roughly halves the time to send a frame; 40 MHz is the safe fallback.
+#ifndef LCD_SPI_HZ
+#define LCD_SPI_HZ 80000000
+#endif
+
 // ---------------------------------------------------------------- pins
 #define PIN_LCD_MOSI 38
 #define PIN_LCD_SCLK 39
@@ -277,7 +282,7 @@ void hal_begin() {
   digitalWrite(PIN_SD_CS, HIGH);  // keep the SD card off the shared bus
   ledcAttach(PIN_LCD_BL, 5000, 10);
   ledcWrite(PIN_LCD_BL, 0);       // dark until the first frame is drawn
-  if (!canvas->begin(40000000)) Serial.println("[lcd] canvas begin FAILED (out of memory?)");
+  if (!canvas->begin(LCD_SPI_HZ)) Serial.println("[lcd] canvas begin FAILED (out of memory?)");
 
   SPI.begin(PIN_LCD_SCLK, PIN_LCD_MISO, PIN_LCD_MOSI, -1);  // the SD card's side of the shared bus
   sdOk = SD.begin(PIN_SD_CS, SPI, 20000000);
