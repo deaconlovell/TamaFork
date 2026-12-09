@@ -1604,6 +1604,44 @@ static void testFilms() {
     walletReset();
     itemsReset();
   }
+  {  // the seven newer carnival games, played a little
+    uint32_t n;
+    carnivalPlay(G_SWORD); n = film("game-sword", 600); press(BTN_PUSH);
+    for (int k = 0; k < 10 && !gameGet(G_SWORD)->over; k++) { press(BTN_PUSH); n = film("game-sword", 380, 80, n); }
+    n = film("game-sword", 1800, 80, n); press(BTN_A);
+    carnivalPlay(G_FLIP); press(BTN_PUSH); n = 0;
+    for (int k = 0; k < 4 && !gameGet(G_FLIP)->over; k++) {
+      n = film("game-flip", 300, 80, n);
+      emu.buttons |= BTN_PUSH; n = film("game-flip", 220 * (1 + k % 3), 80, n); emu.buttons &= ~BTN_PUSH;
+      n = film("game-flip", 600, 80, n);
+    }
+    n = film("game-flip", 1500, 80, n); press(BTN_A);
+    carnivalPlay(G_FROG); press(BTN_PUSH); n = 0;
+    for (int k = 0; k < 3; k++) {
+      emu.buttons |= BTN_PUSH; n = film("game-frog", 300, 80, n);
+      emu.clicks += k == 1 ? 3 : -2; n = film("game-frog", 500, 80, n);
+      emu.buttons &= ~BTN_PUSH; n = film("game-frog", 1400, 80, n);
+    }
+    press(BTN_A); press(BTN_A); press(BTN_A);
+    carnivalPlay(G_TRAIN); press(BTN_PUSH); n = film("game-train", 900);
+    turn(1); n = film("game-train", 500, 80, n); press(BTN_PUSH); n = film("game-train", 2500, 80, n);
+    n = film("game-train", 4000, 80, n); press(BTN_A); press(BTN_A);
+    carnivalPlay(G_SHADOW); press(BTN_PUSH); n = 0;
+    for (int k = 0; k < 4; k++) { n = film("game-shadow", 600, 80, n); turn(k % 2 ? 1 : 2); n = film("game-shadow", 300, 80, n); press(BTN_PUSH); n = film("game-shadow", 700, 80, n); }
+    press(BTN_A); press(BTN_A); press(BTN_A);
+    carnivalPlay(G_SHAPE); press(BTN_PUSH); n = 0;
+    for (int k = 0; k < 8; k++) { n = film("game-shape", 300, 80, n); turn(1); n = film("game-shape", 200, 80, n); press(BTN_PUSH); }
+    n = film("game-shape", 800, 80, n);
+    press(BTN_A); press(BTN_A); press(BTN_A);
+    carnivalPlay(G_CUBES); press(BTN_PUSH); n = 0;
+    for (int k = 0; k < 3; k++) {
+      n = film("game-cubes", 800, 80, n);
+      for (int c = 0; c < 6 + k; c++) { turn(1); n = film("game-cubes", 80, 80, n); }
+      press(BTN_PUSH); n = film("game-cubes", 900, 80, n);
+    }
+    press(BTN_A); press(BTN_A); press(BTN_A);
+    app_home(); run(20);
+  }
 }
 
 // The Market's inventory, and accessories placed on very different creatures.
