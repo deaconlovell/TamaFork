@@ -218,3 +218,14 @@ void spriteDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int gr
     }
   }
 }
+
+// Which way frame 0 of an action looks: the top half of a creature leans toward its head.
+bool spriteFacesLeft(const Sprite &s, uint8_t a) {
+  if (!s.has(a)) return true;
+  const SpriteAct &act = s.acts[a];
+  long l = 0, r = 0;
+  for (int y = 0; y < act.h / 2; y++)
+    for (int x = 0; x < act.w; x++)
+      if (act.data[y * act.w + x] != 0xFF) (x < act.w / 2 ? l : r)++;
+  return l >= r;
+}

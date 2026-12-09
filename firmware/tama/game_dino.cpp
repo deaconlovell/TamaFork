@@ -11,6 +11,8 @@
 struct DinoGame : Game {
   static const int GROUND = 250, RX = 56, RH = 30;   // the runner's feet are at x RX
   int hl = -13, hr = 13;     // the runner's left and right edge (from the pet's own pixels)
+  uint8_t runAct = ACT_IDLE;
+  bool flip = false;         // its art faces left: mirror it so it faces the way it runs
   static const int MAXOBS = 4;
   static constexpr float SPEED = 0.15f;        // px per ms (150 px/s)
   static constexpr float JUMP_V = -0.555f;      // px per ms, up
@@ -33,9 +35,14 @@ struct DinoGame : Game {
     hl = -13; hr = 13;
     Sprite &s = petSprite();
     int l, r, lift;
-    uint8_t a = s.has(ACT_WALKR) ? ACT_WALKR : ACT_IDLE;
+    uint8_t a = ACT_IDLE;   // a walk that faces right, else any walk or the idle, mirrored if need be
+    if (s.has(ACT_WALKR) && !spriteFacesLeft(s, ACT_WALKR)) a = ACT_WALKR;
+    else if (s.has(ACT_WALKL) && !spriteFacesLeft(s, ACT_WALKL)) a = ACT_WALKL;
+    else if (s.has(ACT_WALKR)) a = ACT_WALKR;
+    runAct = a;
+    flip = s.loaded && spriteFacesLeft(s, a);
     if (s.loaded && spriteFootprint(s, a, 0, l, r, lift) && r - l > 8) {
-      if (a != ACT_WALKR) { int t = l; l = -r; r = -t; }   // drawn mirrored, facing the way it runs
+      if (flip) { int t = l; l = -r; r = -t; }
       hl = l > -30 ? l : -30;
       hr = r < 30 ? r : 30;
     }
@@ -108,10 +115,10 @@ struct DinoGame : Game {
     Sprite &s = petSprite();
     int feet = GROUND + (int)y + 2;
     if (s.loaded) {
-      uint8_t a = dead ? ACT_HURT : s.has(ACT_WALKR) ? ACT_WALKR : ACT_IDLE;
-      if (!s.has(a)) a = ACT_IDLE;
+      uint8_t a = dead && s.has(ACT_HURT) ? ACT_HURT : runAct;
+      bool fl = a == runAct ? flip : spriteFacesLeft(s, a);
       uint8_t f = s.frameAt(a, t);
-      spriteDraw(g, s, a, f, RX, feet, a == ACT_WALKR ? 1 : -1);   // the art faces left: turn it round
+      spriteDraw(g, s, a, f, RX, feet, fl ? -1 : 1);
     } else {
       g.fillRoundRect(RX + hl, feet - RH, hr - hl, RH, 6, dead ? col::BAD : 0xFC60);
       g.fillCircle(RX + 5, feet - RH + 9, 3, col::BLACK);
