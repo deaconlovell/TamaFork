@@ -14,6 +14,7 @@ const char *evName(Ev e) {
     case EV_ZOOM_STEP_IN: return "zoom-step-in";
     case EV_ZOOM_STEP_OUT: return "zoom-step-out";
     case EV_ZOOM_END: return "zoom-end";
+    case EV_PRESS: return "press";
     default: return "none";
   }
 }
@@ -36,7 +37,7 @@ void InputDecoder::update(uint32_t now, int clicks, uint8_t raw) {
   if (raw != stable && now - rawSince >= DEBOUNCE_MS) {
     uint8_t pressed = raw & ~stable, released = stable & ~raw;
     stable = raw;
-    if (pressed & BTN_PUSH) { pushUsed = false; pushedAt = now; }
+    if (pressed & BTN_PUSH) { pushUsed = false; pushedAt = now; push(EV_PRESS); }
     if (pressed & BTN_A) push(EV_A);
     if (pressed & BTN_B) push(EV_B);
     if ((released & BTN_PUSH) && !pushUsed) push(now - pushedAt >= LONG_MS ? EV_LONG_CLICK : EV_CLICK);

@@ -53,5 +53,6 @@ bool spriteFacesLeft(const Sprite &s, uint8_t a);   // a guess from where its pi
 // Tints every spriteDraw after it (the room's light): 256 = unchanged. Set it back when done.
 void spriteTint(int r, int g, int b);
 // Any size (nearest pixel), kept inside the clip rectangle: for the zoom and the dollhouse.
+// scale < 0: mirrored
 void spriteDrawScaled(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, float scale,
                       int clipX, int clipY, int clipW, int clipH);

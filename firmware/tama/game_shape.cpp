@@ -1,6 +1,7 @@
 // Get In Shape (spec 17.3 #6): an outline made of two or three pieces, and a tray of pieces.
 // Turn to pick a piece, click to try it: one that belongs slots in, one that doesn't shakes.
-// When the outline is full the next comes. 60 seconds; 2 coins for each shape finished.
+// When the outline is full the next comes. 60 seconds; 2 coins for each shape finished, and a
+// wrong piece takes a shape off.
 #include "games.h"
 #include <stdio.h>
 #include "hal.h"
@@ -130,11 +131,13 @@ struct ShapeGame : Game {
         filled[k] = true;
         bool all = true;
         for (int i = 0; i < need; i++) all &= filled[i];
-        if (all) { done = true; doneAt = t; score++; coins += 2; }
+        if (all) { done = true; doneAt = t; score++; coins = 2 * score; }
         else input(EV_CW, t);
-      } else {
+      } else {            // a wrong piece costs a point (Ber: a teensy bit more punishing)
         shaking = true;
         shakeAt = t;
+        if (score > 0) score--;
+        coins = 2 * score;
       }
     }
   }

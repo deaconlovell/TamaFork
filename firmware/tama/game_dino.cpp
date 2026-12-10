@@ -1,6 +1,7 @@
 // Dino Run (spec 17.3 #8): the pet runs along at a steady speed; click to jump. Each obstacle
 // has a coin over it, collected by jumping it. Running into one ends the game.
-// Score = obstacles cleared, 1 coin each.
+// Score = obstacles cleared, 1 coin each. The pet runs at half size; the jump rises quickly and
+// falls faster still, and a press just before landing jumps again as soon as it lands.
 #include "games.h"
 #include <stdio.h>
 #include "hal.h"
@@ -10,17 +11,21 @@
 
 struct DinoGame : Game {
   static const int GROUND = 250, RX = 56, RH = 30;   // the runner's feet are at x RX
+  static constexpr float SIZE = 0.5f;          // the pet's picture, scaled: full size was too big (Ber)
+  static const uint32_t BUFFER_MS = 150;       // a press this soon before landing still jumps
   int hl = -13, hr = 13;     // the runner's left and right edge (from the pet's own pixels)
   uint8_t runAct = ACT_IDLE;
   bool flip = false;         // its art faces left: mirror it so it faces the way it runs
   static const int MAXOBS = 4;
   static constexpr float SPEED = 0.15f;        // px per ms (150 px/s)
-  static constexpr float JUMP_V = -0.555f;      // px per ms, up
-  static constexpr float GRAV = 0.0022f;       // px per ms per ms
+  static constexpr float JUMP_V = -0.62f;       // px per ms, up
+  static constexpr float GRAV_UP = 0.0024f;    // px per ms per ms, rising
+  static constexpr float GRAV_DOWN = 0.0042f;  // and falling: a snappier landing
   struct Obs { bool on; float x; uint8_t w, h; bool cleared; };
   Obs obs[MAXOBS];
   float y = 0, vy = 0;       // the runner's height above the ground (0 = on it; up is negative)
-  uint32_t lastT = 0, nextAt = 0, deadAt = 0;
+  uint32_t lastT = 0, nextAt = 0, deadAt = 0, wantAt = 0;
+  bool want = false;         // a jump pressed in the air, waiting to land
   bool dead = false;
   float scroll = 0;
   DinoGame() : Game("Dino Run", "jumps", "Click to jump the hurdles") {}
@@ -31,6 +36,7 @@ struct DinoGame : Game {
     lastT = t;
     nextAt = t + 1200;
     dead = false;
+    want = false;
     scroll = 0;
     hl = -13; hr = 13;
     Sprite &s = petSprite();
@@ -43,14 +49,16 @@ struct DinoGame : Game {
     flip = s.loaded && spriteFacesLeft(s, a);
     if (s.loaded && spriteFootprint(s, a, 0, l, r, lift) && r - l > 8) {
       if (flip) { int t = l; l = -r; r = -t; }
+      l = (int)(l * SIZE); r = (int)(r * SIZE);
       hl = l > -30 ? l : -30;
       hr = r < 30 ? r : 30;
     }
   }
 
   void input(Ev e, uint32_t t) override {
-    (void)t;
-    if (e == EV_CLICK && !dead && y == 0) vy = JUMP_V;
+    if (e != EV_CLICK || dead) return;
+    if (y == 0 && vy == 0) vy = JUMP_V;
+    else { want = true; wantAt = t; }
   }
 
   void spawn(uint32_t t) {
@@ -74,9 +82,14 @@ struct DinoGame : Game {
     scroll += SPEED * dt;
     // jumping
     if (y < 0 || vy < 0) {
-      vy += GRAV * dt;
+      vy += (vy < 0 ? GRAV_UP : GRAV_DOWN) * dt;
       y += vy * dt;
-      if (y >= 0) { y = 0; vy = 0; }
+      if (y >= 0) {
+        y = 0;
+        vy = 0;
+        if (want && t - wantAt <= BUFFER_MS) vy = JUMP_V;   // pressed just before landing
+        want = false;
+      }
     }
     if (t >= nextAt) spawn(t);
     for (Obs &o : obs) {
@@ -111,14 +124,14 @@ struct DinoGame : Game {
       g.fillRect(x + 3, GROUND - o.h + 4, 2, o.h - 6, 0x5E8A);
       if (!o.cleared) drawCoin(g, x + o.w / 2, GROUND - o.h - 22, 6);
     }
-    // the runner: the pet, half size, or a plain shape when its art isn't there
+    // the runner: the pet at half size, or a plain shape when its art isn't there
     Sprite &s = petSprite();
     int feet = GROUND + (int)y + 2;
     if (s.loaded) {
       uint8_t a = dead && s.has(ACT_HURT) ? ACT_HURT : runAct;
       bool fl = a == runAct ? flip : spriteFacesLeft(s, a);
       uint8_t f = s.frameAt(a, t);
-      spriteDraw(g, s, a, f, RX, feet, fl ? -1 : 1);
+      spriteDrawScaled(g, s, a, f, RX, feet, fl ? -SIZE : SIZE, 0, 0, SCREEN_W, SCREEN_H);
     } else {
       g.fillRoundRect(RX + hl, feet - RH, hr - hl, RH, 6, dead ? col::BAD : 0xFC60);
       g.fillCircle(RX + 5, feet - RH + 9, 3, col::BLACK);

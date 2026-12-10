@@ -4,6 +4,7 @@
 #include "market.h"
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 #include "hal.h"
 #include "ui.h"
 #include "pet.h"
@@ -221,6 +222,7 @@ struct GameScreen : Screen {
   void enter() override { phase = PRE; toCarnival = false; }
   void leave() override { app_block_sleep(false); }
   bool showHud() const override { return phase == POST || phase == BOARD || phase == PRE; }
+  bool wantsPress() const override { return phase == PLAY; }
   bool zoomable() const override { return false; }
   bool coversScreen() const override { return true; }
 
@@ -257,7 +259,11 @@ struct GameScreen : Screen {
         if (e == EV_A) { app_pop(); return true; }
         return true;
       case PLAY:
-        if (e == EV_A) { phase = PAUSE; return true; }
+        // the knob acts the moment it goes down: waiting for the release felt slow (Ber)
+        if (e == EV_PRESS) e = EV_CLICK;
+        else if (e == EV_CLICK) return true;
+        if (game->usesA() ? e == EV_B : e == EV_A) { phase = PAUSE; return true; }
+        if (e == EV_A || e == EV_B) return true;
         if (game->clickHeld()) {   // it reads the button; a turn while held is still a turn
           if (e == EV_ZOOM_STEP_IN) e = EV_CW;
           else if (e == EV_ZOOM_STEP_OUT) e = EV_CCW;
@@ -265,13 +271,13 @@ struct GameScreen : Screen {
         } else if (e == EV_CW || e == EV_CCW || e == EV_CLICK) game->input(e, gameT);
         return true;
       case PAUSE:
-        if (e == EV_CLICK) { phase = PLAY; lastMs = hal_millis(); return true; }
+        if (e == EV_CLICK || (e == EV_B && game->usesA())) { phase = PLAY; lastMs = hal_millis(); return true; }
         if (e == EV_A) { finish(); return true; }
         return true;
       case POST:
         if (e == EV_CLICK && hal_millis() - postAt < 700) return true;   // a click meant for the game doesn't play again
-        if (e == EV_CW) sel = sel < 2 ? sel + 1 : 2;
-        else if (e == EV_CCW) sel = sel > 0 ? sel - 1 : 0;
+        if (e == EV_CW) sel = (sel + 1) % 3;           // round and round (Ber)
+        else if (e == EV_CCW) sel = (sel + 2) % 3;
         else if (e == EV_CLICK) {
           if (sel == 0) begin();
           else if (sel == 1) { phase = BOARD; top = 0; }
@@ -425,7 +431,10 @@ struct GameScreen : Screen {
 
 // ---------------------------------------------------------------- the roulette (spec 14.10)
 struct CarnivalScreen : Screen {
-  static const uint32_t SPIN_MS = 1500;
+  // A real wheel: a wedge for each game in its colour, turning under the pointer at the top and
+  // slowing to a stop. The hub shows the icon of the wedge under the pointer.
+  static const uint32_t SPIN_MS = 2600;
+  static const int WX = SCREEN_W / 2, WY = 172, WR = 84;
   GameID result = G_MATHS;
   uint32_t spinAt = 0;
   bool spinning = false, rerolled = false;
@@ -437,19 +446,20 @@ struct CarnivalScreen : Screen {
     spinAt = hal_millis();
     startIdx = result;
     result = (GameID)hal_random(G_COUNT);
-    steps = 2 * G_COUNT * 3 + ((int)result - startIdx + G_COUNT) % G_COUNT;   // a few times round, then it
+    steps = 3 * G_COUNT + ((int)result - startIdx + G_COUNT) % G_COUNT;   // three times round, then it
   }
   void enter() override { rerolled = false; spin(); }   // every visit, a fresh spin and re-roll
   bool coversScreen() const override { return true; }
 
-  // where the wheel is now: eases out to the result
-  int shown(uint32_t now) const {
-    if (!spinning) return result;
+  // how far round the wheel is, in wedges: eases out to the result
+  float pos(uint32_t now) const {
+    if (!spinning) return (float)result;
     float k = (float)(now - spinAt) / SPIN_MS;
     if (k > 1) k = 1;
-    float e = 1 - (1 - k) * (1 - k) * (1 - k);
-    return (startIdx + (int)(e * steps)) % G_COUNT;
+    float e = 1 - (1 - k) * (1 - k) * (1 - k) * (1 - k);
+    return startIdx + e * steps;
   }
+  int shown(uint32_t now) const { return ((int)floorf(pos(now) + 0.5f)) % G_COUNT; }
 
   bool event(Ev e) override {
     if (e == EV_LONG_CLICK) e = EV_CLICK;
@@ -471,26 +481,57 @@ struct CarnivalScreen : Screen {
     return true;
   }
 
+  static void wedge(Canvas &g, float a0, float a1, int r, uint16_t c) {   // a fan of thin slices
+    const int K = 4;
+    for (int i = 0; i < K; i++) {
+      float b0 = a0 + (a1 - a0) * i / K, b1 = a0 + (a1 - a0) * (i + 1) / K;
+      g.fillTriangle(WX, WY, WX + (int)lroundf(cosf(b0) * r), WY + (int)lroundf(sinf(b0) * r),
+                     WX + (int)lroundf(cosf(b1) * r), WY + (int)lroundf(sinf(b1) * r), c);
+    }
+  }
+
   void draw(Canvas &g) override {
     g.fillScreen(NIGHT);
     for (int i = 0; i < 18; i++) g.fillCircle((i * 53) % SCREEN_W, 60 + (i * 37) % 200, 1, 0x7BEF);  // stars
     stripes(g, HUD_H, 18);
-    textCentreOutlined(g, HUD_H + 36, 2, col::GOLD, PLUM, "Carnival");
-    // the wheel: the game under the pointer, its neighbours either side
+    textCentreOutlined(g, HUD_H + 34, 2, col::GOLD, PLUM, "Carnival");
     uint32_t now = hal_millis();
+    float p = pos(now);
     int s = shown(now);
-    g.fillCircle(SCREEN_W / 2, 168, 70, TENT_RED);
-    g.fillCircle(SCREEN_W / 2, 168, 64, TENT_CREAM);
-    for (int k = 0; k < 8; k++) {   // bulbs round the rim
-      static const int8_t DX[8] = {0, 47, 67, 47, 0, -47, -67, -47}, DY[8] = {-67, -47, 0, 47, 67, 47, 0, -47};
-      bool on = ((now / 120) + k) % 2 || !spinning;
-      g.fillCircle(SCREEN_W / 2 + DX[k], 168 + DY[k], 3, on ? col::GOLD : 0x8400);
+    const float HT = 3.14159265f, SLICE = 2 * HT / G_COUNT;
+    // the stand under it
+    g.fillRect(WX - 6, WY + WR, 12, 40, 0x8A22);
+    g.fillRoundRect(WX - 34, WY + WR + 34, 68, 10, 4, 0x6A20);
+    // the rim, with bulbs that chase while it spins
+    g.fillCircle(WX, WY, WR + 9, TENT_RED);
+    g.fillCircle(WX, WY, WR + 3, PLUM);
+    for (int k = 0; k < 2 * G_COUNT; k++) {
+      float a = k * HT / G_COUNT;
+      bool on = spinning ? ((now / 90) + k) % 3 != 0 : (k + now / 400) % 2;
+      g.fillCircle(WX + (int)(cosf(a) * (WR + 6)), WY + (int)(sinf(a) * (WR + 6)), 2, on ? col::GOLD : 0x8400);
     }
-    gameIcon(g, (GameID)s, SCREEN_W / 2, 158);
-    textCentre(g, 192, 1, PLUM, gameName((GameID)s));
-    g.fillTriangle(SCREEN_W / 2 - 8, 88, SCREEN_W / 2 + 8, 88, SCREEN_W / 2, 100, col::GOLD);   // the pointer
+    // the wedges: wedge i's middle is at the top (the pointer) when the wheel is at i
+    for (int i = 0; i < G_COUNT; i++) {
+      float mid = -HT / 2 + (i - p) * SLICE;
+      uint16_t c = GAME_COL[i];
+      wedge(g, mid - SLICE / 2, mid + SLICE / 2, WR, c);
+      wedge(g, mid - SLICE / 2, mid + SLICE / 2, WR / 3, mix565(c, col::WHITE));
+      // a dividing line, and a little white pip near the rim
+      float e = mid - SLICE / 2;
+      g.drawLine(WX, WY, WX + (int)(cosf(e) * WR), WY + (int)(sinf(e) * WR), TENT_CREAM);
+      g.fillCircle(WX + (int)(cosf(mid) * (WR - 14)), WY + (int)(sinf(mid) * (WR - 14)), 4, col::WHITE);
+      g.fillCircle(WX + (int)(cosf(mid) * (WR - 14)), WY + (int)(sinf(mid) * (WR - 14)), 2, c);
+    }
+    // the hub: the game under the pointer
+    g.fillCircle(WX, WY, 27, TENT_CREAM);
+    gameIcon(g, (GameID)s, WX, WY);
+    // the pointer, a gold flag at the top that flicks as each wedge goes by
+    float frac = p - floorf(p + 0.5f);
+    int kick = spinning ? (int)(frac * 10) : 0;
+    g.fillTriangle(WX - 10 + kick, WY - WR - 14, WX + 10 + kick, WY - WR - 14, WX, WY - WR + 6, PLUM);
+    g.fillTriangle(WX - 7 + kick, WY - WR - 12, WX + 7 + kick, WY - WR - 12, WX, WY - WR + 2, col::GOLD);
+    textCentreOutlined(g, 282, 2, spinning ? col::WHITE : col::GOLD, PLUM, gameName((GameID)s));
     if (!spinning) {
-      textCentreOutlined(g, 250, 2, col::WHITE, PLUM, "Click to play");
       if (!rerolled) drawKeys(g, "click", "play", "B", "re-roll", "A", "back");
       else drawKeys(g, "click", "play", "A", "back");
     } else drawKeys(g, "A", "back");
@@ -552,7 +593,7 @@ struct OutdoorScreen : Screen {
       else app_push(scrMarket);
       return true;
     }
-    if (e == EV_A) { transStart(TR_SLIDE_RIGHT); app_pop(); return true; }  // back in through the front door
+    if (e == EV_A) { transStart(TR_TURN_LEFT); app_pop(); return true; }  // turn round, back in through the front door
     return true;
   }
   bool animate(uint32_t now) override {

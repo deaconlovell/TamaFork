@@ -24,6 +24,8 @@ struct Game {
   // Reads the knob's button itself (hal_buttons) for hold and let go; turns while it is held
   // still come to input() as EV_CW / EV_CCW, and clicks don't come at all.
   virtual bool clickHeld() const { return false; }
+  // Reads the A button itself (hal_buttons): then B pauses instead of A.
+  virtual bool usesA() const { return false; }
   bool over = false;
   int score = 0;
   int coins = 0;      // base coins, before the highscore bonuses

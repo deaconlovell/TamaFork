@@ -14,6 +14,8 @@ enum TransKind {
   TR_ZOOM_OUT,    // the new picture shrinks from big around (cx, cy) to its place as the old fades
   TR_HEAD_IN,     // deep into the pet's head at (cx, cy), then the brain fades in
   TR_HEAD_OUT,    // and back out of it
+  TR_TURN_RIGHT,  // the camera swings round 180 degrees to the right: the new screen was behind us
+  TR_TURN_LEFT,   // and back round to the left (out of the front door, and in again)
 };
 
 void transStart(TransKind k, int cx = SCREEN_W / 2, int cy = SCREEN_H / 2);

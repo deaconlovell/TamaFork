@@ -310,8 +310,8 @@ Debounce in software (around 5 ms for buttons; the encoder uses a quadrature sta
 | Zoom in (Home → Zoomed In) | **[CHANGED]** Dive into the pet's head, then a cute brain background fades in (the zoomed-in screens sit over it); zooming out reverses it | ~900 ms |
 | Enter a room from the Floor Plan | Zoom-in fade | ~300 ms |
 | Back to the Floor Plan from a room | Fade out, plan appears | ~200 ms |
-| Enter the Outdoor Area | Slide left ("walking out the door") | ~400 ms |
-| Back from the Outdoor Area | Slide right | ~400 ms |
+| Enter the Outdoor Area | **[CHANGED: Ber]** The camera turns round 180° to the right, in perspective, with a whip-pan blur mid-turn | ~750 ms |
+| Back from the Outdoor Area | The same turn, to the left | ~750 ms |
 | Outdoor Area → Carnival or Market, and back | **[CHANGED: new]** Zoom toward the tent or stall while fading; back zooms out | ~400 ms |
 | Game start | Fade to black | ~300 ms |
 | Game end → post-game | Fade | ~300 ms |
@@ -799,14 +799,18 @@ Main list (rotate to scroll, click to edit, A = back to Floor Plan / back to the
 - **[TBD]** whether the weather shows here (suggested: show today's weather as part of the sky: sun, clouds, rain).
 
 ### 14.10 Carnival: Roulette
-- On entry, a **spin animation plays automatically** (~1.5 s) and lands on a random game from the active pool (§17.2).
-- The result panel shows the game's name and icon. **Click = play** (goes to the pre-game screen).
+- On entry, a **spin animation plays automatically** (~2.6 s) and lands on a random game from the active pool (§17.2).
+  **[CHANGED: Ber]** It is a real wheel: a wedge per game in its colour, turning under a pointer at the top and slowing
+  to a stop; the hub shows the icon of the wedge under the pointer, and the game's name is under the wheel.
+- The result shows the game's name and icon. **Click = play** (goes to the pre-game screen).
 - **B = re-roll, once per visit.** The B hint disappears after use. After a re-roll, the player must play or press A.
 - A (before starting) = back to Outdoor Area.
 
 ### 14.11 Game screens
 - **Pre-game:** game name; "Personal Best: {score} ({petName}, {Mon})"; a one-line control hint; "Click to Start".
-- **The game runs full-screen** (240×320, no HUD). In every game, **A = pause/exit with the current score**. Zoom is disabled.
+- **The game runs full-screen** (240×320, no HUD). In every game, **A = pause/exit with the current score** (except Flip the Frog, which uses A itself: there **B** pauses).
+The knob acts **the moment it is pressed down** in a game (elsewhere a click is sent on release, so hold + turn can zoom).
+After a game, turning the knob on the results menu goes round and round. Zoom is disabled.
 - **Post-game:**
 ```
 Quick Maths
@@ -917,8 +921,8 @@ Two tiers per game, applied to the session's **base coins** after any in-game mu
 - Example: 30 base coins, pet best only → 45. Both bests → 75.
 
 ### 16.3 Score vs coins
-The session score is the ranking metric. Coins are the reward. In most games they're equal. Train Turn, Clock Game and
-Get In Shape use coin formulas, and their leaderboards rank the coin total.
+The session score is the ranking metric. Coins are the reward. In most games they're equal. Train Turn uses a coin formula,
+and its leaderboard ranks the coin total.
 
 ### 16.4 Storage
 `/scores/highscores.json`: for each game, a list of `{score, petName, species, cycleStart (YYYY-MM-DD), coinsEarned}`
@@ -951,13 +955,12 @@ release = stop rotating.** It must land upright. A successful landing = +1 coin 
 Speed is constant. Score = landings. Coins = 1 per landing. Assets: background, character rotation strip,
 platform, coin, splat.
 
-**3. Flip the Frog**: a vertical physics ricochet game. **Hold click = charge a power meter that oscillates; rotate
-while holding = aim the angle; release = launch** with the power at the moment of release. The frog ricochets off walls.
-Hazards (spikes, explosive crates, enemies **[TBD]**) kill it. Coins are placed near hazards (risk/reward).
-**Time runs at normal speed except while the player is actively aiming or charging a launch or redirect, when it slows to 1/10**
-**[CHANGED: decision 10; replaces "hold B to slow time"]**. The frog can be re-launched mid-air to redirect or boost
-(**[TBD]** how many mid-air redirects are allowed; suggested: unlimited, but each one costs a meter refill time).
-Score = coins collected. Coins = 1 each. Potential: high.
+**3. Flip the Frog**: a vertical physics ricochet game. **[CHANGED: Ber, after play-testing]** **Rotate = aim, at any
+time. Hold A = get ready: time slows to 1/8 and a power meter swings; release A = leap** with the power at that moment.
+**B = pause.** The frog is floaty (low gravity, a capped fall speed) and ricochets off walls. The well has **platforms** to
+land on (it jumps up through them from below): some slide side to side, and some carry spikes on half of them. Spikes on the
+walls and sliding spiky balls kill it too. Coins sit by the hazards and over platforms. It can leap again in mid-air once the
+meter has refilled (0.9 s). Falling off the bottom ends it. Score = coins collected. Coins = 1 each. Potential: high.
 
 **4. Train Turn**: a track with 1–3 missing tiles and 3–6 tile options. The highlighted gap is filled by choosing a tile
 (**rotate = choose a tile, click = place**), then it moves to the next gap. When the track is complete, the train runs: if
@@ -968,13 +971,13 @@ Coins per round = 1 per correct tile + a time bonus from the time remaining at t
 ≥2.0 s → +10; ≥1.25 s → +5; ≥0.5 s → +1; <0.5 s → 0. Score = total coins.
 
 **5. Shadow Shift**: a silhouette at the top and 3–4 image options. **Rotate + click** to answer. Correct = flash and the next
-question; wrong = flash, then skipped. A **60 s** session. Score = correct answers. Coins = 2 per correct answer (~20–30 typical).
+question; wrong = flash, then skipped. A **25 s** session **[CHANGED: Ber, 60 s dragged]**. Score = correct answers. Coins = 2 per correct answer (~20–30 typical).
 Silhouettes can be generated from Tamanimals sprites (the animal silhouette vs 3–4 animals).
 
 **6. Get In Shape**: a target shape plus 2–3 correct pieces among 3–4 distractors. **Rotate + click** to pick pieces. A correct
-piece slots in; a wrong one shakes (no penalty except lost time). A shape is complete when all its pieces are found, then the next one loads.
+piece slots in; a wrong one shakes and **takes a point off** (not below 0) **[CHANGED: Ber, a bit more punishing]**. A shape is complete when all its pieces are found, then the next one loads.
 **A 60 s session: complete as many as possible.** Coins = 2 per completed shape **[CHANGED: Doc 4's
-seconds-remaining bonus is dropped because the session always runs the full 60 s]**. Score = shapes completed.
+seconds-remaining bonus is dropped because the session always runs the full 60 s]**. Score = shapes completed, less wrong pieces.
 
 **7. Quick Maths**: one equation with 3–4 choices. Types: 2-digit addition, 2-digit subtraction, 1-digit multiplication.
 **Rotate + click.** Correct = flash; wrong = shake; either way the next question loads. 60 s. Score = correct answers. Coins = 2 per correct answer.
@@ -982,23 +985,24 @@ Rendered from code (text only).
 
 **8. Dino Run**: an endless side-scroller at a constant speed. Obstacles come from the right, each with a coin above it at jump
 height. **Click = jump**, and clearing an obstacle collects its coin. A collision ends the game. Score = obstacles cleared.
-Coins = 1 each. Assets: background, run frames, jump, dead, small and large obstacles, coin. (A pet-sprite runner could be used.)
+Coins = 1 each. Assets: background, run frames, jump, dead, small and large obstacles, coin. The runner is the pet at **half
+size**; the jump rises fast and falls faster, and a press up to 0.15 s before landing jumps again on landing **[CHANGED: Ber]**.
 
 **9. Cube Count**: a 3D-ish pile of stacked cubes (count the hidden supporting ones too). **Rotate = adjust the number, click =
-submit.** Correct = flash, wrong = shake, then the next pile. 60 s. Score = correct answers. Coins = 2 per correct answer. Piles can be
+submit.** Correct = flash, wrong = shake, then the next pile. 25 s **[CHANGED: Ber]**. Score = correct answers. Coins = 2 per correct answer. Piles can be
 pre-rendered or drawn as isometric cubes in code.
 
-**10. Clock Game**: a digital target time (for example, 3:45). **Rotate moves the minute hand in 5-minute steps** (12
-positions). The hour hand is fixed near the right spot (the player doesn't control it). **Click = confirm.** Each round lasts 10 s;
-if time runs out, the round is wrong. **3 rounds.** For each correct round: 5 + (whole seconds remaining × 2). Wrong = 0.
-Maximum 75. Score = total coins. (Doc 2's "B switches hour/minute hand" is **dropped**.)
+**10. Clock Game**: a digital target time (for example, 3:45). **[CHANGED: Ber, after play-testing]** The clock **always starts
+at 12:00**. **Rotate moves the minute hand in 5-minute steps and the hour hand follows it like a real clock** (turning fast
+moves 15 minutes a click). **Click = confirm**; right or wrong, the next time comes straight away. **One 40 s timer: as many
+right as possible.** Score = correct answers. Coins = 3 each. Drawn as a candy alarm clock. (Doc 2's "B switches hour/minute hand" is **dropped**.)
 
 **Deferred:** Simon Says (a memory sequence; Tamanimals has one to port later) and Mini Jumps (a stationary-player dodger).
 
 ### 17.4 Coin potential (provisional)
 | Game | Potential | Max |
 |---|---|---|
-| Clock Game | High | 75 |
+| Clock Game | High | ~3 × correct |
 | Sword Shoot, Flip the Frog | High | Skill-limited |
 | Get In Shape | Medium | ~2 × shapes |
 | Oh Flip, Train Turn, Dino Run | Medium | Skill-limited |

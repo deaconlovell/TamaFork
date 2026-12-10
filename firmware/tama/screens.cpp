@@ -1545,7 +1545,7 @@ struct FloorPlanScreen : Screen {
     if (e == EV_CW || e == EV_CCW) { pos = (pos + R_COUNT + (e == EV_CW ? 1 : -1)) % R_COUNT; return true; }
     if (e == EV_CLICK) {
       Room r = RING[pos];
-      if (r == R_DOOR) { transStart(TR_SLIDE_LEFT); app_push(scrOutdoor); return true; }  // out of the front door
+      if (r == R_DOOR) { transStart(TR_TURN_RIGHT); app_push(scrOutdoor); return true; }  // out of the front door
       if (r == R_ATTIC) app_push(scrSettings);
       else if (r == R_KITCHEN || r == R_BATHROOM || r == R_LIVING) { habitRoomScreen.room = r; app_push(&habitRoomScreen); }
       else if (r == R_BEDROOM) app_push(&bedroomScreen);

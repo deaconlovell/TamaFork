@@ -5,6 +5,7 @@
 // the tray grows. Coins per round: 1 per piece plus a bonus for time left (spec's table).
 #include "games.h"
 #include <stdio.h>
+#include <math.h>
 #include "hal.h"
 #include "ui.h"
 #include "wear.h"
@@ -26,7 +27,8 @@ struct TrainGame : Game {
   int round = 0;
   enum { PICK, RUN, DONE, WRECK } phase = PICK;
   uint32_t roundAt = 0, runAt = 0, endAt = 0, lastPlaceLeft = 0;
-  int train = 0;               // how far along the path the train is
+  int train = 0;               // which cell of the path the train is in (-1: never set off)
+  float trainP = 0;            // how far along the path, in cells: it glides between them
   TrainGame() : Game("Train Turn", "coins", "Turn to pick a piece, click to lay it") {}
 
   void newRound(uint32_t t) {
@@ -84,6 +86,7 @@ struct TrainGame : Game {
     phase = PICK;
     roundAt = t;
     train = 0;
+    trainP = 0;
   }
   void addTray(uint8_t p) {
     for (int i = 0; i < trayN; i++) if (tray[i] == p) return;
@@ -112,7 +115,8 @@ struct TrainGame : Game {
   bool update(uint32_t t) override {
     if (phase == PICK && t - roundAt >= ROUND_MS) { phase = WRECK; endAt = t; train = -1; }
     if (phase == RUN) {
-      int k = (int)((t - runAt) / STEP_MS);
+      float p = (t - runAt) / (float)STEP_MS;
+      int k = (int)p;
       if (k >= pathN) {   // through: the round's coins
         int bonus = lastPlaceLeft >= 2000 ? 10 : lastPlaceLeft >= 1250 ? 5 : lastPlaceLeft >= 500 ? 1 : 0;
         coins += gapN + bonus;
@@ -120,14 +124,49 @@ struct TrainGame : Game {
         round++;
         phase = DONE;
         endAt = t;
+        trainP = pathN - 0.001f;
       } else {
         train = k;
-        if (put[pathR[k]][pathC[k]] != grid[pathR[k]][pathC[k]]) { phase = WRECK; endAt = t; }
+        trainP = p;
+        if (put[pathR[k]][pathC[k]] != grid[pathR[k]][pathC[k]]) { phase = WRECK; endAt = t; trainP = (float)k; }  // stops at its edge
       }
     }
     if (phase == DONE && t - endAt >= 700) newRound(t);
     if (phase == WRECK && t - endAt >= END_MS) over = true;
     return true;
+  }
+
+  // Where the train is at p cells along the path, and which way it heads (radians, 0 = right,
+  // clockwise as y runs down). Straight pieces run edge to edge; a bend is a quarter circle round
+  // the corner where its two sides meet.
+  void along(float p, float &x, float &y, float &head) const {
+    int k = (int)p;
+    if (k < 0) k = 0;
+    if (k >= pathN) k = pathN - 1;
+    float f = p - k;
+    if (f < 0) f = 0;
+    if (f > 1) f = 1;
+    int ic = k ? pathC[k] - pathC[k - 1] : 1, ir = k ? pathR[k] - pathR[k - 1] : 0;              // the way in
+    int oc = k + 1 < pathN ? pathC[k + 1] - pathC[k] : 1, orr = k + 1 < pathN ? pathR[k + 1] - pathR[k] : 0;  // and out
+    float m = CELL / 2.0f, cx = X0 + pathC[k] * CELL + m, cy = Y0 + pathR[k] * CELL + m;
+    if (ic == oc && ir == orr) {
+      x = cx + ic * m * (2 * f - 1);
+      y = cy + ir * m * (2 * f - 1);
+      head = atan2f((float)ir, (float)ic);
+      return;
+    }
+    float kx = cx - ic * m + oc * m, ky = cy - ir * m + orr * m;   // the corner the bend goes round
+    float a0 = atan2f(-orr * m, -oc * m), a1 = atan2f(ir * m, ic * m);
+    float d = a1 - a0;
+    while (d > 3.14159265f) d -= 6.2831853f;
+    while (d < -3.14159265f) d += 6.2831853f;
+    float a = a0 + d * f;
+    x = kx + m * cosf(a);
+    y = ky + m * sinf(a);
+    float h0 = atan2f((float)ir, (float)ic), dh = atan2f((float)orr, (float)oc) - h0;
+    while (dh > 3.14159265f) dh -= 6.2831853f;
+    while (dh < -3.14159265f) dh += 6.2831853f;
+    head = h0 + dh * f;
   }
 
   static void piece(Canvas &g, int x, int y, int size, uint8_t p, uint16_t rail, uint16_t sleeper) {
@@ -171,13 +210,14 @@ struct TrainGame : Game {
     g.fillRect(0, Y0 + startRow * CELL + 8, X0, CELL - 16, 0xE8C4);
     int tr = train < 0 ? 0 : train;
     if (phase == RUN || phase == DONE || (phase == WRECK && train >= 0)) {
-      int k = phase == DONE ? pathN - 1 : tr;
-      int x = X0 + pathC[k] * CELL + CELL / 2, y = Y0 + pathR[k] * CELL + CELL / 2;
-      // the engine faces along the track: the picture faces right
-      int k2 = k + 1 < pathN ? k + 1 : k, k1 = k + 1 < pathN ? k : (k > 0 ? k - 1 : k);
-      int dc = pathC[k2] - pathC[k1], dr = pathR[k2] - pathR[k1];
-      marketArtDrawTurned(g, ART_GAME_TRAIN, x, y, 1.0f, dc < 0, dr > 0 ? 90.0f : dr < 0 ? -90.0f : 0.0f);
-      if (phase == WRECK) textMid(g, x, y - 20, 2, col::WHITE, "!");
+      (void)tr;
+      float x, y, head;
+      along(trainP, x, y, head);
+      // the engine faces along the track: the picture faces right, so going left it is mirrored
+      float deg = head * 57.29578f;
+      bool left = cosf(head) < -0.01f;
+      marketArtDrawTurned(g, ART_GAME_TRAIN, (int)x, (int)y, 1.0f, left, left ? deg - 180 : deg);
+      if (phase == WRECK) textMid(g, (int)x, (int)y - 20, 2, col::WHITE, "!");
     }
     // the tray
     int tw = trayN * 40;

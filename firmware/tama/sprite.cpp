@@ -161,6 +161,8 @@ static void tintedPalette(const Sprite &s, uint16_t *pal) {
 
 void spriteDrawScaled(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, float scale,
                       int clipX, int clipY, int clipW, int clipH) {
+  bool flip = scale < 0;   // a negative scale: mirrored left to right
+  if (flip) scale = -scale;
   if (!s.has(a) || scale <= 0.05f) return;
   const SpriteAct &act = s.acts[a];
   if (f >= act.frames) f = 0;
@@ -184,7 +186,7 @@ void spriteDrawScaled(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, 
       if (x < cx0 || x >= cx1) continue;
       int c = (dx * step) >> 16;
       if (c >= act.w) continue;
-      uint8_t i = src[r * act.w + c];
+      uint8_t i = src[r * act.w + (flip ? act.w - 1 - c : c)];
       if (i != 0xFF && i < s.palCount) fb[y * W + x] = pal[i];
     }
   }

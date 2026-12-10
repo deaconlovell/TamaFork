@@ -291,6 +291,7 @@ void app_loop() {
   } else {
     for (Ev e = input.next(); e != EV_NONE; e = input.next()) {
       lastInput = t;
+      if (e == EV_PRESS && !app_top()->wantsPress()) continue;  // most screens act on the release
       if (petAsleep() && app_top() != scrGoodnight) { petWake(now); app_home(); dirty = true; continue; }  // woken early
       bool knob = e == EV_ZOOM_STEP_IN || e == EV_ZOOM_STEP_OUT || e == EV_ZOOM_END;
       if (transBusy() && !knob) transEnd();  // skip to the new screen, then act on it

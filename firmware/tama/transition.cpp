@@ -2,6 +2,7 @@
 // board), blended a frame at a time straight into the canvas.
 #include "transition.h"
 #include <string.h>
+#include <math.h>
 
 static const int N = SCREEN_W * SCREEN_H;
 static uint16_t *picOld = nullptr, *picNew = nullptr;
@@ -17,6 +18,7 @@ static uint32_t lengthMs(TransKind k) {
     case TR_FADE: return 300;
     case TR_SLIDE_LEFT: case TR_SLIDE_RIGHT: return 400;
     case TR_ZOOM_IN: case TR_ZOOM_OUT: return 380;
+    case TR_TURN_RIGHT: case TR_TURN_LEFT: return 750;
     default: return 900;   // into the head: slow enough to feel it
   }
 }
@@ -79,6 +81,54 @@ static void zoomBlend(uint16_t *dst, const uint16_t *grow, const uint16_t *other
   }
 }
 
+// The camera turns on the spot: the old picture is in front of it, the new one straight behind.
+// Each column of the screen looks out at its own angle (a 90-degree view), and finds which picture
+// is there and which column of it, in true perspective; between the two pictures the edges smear
+// into each other. Then a sideways blur as wide as the turn is fast, so it feels like a whip pan.
+static void turnDraw(uint16_t *fb, float u, bool right) {
+  static int16_t col[SCREEN_W];   // 0..W-1 old picture, W..2W-1 new, -1 - k: the smear at k (0..32)
+  static uint16_t line[SCREEN_W + 32];
+  const float HALF_TURN = 3.14159265f, Q = HALF_TURN / 4;
+  float th = HALF_TURN * smooth(u);
+  for (int x = 0; x < SCREEN_W; x++) {
+    float a = atanf((2.0f * x + 1) / SCREEN_W - 1);
+    float phi = right ? th + a : -th + a;                // where this column looks, 0 = the old picture
+    float d2 = right ? phi - HALF_TURN : phi + HALF_TURN;            // from the new picture's middle
+    if (fabsf(phi) <= Q) {
+      int sx = (int)(SCREEN_W / 2 * (1 + tanf(phi)));
+      col[x] = (int16_t)(sx < 0 ? 0 : sx >= SCREEN_W ? SCREEN_W - 1 : sx);
+    } else if (fabsf(d2) <= Q) {
+      int sx = (int)(SCREEN_W / 2 * (1 + tanf(d2)));
+      col[x] = (int16_t)(SCREEN_W + (sx < 0 ? 0 : sx >= SCREEN_W ? SCREEN_W - 1 : sx));
+    } else {
+      float f = (fabsf(phi) - Q) / (HALF_TURN / 2);
+      col[x] = (int16_t)(-1 - (int)(32 * clamp01(f)));
+    }
+  }
+  float speed = sinf(HALF_TURN * clamp01(u));                  // the blur: widest in the middle of the turn
+  int sh = (int)(speed * speed * 4.5f);                  // 2^sh columns
+  if (sh > 4) sh = 4;
+  int w = 1 << sh;
+  for (int y = 0; y < SCREEN_H; y++) {
+    const uint16_t *a = picOld + y * SCREEN_W, *b = picNew + y * SCREEN_W;
+    uint16_t edgeA = right ? a[SCREEN_W - 1] : a[0], edgeB = right ? b[0] : b[SCREEN_W - 1];
+    uint16_t *row = fb + y * SCREEN_W;
+    uint16_t *dst = w > 1 ? line + w / 2 : row;
+    for (int x = 0; x < SCREEN_W; x++) {
+      int c = col[x];
+      dst[x] = c >= SCREEN_W ? b[c - SCREEN_W] : c >= 0 ? a[c] : mix(edgeA, edgeB, -1 - c);
+    }
+    if (w == 1) continue;
+    for (int i = 0; i < w / 2; i++) { line[i] = dst[0]; line[w / 2 + SCREEN_W + i] = dst[SCREEN_W - 1]; }
+    uint32_t sum = 0;   // a running box sum; the channels have room for 16 of each
+    for (int i = 0; i < w; i++) sum += spread(line[i]);
+    for (int x = 0; x < SCREEN_W; x++) {
+      row[x] = pack(sum >> sh);
+      sum += spread(line[x + w]) - spread(line[x]);
+    }
+  }
+}
+
 bool transDraw(Canvas &g, uint32_t now) {
   if (state != T_RUN) return false;
   if (!t0) t0 = now;
@@ -137,6 +187,10 @@ bool transDraw(Canvas &g, uint32_t now) {
       zoomBlend(fb, picOld, picNew, s, (int)(32 * smooth((u - 0.6f) / 0.4f)), true);
       break;
     }
+    case TR_TURN_RIGHT:
+    case TR_TURN_LEFT:
+      turnDraw(fb, u, kind == TR_TURN_RIGHT);
+      break;
     case TR_HEAD_OUT: {  // the brain fades away first, then the camera backs out of the head
       float v = 1 - u;
       float s = 1 + 9.0f * v * v;

@@ -130,11 +130,11 @@ static void testDecoder() {
   t += 100; in.update(t, 0, 0);
   CHECK(in.next() == EV_NONE);
   in.update(t, 0, BTN_PUSH); t += 25; in.update(t, 0, BTN_PUSH);   // held...
-  CHECK(in.next() == EV_NONE);                                     // ...no click yet
+  CHECK(in.next() == EV_PRESS && in.next() == EV_NONE);           // the press (games), no click yet
   t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
   CHECK(in.next() == EV_CLICK);                                    // click on release
   in.update(t, 0, BTN_PUSH); t += 25; in.update(t, 2, BTN_PUSH);   // hold + turn: a zoom step per click
-  CHECK(in.next() == EV_ZOOM_STEP_IN && in.next() == EV_ZOOM_STEP_IN && in.next() == EV_NONE);
+  CHECK(in.next() == EV_PRESS && in.next() == EV_ZOOM_STEP_IN && in.next() == EV_ZOOM_STEP_IN && in.next() == EV_NONE);
   in.update(t, -1, BTN_PUSH);
   CHECK(in.next() == EV_ZOOM_STEP_OUT);
   t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
@@ -144,12 +144,12 @@ static void testDecoder() {
   // a long press without turning is a long click; a long press with a turn is still only zoom
   in.update(t, 0, BTN_PUSH); t += 25; in.update(t, 0, BTN_PUSH);
   t += 700; in.update(t, 0, BTN_PUSH);
-  CHECK(in.next() == EV_NONE);                                     // sent on release, not while held
+  CHECK(in.next() == EV_PRESS && in.next() == EV_NONE);           // sent on release, not while held
   in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
   CHECK(in.next() == EV_LONG_CLICK);
   in.update(t, 0, BTN_PUSH); t += 25; in.update(t, 1, BTN_PUSH);
   t += 700; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
-  CHECK(in.next() == EV_ZOOM_STEP_IN && in.next() == EV_ZOOM_END && in.next() == EV_NONE);
+  CHECK(in.next() == EV_PRESS && in.next() == EV_ZOOM_STEP_IN && in.next() == EV_ZOOM_END && in.next() == EV_NONE);
 }
 
 // The zoom follows the knob: part-way shows the picture part-way; let go before half-way and it
@@ -953,7 +953,7 @@ static void testCarnival() {
   turn(-1); press(BTN_PUSH);
   CHECK(app_top() == scrCarnival);
   run(500); shot("25c-carnival-spin");
-  run(1200); shot("25d-carnival");
+  run(2400); shot("25d-carnival");
   // each game: before, playing, paused, results
   uint32_t before = walletCoins();
   carnivalPlay(G_MATHS);
@@ -1016,12 +1016,11 @@ static void testCarnival() {
 
   carnivalPlay(G_FROG);
   press(BTN_PUSH);
-  emu.buttons |= BTN_PUSH; run(400);
   turn(-3);                                                      // aim a little to the left
-  run(300); shot("25p-frog-aim");
-  emu.buttons &= ~BTN_PUSH; run(500); shot("25q-frog-jump");
+  emu.buttons |= BTN_A; run(700); shot("25p-frog-aim");          // hold A: slow time, charge
+  emu.buttons &= ~BTN_A; run(500); shot("25q-frog-jump");
   run(3000);
-  press(BTN_A); press(BTN_A);                                    // pause, then stop
+  press(BTN_B); press(BTN_A);                                    // B pauses, then A stops
   CHECK(app_top() != scrCarnival);
   press(BTN_A);
 
@@ -1650,14 +1649,22 @@ static void testFilms() {
     n = film("game-flip", 1500, 80, n); press(BTN_A);
     carnivalPlay(G_FROG); press(BTN_PUSH); n = 0;
     for (int k = 0; k < 3; k++) {
-      emu.buttons |= BTN_PUSH; n = film("game-frog", 300, 80, n);
-      emu.clicks += k == 1 ? 3 : -2; n = film("game-frog", 500, 80, n);
-      emu.buttons &= ~BTN_PUSH; n = film("game-frog", 1400, 80, n);
+      emu.clicks += k == 1 ? 3 : -2; n = film("game-frog", 300, 80, n);
+      emu.buttons |= BTN_A; n = film("game-frog", 600, 80, n);
+      emu.buttons &= ~BTN_A; n = film("game-frog", 1600, 80, n);
     }
-    press(BTN_A); press(BTN_A); press(BTN_A);
+    press(BTN_B); press(BTN_A); press(BTN_A);
     carnivalPlay(G_TRAIN); press(BTN_PUSH); n = film("game-train", 900);
     turn(1); n = film("game-train", 500, 80, n); press(BTN_PUSH); n = film("game-train", 2500, 80, n);
     n = film("game-train", 4000, 80, n); press(BTN_A); press(BTN_A);
+    app_push(scrCarnival); n = film("carnival-wheel", 3000); app_pop();   // a spin of the wheel
+    carnivalPlay(G_DINO); press(BTN_PUSH); n = film("game-dino", 1400);
+    for (int k = 0; k < 6; k++) { press(BTN_PUSH); n = film("game-dino", 700, 80, n); }
+    press(BTN_A); press(BTN_A); press(BTN_A);
+    carnivalPlay(G_CLOCK); press(BTN_PUSH); n = film("game-clock", 500);
+    for (int k = 0; k < 14; k++) { turn(1); n = film("game-clock", 60, 60, n); }
+    press(BTN_PUSH); n = film("game-clock", 900, 80, n);
+    press(BTN_A); press(BTN_A); press(BTN_A);
     carnivalPlay(G_SHADOW); press(BTN_PUSH); n = 0;
     for (int k = 0; k < 4; k++) { n = film("game-shadow", 600, 80, n); turn(k % 2 ? 1 : 2); n = film("game-shadow", 300, 80, n); press(BTN_PUSH); n = film("game-shadow", 700, 80, n); }
     press(BTN_A); press(BTN_A); press(BTN_A);

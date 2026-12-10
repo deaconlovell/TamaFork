@@ -9,11 +9,13 @@
 //                   zoom a step per click and changes level every ZOOM_CLICKS clicks.
 //   EV_ZOOM_IN/OUT  a whole zoom level at once (serial commands, tests)
 //   A, B            EV_A / EV_B, sent on press
+//   press           EV_PRESS the moment the knob goes down (as well as the click on release); only
+//                   screens that ask for it get it (games, where a release is too late)
 #pragma once
 #include <stdint.h>
 
 enum Ev : uint8_t { EV_NONE, EV_CW, EV_CCW, EV_CLICK, EV_A, EV_B, EV_ZOOM_IN, EV_ZOOM_OUT, EV_LONG_CLICK,
-                    EV_ZOOM_STEP_IN, EV_ZOOM_STEP_OUT, EV_ZOOM_END };
+                    EV_ZOOM_STEP_IN, EV_ZOOM_STEP_OUT, EV_ZOOM_END, EV_PRESS };
 const char *evName(Ev e);
 
 class InputDecoder {

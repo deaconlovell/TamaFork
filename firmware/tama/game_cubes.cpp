@@ -1,13 +1,13 @@
 // Cube Count (spec 17.3 #9): a pile of stacked cubes, some hidden behind or under others.
 // Turn to set how many there are, click to answer. Right = a green flash, wrong = a shake,
-// then the next pile. 60 seconds; 2 coins for each right answer.
+// then the next pile. 25 seconds; 2 coins for each right answer.
 #include "games.h"
 #include <stdio.h>
 #include "hal.h"
 #include "ui.h"
 
 struct CubeGame : Game {
-  static const uint32_t SESSION_MS = 60000, FEEDBACK_MS = 600;
+  static const uint32_t SESSION_MS = 25000, FEEDBACK_MS = 600;   // 25 s: a minute dragged (Ber)
   static const int G = 3, MAXH = 4, CW = 22, CH = 13, CZ = 24;   // a cube's half-width, half-height of its top, its side
   uint8_t h[G][G];
   int answer = 0, guess = 1, lastSec = -1;
@@ -91,7 +91,7 @@ struct CubeGame : Game {
     g.fillRoundRect(6, 4, SCREEN_W - 12, 33, 8, 0x3186);   // so the top line reads over the toys
     uint32_t left = t < SESSION_MS ? SESSION_MS - t : 0;
     g.fillRoundRect(12, 10, SCREEN_W - 24, 8, 4, 0x2945);
-    g.fillRoundRect(12, 10, (int)((SCREEN_W - 24) * left / SESSION_MS), 8, 4, left < 10000 ? col::WARN : 0x5E7F);
+    g.fillRoundRect(12, 10, (int)((SCREEN_W - 24) * left / SESSION_MS), 8, 4, left < 7000 ? col::WARN : 0x5E7F);
     char buf[24];
     snprintf(buf, sizeof buf, "%d right", score);
     textRight(g, SCREEN_W - 12, 26, 1, col::GOLD, buf);

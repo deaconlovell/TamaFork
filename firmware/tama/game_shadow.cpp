@@ -1,5 +1,5 @@
 // Shadow Shift (spec 17.3 #5): a creature's shadow at the top, four creatures below. Turn to
-// pick the one that casts it, click to answer. 60 seconds; 2 coins for each right answer.
+// pick the one that casts it, click to answer. 25 seconds; 2 coins for each right answer.
 // The creatures come off the card (adults, from the ones still in the game).
 #include "games.h"
 #include <stdio.h>
@@ -10,7 +10,7 @@
 #include "species_pool.h"
 
 struct ShadowGame : Game {
-  static const uint32_t SESSION_MS = 60000, FEEDBACK_MS = 600;
+  static const uint32_t SESSION_MS = 25000, FEEDBACK_MS = 600;   // 25 s: a minute dragged (Ber)
   Sprite pics[4];
   int answer = 0, sel = 0, lastSec = -1;
   bool fb = false, fbRight = false;
@@ -81,7 +81,7 @@ struct ShadowGame : Game {
     gameBg(g, GBG_SHADOW, 41, fb ? (fbRight ? 0x07E0 : 0xF800) : 0);
     uint32_t left = t < SESSION_MS ? SESSION_MS - t : 0;
     g.fillRoundRect(12, 10, SCREEN_W - 24, 8, 4, 0x2945);
-    g.fillRoundRect(12, 10, (int)((SCREEN_W - 24) * left / SESSION_MS), 8, 4, left < 10000 ? col::WARN : 0xB61F);
+    g.fillRoundRect(12, 10, (int)((SCREEN_W - 24) * left / SESSION_MS), 8, 4, left < 7000 ? col::WARN : 0xB61F);
     char buf[24];
     snprintf(buf, sizeof buf, "%d right", score);
     textRight(g, SCREEN_W - 12, 26, 1, col::GOLD, buf);
