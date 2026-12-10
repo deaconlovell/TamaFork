@@ -30,11 +30,18 @@ def T(i, title, artist, dur=200, album="Alb", album_id=None):
 class FakeSpotify:
     def __init__(self, playlists):
         self.pl = playlists  # name -> [Track]
+        self.item_calls = 0
+        self.quota = False
 
     def my_playlists(self, include_collab=True):
-        return [{"id": n, "name": n, "snapshot_id": "s" + n} for n in self.pl]
+        if self.quota:
+            from tama_music.spotify import SpotifyQuotaError
+            raise SpotifyQuotaError(84654, "QUOTA_EXCEEDED")
+        # like Spotify: the snapshot changes whenever the playlist's contents change
+        return [{"id": n, "name": n, "snapshot_id": "s" + str(hash(tuple(t.id for t in v)))} for n, v in self.pl.items()]
 
     def playlist_tracks(self, pid):
+        self.item_calls += 1
         return self.pl[pid]
 
     def liked_songs(self):
@@ -130,9 +137,10 @@ def test_full_run_and_union_gc(cfg):
     mp3 = pub / lines[1].split("\t")[1]
     assert mp3.exists() and audio.crc32_of(mp3) == lines[1].split("\t")[3]
 
-    # second run, nothing changed: no downloads, version unchanged
+    # second run, nothing changed: no downloads, version unchanged, no playlist items re-fetched
+    calls = sp.item_calls
     r = sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=sp)
-    assert r["downloaded"] == 0
+    assert r["downloaded"] == 0 and sp.item_calls == calls
     assert json.loads((pub / "manifest.json").read_text())["version"] == v1
 
     # c removed from Tree Sap -> deleted. b removed from Tree Sap but still in Chill -> kept.
@@ -163,3 +171,54 @@ def test_spotify_item_shape_both_versions():
         assert t.id == "x" and t.art_url == "b" and t.duration_s == 1
     assert Spotify._track_from({"item": {"type": "episode", "id": "e"}}) is None
     assert Spotify._track_from({"item": {"type": "track", "id": None, "is_local": True}}) is None
+
+
+def test_quota_uses_cache_and_never_deletes(cfg):
+    a, b = T(1, "Alpha", "Ann"), T(2, "Beta", "Bob")
+    sp = FakeSpotify({"Tree Sap": [a]})
+    sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=sp)
+    # Spotify quota exhausted: the run must not hang, must keep files, and must report a warning
+    sp.quota = True
+    r = sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=sp)
+    assert r["removed"] == 0 and r["tracks"] == 1
+    st = json.loads((cfg.public_dir / "status.json").read_text())
+    assert "rate limit" in st["warning"] and "Using your playlists" in st["warning"]
+    assert (cfg.public_dir / "playlists" / "tree-sap.m3u").exists()
+    # quota back: warning clears
+    sp.quota = False
+    sp.pl["Tree Sap"] = [a, b]
+    r = sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=sp)
+    assert r["downloaded"] == 1
+    assert json.loads((cfg.public_dir / "status.json").read_text())["warning"] is None
+
+
+def test_quota_without_cache_downloads_known_tracks(cfg):
+    from tama_music.state import State
+    a, b = T(1, "Alpha", "Ann"), T(2, "Beta", "Bob")
+    cfg.ensure_dirs()
+    st = State(cfg.state_dir / "state.db")   # tracks known from an older version (no playlist cache yet)
+    st.upsert_meta(a); st.upsert_meta(b); st.commit()
+    sp = FakeSpotify({"Tree Sap": [a, b]})
+    sp.quota = True
+    r = sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=sp)
+    assert r["downloaded"] == 2 and r["removed"] == 0
+    st = json.loads((cfg.public_dir / "status.json").read_text())
+    assert "every song already known" in st["warning"]
+
+
+def test_spotify_long_429_raises_instead_of_sleeping(monkeypatch, tmp_path):
+    from tama_music import spotify as spm
+
+    class R:
+        status_code = 429
+        headers = {"Retry-After": "84654"}
+        def json(self):
+            return {"error": {"reason": "QUOTA_EXCEEDED"}}
+
+    s = spm.Spotify("id", "secret", "http://127.0.0.1:8888/callback", tmp_path / "tok.json")
+    s._token = {"access_token": "x", "refresh_token": "y", "expires_at": 9e18}
+    monkeypatch.setattr(s.session, "get", lambda *a, **k: R())
+    monkeypatch.setattr(spm.time, "sleep", lambda s: (_ for _ in ()).throw(AssertionError("slept")))
+    with pytest.raises(spm.SpotifyQuotaError) as e:
+        s.get("/me/playlists")
+    assert e.value.retry_after == 84654 and "23 h" in str(e.value)
