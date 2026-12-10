@@ -6,8 +6,6 @@ services:
     image: ghcr.io/deaconlovell/tama-music:latest
     pull_policy: always
     restart: unless-stopped
-    stdin_open: true
-    tty: true
     environment:
       TZ: America/Chicago
       SPOTIFY_CLIENT_ID: "PASTE_CLIENT_ID"
@@ -25,14 +23,30 @@ services:
       DOWNLOAD_DELAY_SECONDS: "4"     # be polite to YouTube
       MAX_DOWNLOADS_PER_RUN: "0"      # 0 = no limit
       UPDATE_YTDLP_ON_START: "true"
-      # YT_COOKIES_FILE: "/data/config/youtube_cookies.txt"   # only if YouTube starts blocking
+      # YouTube sign-in for age-restricted songs: upload it on the dashboard (saved to config/youtube_cookies.txt)
     volumes:
       - /mnt/DataTank/tama-music:/data
 
   web:
     image: caddy:2-alpine
     restart: unless-stopped
-    command: ["caddy", "file-server", "--root", "/srv", "--listen", ":8484", "--browse"]
+    # Serves the dashboard + files, and passes the dashboard's buttons (/api/...) to the sync container.
+    command:
+      - sh
+      - -c
+      - |
+        cat > /etc/caddy/Caddyfile <<'CADDY'
+        :8484 {
+          handle /api/* {
+            reverse_proxy sync:8485
+          }
+          handle {
+            root * /srv
+            file_server browse
+          }
+        }
+        CADDY
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
     ports:
       - "8484:8484"
     volumes:

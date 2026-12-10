@@ -41,15 +41,31 @@ Spotify API ─► sync container (nightly 23:00) ─► /mnt/DataTank/tama-musi
    The first full download of about 5,800 songs takes roughly a day (it's deliberately polite to YouTube).
 
 ## Day to day
+Everything below is on the dashboard, **http://192.168.4.64:8484/**, under **Needs your help**:
+- **No good YouTube match**: search, paste the right YouTube / YouTube Music link, *Use link*. It downloads right away.
+- **Wrong version of a song** (e.g. a clean edit): *Wrong song?* under Recently added, then paste the right link.
+- **Age-restricted**: these wait for a YouTube sign-in. Upload a `cookies.txt` (see below) and they retry at once.
+  The sign-in is only used for videos YouTube refuses to give out anonymously, so the account is barely touched.
+  If it expires, the dashboard says so; upload a fresh one.
+- **Skip** a song you never want, or **Retry** one.
+
+The matcher never swaps in a censored version: if Spotify's track is explicit, YouTube Music results marked clean
+are rejected, and titles with "clean" / "radio edit" / "edited" / "censored" are penalised (unless Spotify's title
+says so too). If nothing explicit is found, the song lands under *Needs your help* instead.
+
+**Exporting the YouTube sign-in** (Chrome): install *Get cookies.txt LOCALLY*, allow it in Incognito, open an
+Incognito window, sign in to YouTube (an account YouTube treats as 18+), open `https://www.youtube.com/robots.txt`
+as the only tab, export (Netscape format), close the Incognito window without signing out. Upload it on the dashboard.
+It is saved to `config/youtube_cookies.txt` (mode 600).
+
 | Task | How (in the sync container's Shell) |
 |---|---|
 | See counts and failures | `python -m tama_music status` |
 | List every failed song with its Spotify id | `python -m tama_music failures` |
 | Retry all failed songs on the next run | `python -m tama_music retry` |
 | Run a sync right now | `python -m tama_music run` |
-| Fix a wrong match | Edit `/mnt/DataTank/tama-music/config/overrides.json`: `{"<spotify track id>": "<youtube video id>"}` |
+| Fix a wrong match by hand | Edit `/mnt/DataTank/tama-music/config/overrides.json`: `{"<spotify track id>": "<youtube video id>"}` (the dashboard writes this file too) |
 | Never download a song | `{"<spotify track id>": "skip"}` in the same file |
-| YouTube asks "confirm you're not a bot" | Export cookies from a logged-in browser to `config/youtube_cookies.txt` and uncomment `YT_COOKIES_FILE` |
 
 ## What the ESP32 sees (`public/`, served at http://192.168.4.64:8484/)
 ```
