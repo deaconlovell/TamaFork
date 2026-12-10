@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tama Music</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 18c-6-6-20-4-20 12 0 14 10 26 20 26s20-12 20-26c0-16-14-18-20-12z' fill='%23d9483b'/%3E%3Cpath d='M32 18c0-6 3-10 8-12' stroke='%23556b2f' stroke-width='4' fill='none'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #15120f; --panel: #1e1a16; --panel2: #262019; --line: #352d25;
+    --text: #f2ebe0; --muted: #a79c8c; --dim: #6f6558;
+    --red: #e0533f; --red2: #b83a2b; --leaf: #8fb35a; --amber: #e5a93b; --blue: #6fa8c9;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
+  .logo { width: 40px; height: 40px; }
+  h1 { font-size: 24px; margin: 0; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .pill { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px;
+    border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); font-size: 13px; font-weight: 600; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); }
+  .pill.downloading .dot, .pill.checking .dot, .pill.finishing .dot { background: var(--leaf); animation: pulse 1.4s infinite; }
+  .pill.idle .dot { background: var(--blue); }
+  .pill.error .dot, .pill.login_needed .dot { background: var(--red); }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; }
+  .hero { display: grid; gap: 14px; margin-bottom: 16px; }
+  .hero .big { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .hero .num { font-size: 40px; font-weight: 750; letter-spacing: -0.02em; }
+  .hero .of { color: var(--muted); font-size: 18px; }
+  .hero .pct { margin-left: auto; font-size: 26px; font-weight: 700; color: var(--red); }
+  .bar { height: 14px; background: var(--panel2); border-radius: 999px; overflow: hidden; border: 1px solid var(--line); }
+  .bar > i { display: block; height: 100%; width: 0; border-radius: 999px;
+    background: linear-gradient(90deg, var(--red2), var(--red)); transition: width .8s ease; }
+  .eta { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); font-size: 14px; }
+  .eta b { color: var(--text); font-weight: 600; }
+  .banner { display: none; margin-bottom: 16px; border-color: #6b2c24; background: #2a1714; color: #f3c2b9; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+  .stat .value { font-size: 22px; font-weight: 700; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .value.txt { font-size: 18px; line-height: 1.6; }
+  .stat .note { color: var(--dim); font-size: 12px; }
+  .stat.bad .value { color: var(--red); }
+
+  .now { display: none; align-items: center; gap: 14px; margin-bottom: 16px; }
+  .now .label { color: var(--leaf); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; }
+  .now .t { font-size: 17px; font-weight: 650; }
+  .art { width: 56px; height: 56px; border-radius: 8px; background: var(--panel2) center/cover; flex: none;
+    border: 1px solid var(--line); image-rendering: auto; }
+  .art.sm { width: 40px; height: 40px; border-radius: 6px; }
+
+  .cols { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 16px; }
+  .cols > .card { min-width: 0; }
+  @media (max-width: 820px) { .cols { grid-template-columns: minmax(0,1fr); } .hero .num { font-size: 32px; } }
+  h2 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+  h2 .count { color: var(--muted); font-weight: 500; }
+  .list { display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 8px 6px; border-radius: 8px; }
+  .row:hover { background: var(--panel2); }
+  .row .meta { min-width: 0; flex: 1; }
+  .row .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .row .artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 13px; }
+  .row .side { color: var(--dim); font-size: 12px; text-align: right; flex: none; }
+  .empty { color: var(--dim); padding: 10px 6px; }
+
+  .pl { display: grid; grid-template-columns: minmax(0,1fr) 70px auto; gap: 12px; align-items: center; padding: 7px 6px; border-radius: 8px; }
+  .pl:hover { background: var(--panel2); }
+  .pl .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pl .mini { height: 6px; background: var(--panel2); border-radius: 999px; overflow: hidden; }
+  .pl .mini i { display: block; height: 100%; background: var(--leaf); }
+  .pl .n { white-space: nowrap; min-width: 64px; text-align: right; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .pl.master .name { font-weight: 700; color: var(--amber); }
+  .tools { display: flex; gap: 8px; margin-bottom: 10px; }
+  input[type=search] { flex: 1; min-width: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; font: inherit; }
+  select { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; }
+  .scroll { max-height: 520px; overflow: auto; margin-right: -8px; padding-right: 8px; }
+  .fail .title { color: #f0b3a8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fail .title .artist { display: inline; }
+  .fail .err { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  footer { margin-top: 26px; color: var(--dim); font-size: 12px; text-align: center; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+      <path d="M32 18c-6-6-20-4-20 12 0 14 10 26 20 26s20-12 20-26c0-16-14-18-20-12z" fill="#d9483b"/>
+      <path d="M32 18c0-6 3-10 8-12" stroke="#7a5a3a" stroke-width="4" stroke-linecap="round" fill="none"/>
+      <path d="M36 12c5-4 11-3 13 0-4 4-9 4-13 0z" fill="#8fb35a"/>
+    </svg>
+    <div>
+      <h1>Tama Music</h1>
+      <div class="sub">Spotify → 128 kbps MP3s for the Tama · <span id="updated">loading…</span></div>
+    </div>
+    <div class="pill" id="pill"><span class="dot"></span><span id="state">Loading</span></div>
+  </header>
+
+  <div class="card banner" id="banner"></div>
+
+  <section class="card hero">
+    <div class="big">
+      <span class="num" id="ready">–</span>
+      <span class="of">of <span id="detected">–</span> songs ready</span>
+      <span class="pct" id="pct">–</span>
+    </div>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="eta">
+      <span>To go: <b id="togo">–</b></span>
+      <span>Speed: <b id="rate">–</b></span>
+      <span>Estimated finish: <b id="eta">–</b></span>
+    </div>
+  </section>
+
+  <section class="card now" id="now">
+    <div class="art" id="nowArt"></div>
+    <div class="meta">
+      <div class="label">Downloading now</div>
+      <div class="t" id="nowTitle"></div>
+      <div class="sub" id="nowArtist"></div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card stat"><div class="label">Playlists</div><div class="value" id="playlists">–</div><div class="note">your own playlists</div></div>
+    <div class="card stat"><div class="label">Library size</div><div class="value" id="size">–</div><div class="note" id="sizeNote">on the server</div></div>
+    <div class="card stat"><div class="label">This run</div><div class="value" id="thisRun">–</div><div class="note" id="runStarted"></div></div>
+    <div class="card stat" id="failCard"><div class="label">Couldn't match</div><div class="value" id="failed">–</div><div class="note" id="failNote">gave up after 5 tries</div></div>
+    <div class="card stat"><div class="label">Last sync</div><div class="value txt" id="lastSync">–</div><div class="note" id="lastSyncNote"></div></div>
+    <div class="card stat"><div class="label">Next sync</div><div class="value txt" id="nextSync">–</div><div class="note" id="version"></div></div>
+  </section>
+
+  <section class="cols">
+    <div class="card">
+      <h2>Recently added</h2>
+      <div class="list" id="recent"><div class="empty">Nothing yet.</div></div>
+      <h2 style="margin-top:18px">Problems <span class="count" id="failCount"></span></h2>
+      <div class="list" id="failures"><div class="empty">No problems. 🎉</div></div>
+    </div>
+    <div class="card">
+      <h2>Playlists <span class="count" id="plCount"></span></h2>
+      <div class="tools">
+        <input type="search" id="plFilter" placeholder="Filter playlists…">
+        <select id="plSort">
+          <option value="size">Biggest</option>
+          <option value="name">A–Z</option>
+          <option value="progress">Least done</option>
+        </select>
+      </div>
+      <div class="scroll"><div class="list" id="pls"><div class="empty">Loading…</div></div></div>
+    </div>
+  </section>
+
+  <footer>Updates every few seconds · files: <a href="manifest.json">manifest.json</a> · <a href="tracks.tsv">tracks.tsv</a> · <a href="playlists/">playlists/</a> · <a href="status.json">status.json</a></footer>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const MASTER = "tree sap";
+const STATES = { downloading: "Downloading", checking: "Checking Spotify", finishing: "Finishing up",
+                 idle: "Up to date", error: "Error", login_needed: "Needs Spotify login" };
+let playlists = [];
+
+const fmtN = n => (n ?? 0).toLocaleString();
+function fmtBytes(b) {
+  if (!b) return "0 GB";
+  const gb = b / 1e9;
+  return gb >= 1 ? gb.toFixed(gb >= 10 ? 1 : 2) + " GB" : (b / 1e6).toFixed(0) + " MB";
+}
+function parseTs(s) { return s ? new Date(s.replace(" ", "T")) : null; }
+function fmtWhen(s) {
+  const d = parseTs(s); if (!d) return "–";
+  const now = new Date(), day = 864e5;
+  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const sameDay = d.toDateString() === now.toDateString();
+  const tomorrow = d.toDateString() === new Date(+now + day).toDateString();
+  const yesterday = d.toDateString() === new Date(+now - day).toDateString();
+  if (sameDay) return "Today " + t;
+  if (tomorrow) return "Tomorrow " + t;
+  if (yesterday) return "Yesterday " + t;
+  return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) + " " + t;
+}
+function fmtAgo(s) {
+  const d = parseTs(s); if (!d) return "";
+  const m = Math.round((Date.now() - d) / 6e4);
+  if (m < 1) return "just now"; if (m < 60) return m + " min ago";
+  const h = Math.round(m / 60); if (h < 48) return h + " h ago";
+  return Math.round(h / 24) + " days ago";
+}
+function fmtDur(sec) {
+  if (sec == null) return "–";
+  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  if (h >= 48) return Math.round(h / 24) + " days";
+  return h ? `${h} h ${m} min` : `${m} min`;
+}
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const artUrl = id => id ? `art/${encodeURIComponent(id)}.jpg` : "";
+function artDiv(id, cls = "art sm") {
+  return `<div class="${cls}" style="${id ? `background-image:url('${artUrl(id)}')` : ""}"></div>`;
+}
+
+async function getJSON(path) {
+  const r = await fetch(path + "?t=" + Date.now(), { cache: "no-store" });
+  if (!r.ok) throw new Error(path + " " + r.status);
+  return r.json();
+}
+
+function renderStatus(s) {
+  const state = s.state || (s.running ? "downloading" : "idle");
+  $("pill").className = "pill " + state;
+  $("state").textContent = STATES[state] || state;
+  $("updated").textContent = "updated " + (fmtAgo(s.updated || s.last_update) || "–");
+
+  const detected = s.detected ?? null, ready = s.ready ?? s.tracks ?? 0;
+  $("ready").textContent = fmtN(ready);
+  $("detected").textContent = detected != null ? fmtN(detected) : "–";
+  const pct = detected ? Math.min(100, ready / detected * 100) : 0;
+  $("pct").textContent = detected ? (pct >= 99.95 ? "100%" : pct.toFixed(pct < 10 ? 1 : 0) + "%") : "–";
+  $("bar").style.width = pct + "%";
+  const togo = detected != null ? Math.max(0, detected - ready - (s.failed_total || 0) - (s.skipped_total || 0)) : s.pending;
+  $("togo").textContent = togo != null ? fmtN(togo) + " songs" : "–";
+  $("rate").textContent = s.rate_per_hour ? fmtN(Math.round(s.rate_per_hour)) + " songs/hour" : "–";
+  $("eta").textContent = s.eta_at && state === "downloading" ? `${fmtWhen(s.eta_at)} (~${fmtDur(s.eta_seconds)})`
+                       : (togo === 0 ? "Done ✓" : "–");
+
+  $("playlists").textContent = fmtN(s.playlists);
+  $("size").textContent = fmtBytes(s.bytes);
+  $("sizeNote").textContent = ready ? "avg " + (s.bytes / ready / 1e6).toFixed(1) + " MB per song" : "on the server";
+  $("thisRun").textContent = "+" + fmtN(s.downloaded_this_run || 0);
+  $("runStarted").textContent = s.run_started ? "started " + fmtWhen(s.run_started) : "";
+  const failed = s.failed_total || 0;
+  $("failed").textContent = fmtN(failed);
+  $("failCard").classList.toggle("bad", failed > 0);
+  $("failNote").textContent = (s.failed_this_run ? s.failed_this_run + " retrying · " : "") + "gave up after 5 tries" +
+                              (s.skipped_total ? ` · ${s.skipped_total} skipped` : "");
+  $("lastSync").textContent = s.last_sync ? fmtWhen(s.last_sync) : (state === "downloading" ? "First run" : "–");
+  $("lastSyncNote").textContent = s.last_result ? `+${s.last_result.downloaded} new, −${s.last_result.removed} removed` : "";
+  $("nextSync").textContent = state === "downloading" || state === "checking" ? "After this run" : fmtWhen(s.next_sync);
+  $("version").textContent = s.manifest_version ? "library version " + s.manifest_version : "";
+
+  const b = $("banner");
+  if (s.error) { b.style.display = "block"; b.textContent = "⚠ " + s.error; } else b.style.display = "none";
+
+  const c = s.current;
+  $("now").style.display = c && state === "downloading" ? "flex" : "none";
+  if (c) {
+    $("nowTitle").textContent = c.title;
+    $("nowArtist").textContent = `${c.artist} · song ${fmtN(c.n)} of ${fmtN(c.of)} this run`;
+    $("nowArt").style.backgroundImage = c.album_id ? `url('${artUrl(c.album_id)}')` : "";
+  }
+
+  const rec = s.recent || [];
+    $("recent").innerHTML = rec.length ? rec.map(r => `
+    <div class="row">${artDiv(r.album_id)}
+      <div class="meta"><div class="title">${esc(r.title)}</div><div class="artist">${esc(r.artist)}</div></div>
+      <div class="side">${esc(fmtAgo(r.at))}<br>${r.gain_db != null ? (r.gain_db > 0 ? "+" : "") + r.gain_db + " dB" : ""}</div>
+    </div>`).join("") : `<div class="empty">Nothing yet.</div>`;
+
+  const fails = s.recent_failures || [];
+  $("failCount").textContent = fails.length ? "(recent " + fails.length + ")" : "";
+  $("failures").innerHTML = fails.length ? fails.map(f => `
+    <div class="row fail">
+      <div class="meta"><div class="title">${esc(f.title)} <span class="artist">— ${esc(f.artist)}</span></div>
+        <div class="err" title="${esc(f.error)}">${esc(f.error)} · id ${esc(f.id)}</div></div>
+      <div class="side">${f.gave_up ? "gave up" : "try " + f.attempts + "/5"}<br>${esc(fmtAgo(f.at))}</div>
+    </div>`).join("") : `<div class="empty">No problems. 🎉</div>`;
+}
+
+function renderPlaylists() {
+  const q = $("plFilter").value.trim().toLowerCase();
+  const sort = $("plSort").value;
+  let list = playlists.filter(p => !q || p.name.toLowerCase().includes(q));
+  list.sort((a, b) => {
+    const am = a.name.toLowerCase() === MASTER, bm = b.name.toLowerCase() === MASTER;
+    if (am !== bm) return am ? -1 : 1;
+    if (sort === "name") return a.name.localeCompare(b.name);
+    if (sort === "progress") return (a.count / (a.total || 1)) - (b.count / (b.total || 1));
+    return (b.total ?? b.count) - (a.total ?? a.count);
+  });
+  $("plCount").textContent = playlists.length ? "(" + playlists.length + ")" : "";
+  $("pls").innerHTML = list.length ? list.map(p => {
+    const total = p.total ?? p.count, pct = total ? p.count / total * 100 : 100;
+    return `<div class="pl${p.name.toLowerCase() === MASTER ? " master" : ""}" title="${esc(p.name)}">
+      <div class="name">${esc(p.name)}</div>
+      <div class="mini"><i style="width:${pct}%"></i></div>
+      <div class="n">${fmtN(p.count)}${total !== p.count ? " / " + fmtN(total) : ""}</div></div>`;
+  }).join("") : `<div class="empty">${playlists.length ? "No match." : "No playlists yet."}</div>`;
+}
+
+async function tick() {
+  try { renderStatus(await getJSON("status.json")); }
+  catch (e) { $("state").textContent = "Can't reach server"; $("pill").className = "pill error"; }
+}
+async function tickPlaylists() {
+  try { playlists = await getJSON("playlists.json"); renderPlaylists(); } catch (e) {}
+}
+$("plFilter").addEventListener("input", renderPlaylists);
+$("plSort").addEventListener("change", renderPlaylists);
+tick(); tickPlaylists();
+setInterval(tick, 5000);
+setInterval(tickPlaylists, 30000);
+</script>
+</body>
+</html>

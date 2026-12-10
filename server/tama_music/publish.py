@@ -8,7 +8,8 @@ public/
   playlists/<slug>.m3u  tracks in Spotify order (relative paths)
   tracks/<xx>/<id>.mp3  xx = first two chars of the id, lowercased
   art/<album_id>.565|.jpg
-  status.json           human-readable last-run summary
+  status.json           live progress (written by sync.py) - read by the dashboard
+  index.html            the dashboard page
 """
 from __future__ import annotations
 
@@ -52,7 +53,7 @@ def _sha1(s: str) -> str:
     return hashlib.sha1(s.encode("utf-8")).hexdigest()
 
 
-def publish(public: Path, rows: dict, playlists: list, art_size: int, extra_status: dict) -> dict:
+def publish(public: Path, rows: dict, playlists: list, art_size: int) -> dict:
     """rows: id -> sqlite Row (status ok and file present). playlists: list of (name, snapshot, [ids])."""
     lines = [TSV_HEADER]
     total_bytes = 0
@@ -77,7 +78,7 @@ def publish(public: Path, rows: dict, playlists: list, art_size: int, extra_stat
             out.append(f"#EXTINF:{r['real_duration_s'] or r['duration_s'] or 0},{clean(r['artist'])} - {clean(r['title'])}")
             out.append("../" + track_rel_path(i))
         m3us[slug] = "\n".join(out) + "\n"
-        pl_meta.append({"name": name, "slug": slug, "count": len(present), "snapshot": snapshot})
+        pl_meta.append({"name": name, "slug": slug, "count": len(present), "total": len(ids), "snapshot": snapshot})
     pl_json = json.dumps(pl_meta, ensure_ascii=False, indent=1)
 
     manifest_path = public / "manifest.json"
@@ -111,7 +112,4 @@ def publish(public: Path, rows: dict, playlists: list, art_size: int, extra_stat
         "art": {"size": art_size, "format": "rgb565le", "dir": "art"},
     }
     _atomic_write(manifest_path, json.dumps(manifest, indent=1) + "\n")
-    _atomic_write(public / "status.json", json.dumps({**extra_status, "manifest_version": version,
-                                                       "tracks": len(rows), "playlists": len(pl_meta),
-                                                       "bytes": total_bytes}, indent=1) + "\n")
     return manifest

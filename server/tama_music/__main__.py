@@ -13,7 +13,7 @@ import logging
 import os
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from .config import Config
 from .state import State
@@ -68,13 +68,6 @@ def cmd_retry(cfg: Config, ids: list[str]):
     print(f"{n} tracks will retry on the next sync")
 
 
-def next_run(hhmm: str) -> datetime:
-    h, m = (int(x) for x in hhmm.split(":"))
-    now = datetime.now()
-    t = now.replace(hour=h, minute=m, second=0, microsecond=0)
-    return t if t > now else t + timedelta(days=1)
-
-
 def cmd_serve(cfg: Config):
     log = logging.getLogger("tama_music")
     run_on_start = os.environ.get("RUN_ON_START", "true").lower() in ("1", "true", "yes")
@@ -83,13 +76,20 @@ def cmd_serve(cfg: Config):
         if not (cfg.config_dir / "spotify_token.json").exists():
             log.warning("Not logged in to Spotify yet. Open the container shell and run: "
                         "python -m tama_music auth   (checking again in 60 s)")
+            try:
+                cfg.ensure_dirs()
+                sync.install_dashboard(cfg.public_dir)
+                sync.Status(cfg).write(state="login_needed",
+                                       error="Not logged in to Spotify. Run: python -m tama_music auth")
+            except Exception:
+                pass
             time.sleep(60)
             continue
         if first and run_on_start:
             first = False
         else:
             first = False
-            t = next_run(cfg.sync_time)
+            t = sync.next_run(cfg.sync_time)
             log.info("next sync at %s", t.strftime("%Y-%m-%d %H:%M"))
             time.sleep(max(1, (t - datetime.now()).total_seconds()))
         try:

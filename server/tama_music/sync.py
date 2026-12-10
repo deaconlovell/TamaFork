@@ -4,7 +4,10 @@ from __future__ import annotations
 import fcntl
 import json
 import logging
+import shutil
 import time
+from collections import deque
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import requests
@@ -13,11 +16,55 @@ from . import art as artmod
 from .audio import AudioError, crc32_of, make_track
 from .config import Config
 from .matcher import Matcher
-from .publish import publish, track_rel_path
+from .publish import _atomic_write, publish, track_rel_path
 from .spotify import Spotify
 from .state import State
 
 log = logging.getLogger("tama_music")
+DASHBOARD = Path(__file__).with_name("dashboard.html")
+
+
+def next_run(hhmm: str, now: datetime | None = None) -> datetime:
+    h, m = (int(x) for x in hhmm.split(":"))
+    now = now or datetime.now()
+    t = now.replace(hour=h, minute=m, second=0, microsecond=0)
+    return t if t > now else t + timedelta(days=1)
+
+
+def _ts(t: float | None) -> str | None:
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) if t else None
+
+
+def install_dashboard(public: Path) -> None:
+    if DASHBOARD.exists():
+        dst = public / "index.html"
+        if not dst.exists() or dst.read_bytes() != DASHBOARD.read_bytes():
+            tmp = public / "index.html.part"
+            shutil.copyfile(DASHBOARD, tmp)
+            tmp.replace(dst)
+
+
+class Status:
+    """Writes public/status.json, which the dashboard polls. Cheap enough to write after every song."""
+
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+        self.path = cfg.public_dir / "status.json"
+        self.data: dict = {}
+        if self.path.exists():
+            try:
+                self.data = json.loads(self.path.read_text())
+            except Exception:
+                self.data = {}
+        self.recent: deque = deque(self.data.get("recent", []), maxlen=12)
+        self.failures: deque = deque(self.data.get("recent_failures", []), maxlen=10)
+
+    def write(self, **kw) -> None:
+        self.data.update(kw)
+        self.data["recent"] = list(self.recent)
+        self.data["recent_failures"] = list(self.failures)
+        self.data["updated"] = _ts(time.time())
+        _atomic_write(self.path, json.dumps(self.data, indent=1, ensure_ascii=False) + "\n")
 
 
 def load_overrides(cfg: Config) -> dict[str, str]:
@@ -66,6 +113,7 @@ def fetch_wanted(cfg: Config, sp: Spotify):
 
 def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) -> dict:
     cfg.ensure_dirs()
+    install_dashboard(cfg.public_dir)
     lock = open(cfg.state_dir / "sync.lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -74,10 +122,17 @@ def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) 
         return {"result": "busy"}
 
     started = time.time()
+    status = Status(cfg)
+    status.write(state="checking", run_started=_ts(started), next_sync=None, error=None)
     st = State(cfg.state_dir / "state.db")
     overrides = load_overrides(cfg)
-    sp = sp or spotify_client(cfg)
-    wanted, playlists = fetch_wanted(cfg, sp)
+    try:
+        sp = sp or spotify_client(cfg)
+        wanted, playlists = fetch_wanted(cfg, sp)
+    except Exception as e:
+        status.write(state="error", error=f"Spotify: {e}",
+                     next_sync=_ts(next_run(cfg.sync_time).timestamp()))
+        raise
     for t in wanted.values():
         st.upsert_meta(t)
     st.commit()
@@ -108,8 +163,25 @@ def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) 
     matcher = matcher or Matcher()
     session = requests.Session()
     done = failed = 0
+    ready_bytes = 0
     limit = cfg.max_downloads_per_run or len(queue)
     log.info("%d tracks to download (this run: up to %d)", len(queue), limit)
+
+    def counts() -> dict:
+        ok = fail = skip = 0
+        size = 0
+        for r in st.all():
+            if r["id"] not in wanted:
+                continue
+            if r["status"] == "ok":
+                ok += 1
+                size += r["size"] or 0
+            elif r["status"] == "failed":
+                fail += 1
+            elif r["status"] == "skipped":
+                skip += 1
+        return {"detected": len(wanted), "ready": ok, "failed_total": fail, "skipped_total": skip,
+                "bytes": size, "playlists": len(playlists)}
 
     def do_publish(final: bool):
         rows = {}
@@ -117,18 +189,18 @@ def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) 
             r = st.get(tid)
             if r and r["status"] == "ok" and (public / track_rel_path(tid)).exists():
                 rows[tid] = r
-        stats = {"last_run_started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),
-                 "last_update": time.strftime("%Y-%m-%d %H:%M:%S"),
-                 "running": not final, "downloaded_this_run": done, "failed_this_run": failed,
-                 "pending": max(0, len(queue) - done - failed),
-                 "failed_total": sum(1 for r in st.all() if r["status"] == "failed" and r["id"] in wanted),
-                 "skipped_total": sum(1 for r in st.all() if r["status"] == "skipped" and r["id"] in wanted)}
-        return publish(public, rows, playlists, cfg.art_size, stats)
+        return publish(public, rows, playlists, cfg.art_size)
 
-    do_publish(final=False)  # status.json + manifest right away
+    manifest = do_publish(final=False)  # manifest right away, so the dashboard has playlists from minute one
+    c = counts()  # before this run's downloads; during the run ready = c["ready"] + done
+    loop_start = time.time()
+    status.write(state="downloading" if queue else "finishing", manifest_version=manifest["version"],
+                 queue=len(queue), downloaded_this_run=0, failed_this_run=0, pending=len(queue),
+                 rate_per_hour=None, eta_seconds=None, eta_at=None, current=None, **c)
+
     for n, tid in enumerate(queue[:limit], 1):
-        row = st.get(tid)
         t = wanted[tid]
+        status.write(current={"artist": t.artist, "title": t.title, "album_id": t.album_id, "n": n, "of": limit})
         try:
             try:
                 artmod.make_art(t.art_url, t.album_id, public / "art", cfg.art_size, session)
@@ -138,26 +210,47 @@ def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) 
             if ov:
                 yt_id, score = ov, 1.0
             else:
-                c = matcher.find(t.title, t.artists, t.duration_s, t.isrc)
-                if not c:
+                cand = matcher.find(t.title, t.artists, t.duration_s, t.isrc)
+                if not cand:
                     raise AudioError("no good YouTube match")
-                yt_id, score = c.video_id, c.score
+                yt_id, score = cand.video_id, cand.score
             dst = public / track_rel_path(tid)
             gain, dur = make_track(yt_id, dst, t.title, t.artist, t.album, bitrate=cfg.bitrate,
                                    level=cfg.level_volume, target_lufs=cfg.target_lufs,
                                    cookies_file=cfg.cookies_file)
-            st.mark_ok(tid, yt_id, score, dst.stat().st_size, crc32_of(dst), dur, gain)
+            size = dst.stat().st_size
+            st.mark_ok(tid, yt_id, score, size, crc32_of(dst), dur, gain)
             done += 1
+            ready_bytes += size
+            status.recent.appendleft({"artist": t.artist, "title": t.title, "album": t.album,
+                                      "album_id": t.album_id, "score": round(score, 2),
+                                      "gain_db": None if gain is None else round(gain, 1),
+                                      "at": _ts(time.time())})
             log.info("[%d/%d] ok   %s — %s (yt %s, score %.2f)", n, limit, t.artist, t.title, yt_id, score)
         except Exception as e:
             failed += 1
             st.mark_failed(tid, f"{type(e).__name__}: {e}", cfg.max_attempts)
+            row = st.get(tid)
+            status.failures.appendleft({"artist": t.artist, "title": t.title, "id": tid,
+                                        "error": str(e)[:160], "attempts": row["attempts"],
+                                        "gave_up": row["status"] == "failed", "at": _ts(time.time())})
             log.warning("[%d/%d] FAIL %s — %s: %s", n, limit, t.artist, t.title, e)
+
+        elapsed = max(1.0, time.time() - loop_start)
+        rate = n / elapsed * 3600
+        remaining = limit - n
+        eta = remaining / (n / elapsed) if n else None
+        status.write(downloaded_this_run=done, failed_this_run=failed, pending=len(queue) - n,
+                     rate_per_hour=round(rate, 1), eta_seconds=int(eta) if eta is not None else None,
+                     eta_at=_ts(time.time() + eta) if eta is not None else None,
+                     ready=c["ready"] + done, bytes=c["bytes"] + ready_bytes)
         if n % cfg.publish_every == 0:
-            do_publish(final=False)
+            manifest = do_publish(final=False)
+            status.write(manifest_version=manifest["version"])
         time.sleep(cfg.delay_seconds)
 
     # garbage-collect: delete files for tracks that are on no playlist any more
+    status.write(state="finishing", current=None)
     removed = 0
     keep = {track_rel_path(t) for t in wanted}
     for f in (public / "tracks").rglob("*.mp3"):
@@ -172,8 +265,12 @@ def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) 
             f.unlink()
 
     manifest = do_publish(final=True)
+    finished = time.time()
     summary = {"result": "ok", "downloaded": done, "failed": failed, "removed": removed,
                "tracks": manifest["tracks"]["count"], "version": manifest["version"],
-               "minutes": round((time.time() - started) / 60, 1)}
+               "minutes": round((finished - started) / 60, 1)}
+    status.write(state="idle", current=None, pending=max(0, len(queue) - limit), eta_seconds=None, eta_at=None,
+                 last_sync=_ts(finished), last_result=summary, manifest_version=manifest["version"],
+                 next_sync=_ts(next_run(cfg.sync_time).timestamp()), removed_this_run=removed, **counts())
     log.info("done: %s", summary)
     return summary
