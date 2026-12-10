@@ -198,7 +198,6 @@ struct TryScreen : Screen {
     snprintf(line, sizeof line, "Basket %s %lu, you have %lu", in ? "is" : "would be", (unsigned long)total,
              (unsigned long)walletCoins());
     textCentreOutlined(g, 210, 1, total <= walletCoins() ? col::WHITE : col::GOLD, PLUM, line);
-    if (worn && !wearShows()) textCentreOutlined(g, 222, 1, col::GOLD, PLUM, "Worn on Home from adult days");
     const char *opt[2] = {in ? "Take out of basket" : "Put in basket", "Back to the shelf"};
     for (int k = 0; k < 2; k++) {
       int y = 236 + k * 28;
@@ -641,7 +640,6 @@ struct WardrobeScreen : Screen {
   void draw(Canvas &g) override {
     backdrop(g, "Wardrobe");
     drawPetWearing(g, SCREEN_W / 2, 170, 0);
-    if (!wearShows()) textCentreOutlined(g, 176, 1, col::GOLD, PLUM, "Shows on Home from adult days");
     for (int i = 0; i < 3; i++) {
       int y = 192 + i * 32;
       bool on = i == sel;

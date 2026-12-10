@@ -1209,6 +1209,46 @@ static void testCheckinLabels() {   // every tile's label fits on its tile (70 p
     if (textW(CK_CATS[i].label, 1) > 64) { printf("too wide: %s %d\n", CK_CATS[i].label, textW(CK_CATS[i].label, 1)); CHECK(false); }
 }
 
+// The symptom model (spec 13.2): six 28-day cycles where acne, bloating and irritability come 2-4 days
+// before each period. This cycle the calendar says 10 more days, but those three turn up: the estimate
+// moves to a few days off, the phase follows, and the calendar's guess is kept to compare.
+static void seedPms(int32_t today) {
+  checkinClearAll();
+  int32_t start = today - 18;                    // today is cycle day 19
+  for (int32_t d = start - 6 * 28; d <= today; d++) {
+    int cd = (int)((d - (start - 6 * 28)) % 28);   // 0-based
+    CheckIn c = {};
+    static const uint8_t FLOW[] = {3, 4, 3, 2, 2};
+    if (cd < 5) c.flow = FLOW[cd];
+    if (cd == 13) c.discharge = 5;
+    bool pms = d < start ? cd >= 24 && cd <= 26 : d >= today - 1;   // before: 4-2 days before; now: today and yesterday
+    if (pms) {
+      c.cats |= 1UL << CK_CAT_SKIN | 1UL << CK_CAT_GUT | 1UL << CK_CAT_MOOD;
+      ckSet(c, CK_ACNE, true);
+      ckSet(c, CK_BLOAT, true);
+      ckSet(c, CK_IRRITABLE, true);
+    }
+    checkinPut(d, c);
+  }
+}
+static void testSymptomModel(int32_t today) {
+  seedPms(today);
+  CycleInfo i = cycleInfo(today);
+  printf("symptoms: period in %d (%d-%d), calendar %d, %d signals, %d clues, %d%% sure, %s\n", i.periodIn, i.periodLo,
+         i.periodHi, i.calIn, i.signals, i.clues, i.sure, PHASE_NAMES[i.phase]);
+  CHECK(i.cycleDay == 19 && i.calIn == 10);
+  CHECK(i.bySymptoms && i.periodIn >= 1 && i.periodIn <= 5 && i.periodLo <= i.periodIn && i.periodHi >= i.periodIn);
+  CHECK(i.phase == PH_LUTEAL && i.clues >= 3 && i.signals >= 4);
+  const float *b = cycleBelief(today);
+  CHECK(b && b[i.periodIn] > b[10]);
+  // the same cycle with nothing out of the ordinary lately: the calendar stands
+  CheckIn quiet = {};
+  checkinPut(today, quiet);
+  checkinPut(today - 1, quiet);
+  i = cycleInfo(today);
+  CHECK(!i.bySymptoms && i.periodIn == 10);
+}
+
 static void testCheckinLogic() {
   testCheckinLabels();
   emu = EmuState();
@@ -1277,6 +1317,7 @@ static void testCheckinLogic() {
   seedCycles(today - 19, 4, 26, today);
   i = cycleInfo(today);
   CHECK(i.cycleLen == 26 && i.luteal == 12 && i.ovDay == 14);   // ovulation still shows on day 14
+  testSymptomModel(today);
   checkinClearAll();
 }
 
@@ -1310,6 +1351,12 @@ static void testCheckinScreens() {
   run(200);
   shot("23d-cycle-dash-patterns");
   turn(-8);
+  seedPms(today);                       // the symptoms say the period is nearer than the dates do
+  app_dirty(); run(200);
+  shot("23e-cycle-dash-symptoms");
+  checkinClearAll();
+  seedCycles(today - 19, 4, 28, today);
+  app_dirty(); run(200);
   // check in: bleeding light, ...
   press(BTN_PUSH);
   CHECK(app_top() != scrCycle);

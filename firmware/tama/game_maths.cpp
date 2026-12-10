@@ -90,9 +90,11 @@ struct MathsGame : Game {
           bl = ((top & 31) * (32 - k) + (bot & 31) * k) >> 5;
       g.drawFastHLine(0, y, SCREEN_W, (uint16_t)(r << 11 | gg << 5 | bl));
     }
-    int drift = (int)(t / 60) % 40;
-    for (int y = -40; y < SCREEN_H; y += 40)
-      for (int x = 0; x < SCREEN_W + 40; x += 40) {
+    // the dots drift one diagonal step of the pattern and start over; the pattern repeats every 80 px
+    // down (its rows are staggered), so the drift is 80 long and loops without a jump (Ber)
+    int drift = (int)(t / 60) % 80;
+    for (int y = -80; y < SCREEN_H; y += 40)
+      for (int x = 0; x < SCREEN_W + 80; x += 40) {
         int px = x + ((y / 40) & 1) * 20 - drift, py = y + drift;
         g.fillCircle(px, py, 4, 0xFFBF);
       }

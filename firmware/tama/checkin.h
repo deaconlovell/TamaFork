@@ -66,7 +66,17 @@ struct CycleInfo {
   int lateBy;          // > 0: the period is this many days later than predicted
   int fertileFrom, fertileTo;        // days from today (can be negative)
   int ring[4];         // cycle days where follicular, ovulatory and luteal start, and the length (for the ring)
+  // what the symptoms say (spec 13.2, "symptom model"): every check-in item, discharge and spotting is
+  // learned against the days before each past period; the last 10 days' check-ins then place today
+  bool bySymptoms;     // the symptoms moved the estimate (periodIn and the phases include them)
+  int calIn;           // days until the period by the calendar alone
+  int signals;         // signals learned well enough to use (seen on 3+ days)
+  int clues;           // of those, how many showed up in the last 10 days
+  int sure;            // 0..100: how sure the estimate is (the share of belief within ±2 days of it)
 };
+// the model's belief for one day: how likely a period starts `in` days from today (in = 1..CYCLE_H), sums to 1
+#define CYCLE_H 50
+const float *cycleBelief(int32_t today);   // nullptr until there are 2 cycles to learn from
 const CycleInfo &cycleInfo(int32_t today);
 
 // ------------------------------------------------------------- patterns (spec 13.3)

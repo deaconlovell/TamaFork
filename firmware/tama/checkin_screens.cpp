@@ -570,7 +570,7 @@ struct CycleScreen : Screen {
       case C_CHECKIN: return 40;
       case C_PAST: return 30;
       case C_TODAY: return 104;
-      case C_NEXT: return 46;
+      case C_NEXT: return today >= 0 && cycleInfo(today).bySymptoms ? 60 : 46;
       case C_COMING: {
         Pattern p[3];
         int n = today < 0 ? 0 : cycleComingUp(today, p, 3);
@@ -710,6 +710,11 @@ struct CycleScreen : Screen {
         snprintf(buf, sizeof buf, "%s in %d day%s", PHASE_NAMES[ci.nextPhase], ci.nextIn, ci.nextIn == 1 ? "" : "s");
         if (ci.nextIn <= 0) snprintf(buf, sizeof buf, "%s next", PHASE_NAMES[ci.nextPhase]);
         textAt(g, x + 44, y + 26, 1, INK_SOFT, buf);
+        if (ci.bySymptoms) {   // the symptoms moved it: say so, and what the calendar alone said
+          if (ci.calIn > 0) snprintf(buf, sizeof buf, "Symptoms; dates said %d", ci.calIn);
+          else snprintf(buf, sizeof buf, "Symptoms; dates said due");
+          textAt(g, x + 44, y + 42, 1, c565(190, 40, 100), buf);
+        }
         break;
       }
       case C_COMING: {

@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 
 // Check-ins from 2024 (so older data can be brought in) for 16 years: a year a file,
 // /checkin/YYYY.bin, 366 records, record n = day n of that year.
@@ -216,6 +217,145 @@ static bool learn(const int *v, int n, int &avg, int &spread) {
   return true;
 }
 
+// ------------------------------------------------------------- the symptom model (spec 13.2)
+// Ber: "account for ALL of the check-in symptoms when predicting and tracking cycles". Every signal
+// (each item, each kind of discharge, spotting) is learned against the days before the period that
+// followed it, from every complete cycle: on which of those days it tends to show up, and how often it
+// does generally. For today, each guess "the period starts in h days" is scored by how well the last
+// 10 days of check-ins fit it, and the scores are combined with the calendar's guess (a bell around
+// its estimate). A signal that happens just as often at any time of the cycle carries no weight; one
+// that clusters (acne two days before, egg-white mid-cycle, a low mood in the last week) pulls the
+// estimate toward where it fits. Rare signals (under 3 days seen) are left out.
+static const int SIG = CK_ITEM_COUNT + 5 + 1;     // items, discharge 1..5, spotting
+static const int KB = 46;                         // days before the next period, 1..45 (0 unused)
+static uint16_t sigHit[SIG][KB], sigAll[SIG];      // days a signal was seen, by days-before; in all
+static uint16_t dayObs[KB], dayAll;                // check-ins by days-before; in all
+static float belief[CYCLE_H + 1];
+static bool beliefOk = false;
+
+static bool signalOn(const CheckIn &c, int f) {
+  if (f < CK_ITEM_COUNT) return ckHas(c, f);
+  if (f < CK_ITEM_COUNT + 5) return c.discharge == f - CK_ITEM_COUNT + 1;
+  return c.flow == 1;
+}
+static void learnSignals() {
+  memset(sigHit, 0, sizeof sigHit);
+  memset(sigAll, 0, sizeof sigAll);
+  memset(dayObs, 0, sizeof dayObs);
+  dayAll = 0;
+  int from = nP > 13 ? nP - 13 : 0;   // the last 12 complete cycles
+  for (int i = from; i + 1 < nP; i++) {
+    int L = pStart[i + 1] - pStart[i];
+    if (L < 15 || L > 60) continue;
+    for (int32_t d = pStart[i]; d < pStart[i + 1]; d++) {
+      CheckIn *s = slot(d);
+      if (!s || s->logged != 1) continue;
+      int k = pStart[i + 1] - d;
+      if (k >= KB) continue;
+      dayObs[k]++;
+      dayAll++;
+      for (int f = 0; f < SIG; f++)
+        if (signalOn(*s, f)) { sigHit[f][k]++; sigAll[f]++; }
+    }
+  }
+}
+// how likely signal f shows up k days before a period, smoothed over the days either side and pulled
+// toward its usual rate where there is little to go on
+static float sigRate(int f, int k, float base) {
+  float h = 0, n = 0;
+  for (int j = -1; j <= 1; j++) {
+    int kk = k + j;
+    if (kk < 1 || kk >= KB) continue;
+    float w = j ? 1 : 2;
+    h += w * sigHit[f][kk];
+    n += w * dayObs[kk];
+  }
+  float p = (h + 3 * base) / (n + 3);
+  return p < 0.02f ? 0.02f : p > 0.98f ? 0.98f : p;
+}
+
+// c holds the calendar's estimate; this adds the symptoms' and updates the period guess
+static void applySymptoms(CycleInfo &c, int32_t today, int32_t start) {
+  beliefOk = false;
+  learnSignals();
+  if (c.cycles < 2 || dayAll < 20) return;
+  // the calendar's guess: a bell around its estimate (later than predicted: around tomorrow)
+  // (a loose bell: bodies vary more than a few even cycles show, and the symptoms should be able to move it)
+  float centre = c.calIn > 1 ? c.calIn : 1, sd = (c.spread < 3 ? 3 : c.spread) + 1;
+  for (int h = 1; h <= CYCLE_H; h++) {
+    float z = (h - centre) / sd;
+    belief[h] = -0.5f * z * z;
+    if (c.cycleDay - 1 + h < 15) belief[h] = -1e9f;   // a cycle can't be that short
+  }
+  bool use[SIG];
+  float base[SIG];
+  c.signals = 0;
+  for (int f = 0; f < SIG; f++) {
+    use[f] = sigAll[f] >= 3;
+    base[f] = (sigAll[f] + 0.5f) / (dayAll + 1.0f);
+    c.signals += use[f];
+  }
+  bool clue[SIG] = {};
+  for (int j = 0; j < 10 && j < c.cycleDay; j++) {   // the last 10 days of this cycle
+    CheckIn *s = slot(today - j);
+    if (!s || s->logged != 1) continue;
+    // how well this day fits being k days before a period, for every k
+    float fit[KB];
+    for (int k = 1; k < KB; k++) {
+      float score = 0;
+      for (int f = 0; f < SIG; f++) {
+        if (!use[f]) continue;
+        float p = sigRate(f, k, base[f]);
+        bool on = signalOn(*s, f);
+        if (on) clue[f] = true;
+        score += on ? logf(p / base[f]) : logf((1 - p) / (1 - base[f]));
+      }
+      if (score > 4) score = 4;    // one day can't decide it all: symptoms come in clumps
+      if (score < -4) score = -4;
+      fit[k] = 0.6f * score;
+    }
+    for (int h = 1; h <= CYCLE_H; h++)
+      if (h + j < KB && belief[h] > -1e8f) belief[h] += fit[h + j];
+  }
+  c.clues = 0;
+  for (int f = 0; f < SIG; f++) c.clues += clue[f] && use[f];
+  // to chances that add to 1
+  float top = -1e9f;
+  for (int h = 1; h <= CYCLE_H; h++) if (belief[h] > top) top = belief[h];
+  float sum = 0;
+  for (int h = 1; h <= CYCLE_H; h++) { belief[h] = belief[h] < -1e8f ? 0 : expf(belief[h] - top); sum += belief[h]; }
+  if (sum <= 0) return;
+  for (int h = 1; h <= CYCLE_H; h++) belief[h] /= sum;
+  belief[0] = 0;
+  beliefOk = true;
+  // the middle of the belief, and where 10% and 90% of it lie
+  float acc = 0;
+  int lo = 1, mid = 1, hi = CYCLE_H;
+  bool gotLo = false, gotMid = false;
+  for (int h = 1; h <= CYCLE_H; h++) {
+    acc += belief[h];
+    if (!gotLo && acc >= 0.1f) { lo = h; gotLo = true; }
+    if (!gotMid && acc >= 0.5f) { mid = h; gotMid = true; }
+    if (acc >= 0.9f) { hi = h; break; }
+  }
+  float near = 0;
+  for (int h = mid - 2; h <= mid + 2; h++) if (h >= 1 && h <= CYCLE_H) near += belief[h];
+  c.sure = (int)(near * 100 + 0.5f);
+  // nothing seen lately, or the symptoms agree with the calendar: the calendar's guess stands
+  if (!c.clues || mid == (c.calIn > 1 ? c.calIn : 1)) return;
+  c.bySymptoms = true;
+  (void)start;
+  c.periodIn = mid;
+  c.periodLo = lo;
+  c.periodHi = hi;
+  c.lateBy = 0;
+}
+
+const float *cycleBelief(int32_t today) {
+  cycleInfo(today);
+  return beliefOk ? belief : nullptr;
+}
+
 static CycleInfo info;
 static int32_t infoDay = -1;
 static uint32_t infoVer = 0;
@@ -265,6 +405,19 @@ static void computeInfo(int32_t today) {
     if (k > 0 && start + k <= today && ovSign(start + k)) { c.ovDay = k + 1; c.ovSeen = true; }
   int len = c.ovSeen ? c.ovDay + c.luteal : c.cycleLen;
   bool inPeriod = today - pEnd[nP - 1] <= 1 && c.cycleDay <= 10;
+  // the calendar's guess, then what the symptoms say (not during a period: it has started)
+  c.calIn = len + 1 - c.cycleDay;
+  c.periodIn = c.calIn < 0 ? 0 : c.calIn;
+  c.periodLo = c.periodIn - c.spread < 0 ? 0 : c.periodIn - c.spread;
+  c.periodHi = c.periodIn + c.spread;
+  if (!inPeriod) applySymptoms(c, today, start);
+  if (c.bySymptoms) {   // the cycle is as long as the symptoms say; ovulation sits a luteal phase before its end
+    len = c.cycleDay - 1 + c.periodIn;
+    if (!c.ovSeen) {
+      c.ovDay = len - c.luteal;
+      if (c.ovDay < c.periodLen + 2) c.ovDay = c.periodLen + 2;
+    }
+  }
   int menEnd = inPeriod ? (c.cycleDay > c.periodLen ? c.cycleDay : c.periodLen) : c.periodLen;
   int ovStart = c.ovDay - 1, lutStart = c.ovDay + 2;
   if (ovStart <= menEnd) ovStart = menEnd + 1;
@@ -274,12 +427,13 @@ static void computeInfo(int32_t today) {
   c.ring[2] = lutStart;
   c.ring[3] = len;
   int cd = c.cycleDay;
-  c.periodIn = len + 1 - cd;
-  if (c.periodIn < 0) { c.lateBy = -c.periodIn; c.periodIn = 0; }
-  if (c.periodIn == 0 && !c.lateBy && !inPeriod) c.lateBy = 0;
-  c.periodLo = c.periodIn - c.spread;
-  if (c.periodLo < 0) c.periodLo = 0;
-  c.periodHi = c.periodIn + c.spread;
+  if (!c.bySymptoms) {
+    c.periodIn = len + 1 - cd;
+    if (c.periodIn < 0) { c.lateBy = -c.periodIn; c.periodIn = 0; }
+    c.periodLo = c.periodIn - c.spread;
+    if (c.periodLo < 0) c.periodLo = 0;
+    c.periodHi = c.periodIn + c.spread;
+  }
   if (cd <= menEnd) {
     c.phase = PH_MENSTRUAL; c.phaseDay = cd; c.phaseLen = menEnd;
     c.nextPhase = ovStart > menEnd + 1 ? PH_FOLLICULAR : PH_OVULATORY; c.nextIn = menEnd + 1 - cd;

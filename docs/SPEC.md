@@ -673,6 +673,16 @@ Turning moves down a column of candy cards; the view scrolls to keep the chosen 
   ovulation until the next period.
 - **Ranges:** ± the spread of past cycle lengths (at least 1 day; 3 days with fewer than 2 cycles).
 
+**Symptom model** **[CHANGED: Ber, decision 87]**: every check-in signal (each item, each kind of discharge, spotting)
+is learned against the days before the period that followed it, over the last 12 complete cycles: how likely it is on each
+day-before-the-period, compared with how often it shows up at all. Once there are 2 cycles and 20 check-ins, the last 10
+days' check-ins are scored against each guess "the period starts in h days" (1–50), and the scores are added to the
+calendar's guess (a loose bell around its estimate). Signals seen on fewer than 3 days are left out, a signal that is just
+as likely any day carries no weight, and one day can only move it so far. When the symptoms move the middle of the
+estimate, it replaces the calendar's (the period range is where 10–90% of the belief lies), the phases follow (ovulation
+a luteal phase before the new end, unless it was seen), and the Next card says "Symptoms; dates said N".
+During a period the model is not used.
+
 ### 13.3 Patterns
 For every item and feeling, over the last 6 complete cycles: count the cycles where it happened inside a 3-day window,
 counted both from the period start and back from the next period. A window hit in ≥ 3 cycles and ≥ 60% of them is a

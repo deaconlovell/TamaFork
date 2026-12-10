@@ -236,7 +236,7 @@ void marketArtDrawTurned(Canvas &g, int art, int cx, int cy, float scale, bool f
 static int preview = 0;
 void wearPreview(int id) { preview = id; }
 
-bool wearShows() { return petAlive() && petStage() >= 2; }
+bool wearShows() { return petAlive() && !petNeedsHatch(); }   // every stage (Ber: the baby wore nothing in the house)
 
 static float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 
