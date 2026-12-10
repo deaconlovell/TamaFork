@@ -24,7 +24,7 @@ from tama_music.spotify import Spotify, Track  # noqa: E402
 def T(i, title, artist, dur=200, album="Alb", album_id=None):
     return Track(id=f"id{i:020d}", title=title,
                  artists=[artist], album=album, album_id=album_id or f"alb{i % 3}",
-                 duration_s=dur, isrc="", art_url=f"http://art/{i % 3}")
+                 duration_s=dur, isrc="", art_url=f"http://art/{i % 3}", explicit=False)
 
 
 class FakeSpotify:
@@ -222,3 +222,143 @@ def test_spotify_long_429_raises_instead_of_sleeping(monkeypatch, tmp_path):
     with pytest.raises(spm.SpotifyQuotaError) as e:
         s.get("/me/playlists")
     assert e.value.retry_after == 84654 and "23 h" in str(e.value)
+
+
+# ---------- explicit / clean edits ----------
+
+def test_explicit_track_rejects_clean_versions():
+    good = Candidate("e", "Song", ["A"], 200, "song", explicit=True)
+    clean = Candidate("c", "Song", ["A"], 200, "song", explicit=False)
+    radio = Candidate("r", "Song (Radio Edit)", ["A"], 200, "song", explicit=None)
+    assert score("Song", ["A"], 200, good, explicit=True) > 0.9
+    assert score("Song", ["A"], 200, clean, explicit=True) < 0.62
+    assert score("Song", ["A"], 200, clean, explicit=False) > 0.9   # clean on Spotify too: fine
+    assert score("Song", ["A"], 200, radio) < 0.62
+    assert score("Song (Radio Edit)", ["A"], 200, radio) > 0.9      # Spotify's version is the radio edit
+
+
+def test_spotify_explicit_flag_parsed():
+    it = {"item": {"type": "track", "id": "x", "name": "N", "artists": [], "duration_ms": 1000, "explicit": True}}
+    assert Spotify._track_from(it).explicit is True
+
+
+# ---------- YouTube errors, links, sign-in ----------
+
+def test_classify_youtube_errors():
+    msg = ("ERROR: [youtube] TuvJf3SikVI: Sign in to confirm your age. This video may be inappropriate for "
+           "some users. Use --cookies-from-browser or --cookies for the authentication.")
+    assert audio.classify(msg) is audio.AgeRestricted
+    assert audio.classify("Sign in to confirm you’re not a bot") is audio.BotCheck
+    assert audio.classify("ERROR: [youtube] x: Video unavailable") is audio.Unavailable
+    assert audio.classify("HTTP Error 500") is audio.AudioError
+
+
+def test_parse_video_id():
+    from tama_music.fixes import parse_video_id as p
+    vid = "TuvJf3SikVI"
+    for s in (vid, f"https://www.youtube.com/watch?v={vid}&list=RD", f"https://music.youtube.com/watch?v={vid}&si=x",
+              f"youtu.be/{vid}?t=3", f"https://m.youtube.com/shorts/{vid}", f" https://youtube.com/embed/{vid} "):
+        assert p(s) == vid, s
+    for s in ("", "hello", "https://evil.com/watch?v=TuvJf3SikVI", "https://youtube.com/watch?v=short"):
+        assert p(s) is None, s
+
+
+def test_valid_cookies():
+    from tama_music.fixes import valid_cookies
+    good = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1999999999\tSID\tabc\n"
+    assert valid_cookies(good)
+    assert valid_cookies("#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tX\ty\n")
+    assert not valid_cookies("not a cookie file") and not valid_cookies(".example.com\tTRUE\t/\tTRUE\t0\ta\tb\n")
+
+
+AGE_ID = "AGEvideo123"
+
+
+def age_gated_download(video_id, out_dir, cookies_file=""):
+    if video_id.startswith("GOODAge") and not cookies_file:
+        raise audio.AgeRestricted("[youtube] x: Sign in to confirm your age")
+    return fake_download(video_id, out_dir, cookies_file)
+
+
+def test_age_restricted_waits_for_signin_then_downloads(cfg, monkeypatch):
+    from tama_music import fixes
+    from tama_music.state import State
+    monkeypatch.setattr(audio, "download_audio", age_gated_download)
+    a, b = T(1, "Alpha", "Ann"), T(2, "Age Song", "Bob")
+    sp = FakeSpotify({"P": [a, b]})
+    r = sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=sp)
+    assert r["downloaded"] == 1 and r["failed"] == 1
+    st = State(cfg.state_dir / "state.db")
+    row = st.get(b.id)
+    assert row["status"] == "failed" and row["error_kind"] == "age"   # gave up at once: retrying won't help
+    pr = json.loads((cfg.public_dir / "problems.json").read_text())
+    assert pr["signin"]["state"] == "missing" and pr["items"][0]["kind"] == "age" and pr["by_kind"] == {"age": 1}
+
+    with pytest.raises(fixes.BadRequest):
+        fixes.action_signin(cfg, st, "garbage")
+    res = fixes.action_signin(cfg, st, ".youtube.com\tTRUE\t/\tTRUE\t1999999999\tSID\tabc\n")
+    assert res["retrying"] == 1 and cfg.cookies_file
+    assert (cfg.cookies_path.stat().st_mode & 0o777) == 0o600
+    assert fixes.drain(cfg, st, Matcher(ytm=FakeYTM())) == 1
+    assert st.get(b.id)["status"] == "ok"
+    man = json.loads((cfg.public_dir / "manifest.json").read_text())
+    assert man["tracks"]["count"] == 2                                   # republished without Spotify
+    pr = json.loads((cfg.public_dir / "problems.json").read_text())
+    assert pr["signin"]["state"] == "ok" and pr["count"] == 0
+    assert json.loads((cfg.public_dir / "status.json").read_text())["ready"] == 2
+
+
+def test_expired_signin_is_reported(cfg, monkeypatch):
+    from tama_music.state import State
+    def always_age(video_id, out_dir, cookies_file=""):
+        raise audio.AgeRestricted("Sign in to confirm your age")
+    monkeypatch.setattr(audio, "download_audio", always_age)
+    cfg.ensure_dirs()
+    cfg.cookies_path.write_text(".youtube.com\tTRUE\t/\tTRUE\t0\tSID\told\n")
+    sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=FakeSpotify({"P": [T(1, "Alpha", "Ann")]}))
+    pr = json.loads((cfg.public_dir / "problems.json").read_text())
+    assert pr["signin"]["state"] == "expired" and "didn't work" in pr["items"][0]["error"]
+
+
+def test_manual_link_fixes_no_match(cfg):
+    from tama_music import fixes
+    from tama_music.state import State
+    a, b = T(1, "Alpha", "Ann"), T(2, "Nothing Matches", "Zed", dur=999)
+    sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=FakeSpotify({"P": [a, b]}))
+    st = State(cfg.state_dir / "state.db")
+    assert st.get(b.id)["error_kind"] == "no_match"
+    with pytest.raises(fixes.BadRequest):
+        fixes.action_link(cfg, st, b.id, "https://example.com/nope")
+    with pytest.raises(fixes.BadRequest):
+        fixes.action_link(cfg, st, "../../etc", "https://youtu.be/TuvJf3SikVI")
+    fixes.action_link(cfg, st, b.id, "https://music.youtube.com/watch?v=TuvJf3SikVI&si=abc")
+    assert json.loads((cfg.config_dir / "overrides.json").read_text())[b.id] == "TuvJf3SikVI"
+    fixes.drain(cfg, st)
+    row = st.get(b.id)
+    assert row["status"] == "ok" and row["yt_id"] == "TuvJf3SikVI"
+    assert json.loads((cfg.public_dir / "manifest.json").read_text())["tracks"]["count"] == 2
+    pr = json.loads((cfg.public_dir / "problems.json").read_text())
+    assert pr["count"] == 0 and pr["items"][0]["result"]["ok"] is True
+    # skip
+    fixes.action_skip(cfg, st, a.id)
+    assert st.get(a.id)["status"] == "skipped"
+
+
+def test_http_api(cfg):
+    import threading
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    from tama_music import fixes
+    cfg.ensure_dirs()
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), fixes.make_handler(cfg))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        assert json.loads(urllib.request.urlopen(base + "/api/health").read())["ok"]
+        req = urllib.request.Request(base + "/api/link", data=b'{"id":"nope","url":"x"}', method="POST")
+        with pytest.raises(urllib.error.HTTPError) as ei:
+            urllib.request.urlopen(req)
+        assert ei.value.code == 400 and "bad song id" in ei.value.read().decode()
+    finally:
+        srv.shutdown()
