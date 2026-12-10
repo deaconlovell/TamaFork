@@ -32,6 +32,7 @@ class Track:
     duration_s: int
     isrc: str
     art_url: str  # largest album image, "" if none
+    explicit: bool | None = None  # None = unknown (tracks cached before this field existed)
 
     @property
     def artist(self) -> str:
@@ -194,6 +195,7 @@ class Spotify:
             duration_s=round((t.get("duration_ms") or 0) / 1000),
             isrc=(t.get("external_ids") or {}).get("isrc", ""),
             art_url=imgs[0]["url"] if imgs else "",
+            explicit=bool(t.get("explicit")) if "explicit" in t else None,
         )
 
     def playlist_tracks(self, playlist_id: str) -> list[Track]:

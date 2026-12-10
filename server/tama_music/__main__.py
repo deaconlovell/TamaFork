@@ -55,7 +55,8 @@ def cmd_failures(cfg: Config):
     st = State(cfg.state_dir / "state.db")
     for r in st.all():
         if r["status"] in ("failed", "pending") and r["attempts"]:
-            print(f"{r['id']}\t{r['status']}\t{r['attempts']}x\t{r['artist']} — {r['title']}\t{r['last_error']}")
+            print(f"{r['id']}\t{r['status']}\t{r['error_kind'] or '-'}\t{r['attempts']}x\t"
+                  f"{r['artist']} — {r['title']}\t{r['last_error']}")
 
 
 def cmd_retry(cfg: Config, ids: list[str]):
@@ -73,6 +74,11 @@ def cmd_serve(cfg: Config):
     run_on_start = os.environ.get("RUN_ON_START", "true").lower() in ("1", "true", "yes")
     first = True
     retry_at = None
+    try:
+        from . import fixes
+        fixes.start(cfg)   # dashboard actions: paste a link, retry, skip, upload YouTube sign-in
+    except Exception:
+        log.exception("dashboard API failed to start; syncing continues without it")
     while True:
         if not (cfg.config_dir / "spotify_token.json").exists():
             log.warning("Not logged in to Spotify yet. Open the container shell and run: "

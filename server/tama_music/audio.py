@@ -12,7 +12,40 @@ MAX_CUT_DB = -20.0
 
 
 class AudioError(RuntimeError):
-    pass
+    kind = "other"
+
+
+class NoMatch(AudioError):
+    kind = "no_match"
+
+
+class AgeRestricted(AudioError):
+    kind = "age"
+
+
+class BotCheck(AudioError):
+    kind = "bot"
+
+
+class Unavailable(AudioError):
+    kind = "unavailable"
+
+
+def classify(msg: str) -> type[AudioError]:
+    m = (msg or "").lower()
+    if "confirm your age" in m or "age-restricted" in m or "age restricted" in m or "inappropriate for some users" in m:
+        return AgeRestricted
+    if "not a bot" in m:
+        return BotCheck
+    if any(w in m for w in ("video unavailable", "private video", "has been removed", "not available",
+                            "terminated", "copyright claim")):
+        return Unavailable
+    return AudioError
+
+
+def _short(msg: str) -> str:
+    msg = (msg or "").replace("ERROR: ", "").strip()
+    return msg.split(". Use --cookies")[0][:200]
 
 
 def download_audio(video_id: str, out_dir: Path, cookies_file: str = "") -> Path:
@@ -28,8 +61,11 @@ def download_audio(video_id: str, out_dir: Path, cookies_file: str = "") -> Path
     }
     if cookies_file:
         opts["cookiefile"] = cookies_file
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        ydl.download([f"https://music.youtube.com/watch?v={video_id}"])
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.download([f"https://music.youtube.com/watch?v={video_id}"])
+    except Exception as e:  # yt_dlp.utils.DownloadError and friends
+        raise classify(str(e))(_short(str(e))) from None
     files = [p for p in out_dir.iterdir() if p.name.startswith("src.")]
     if not files:
         raise AudioError("yt-dlp produced no file")
@@ -87,12 +123,29 @@ def crc32_of(path: Path) -> str:
 
 
 def make_track(video_id: str, dst: Path, title: str, artist: str, album: str, *,
-               bitrate: str, level: bool, target_lufs: float, cookies_file: str = "") -> tuple[float | None, int]:
-    """Download + encode into dst atomically. Returns (gain_db, duration_s)."""
+               bitrate: str, level: bool, target_lufs: float, cookies_file: str = "",
+               used_signin: list | None = None) -> tuple[float | None, int]:
+    """Download + encode into dst atomically. Returns (gain_db, duration_s).
+    If the YouTube sign-in was needed, its reason is appended to used_signin."""
+    used_signin = used_signin if used_signin is not None else []
     dst.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="tm-") as td:
         td = Path(td)
-        src = download_audio(video_id, td, cookies_file)
+        try:
+            # Anonymous first; the YouTube sign-in is only used when YouTube demands it,
+            # so the account is barely touched.
+            src = download_audio(video_id, td)
+        except (AgeRestricted, BotCheck) as e:
+            if not cookies_file:
+                raise
+            for leftover in td.glob("src.*"):
+                leftover.unlink()
+            try:
+                src = download_audio(video_id, td, cookies_file)
+            except AudioError as e2:
+                e2.with_signin = True  # the sign-in didn't help: probably expired
+                raise
+            used_signin.append(type(e).kind)
         gain = gain_for(measure_lufs(src), target_lufs) if level else None
         tmp = td / "out.mp3"
         encode_mp3(src, tmp, title, artist, album, bitrate, gain)

@@ -13,6 +13,9 @@ from difflib import SequenceMatcher
 BAD_WORDS = ("live", "remix", "cover", "karaoke", "instrumental", "sped up", "slowed", "nightcore",
              "8d", "reverb", "acoustic", "demo", "tribute", "lyrics video", "1 hour", "loop")
 
+# Censored versions. Checked on the raw title, because norm() strips "(... Edit)" parentheticals.
+CLEAN_WORDS = ("clean", "radio edit", "radio version", "edited", "censored", "clean version", "explicit removed")
+
 SONG_THRESHOLD = 0.62
 VIDEO_THRESHOLD = 0.72
 
@@ -25,6 +28,7 @@ class Candidate:
     duration_s: int
     kind: str  # "song" or "video"
     score: float = 0.0
+    explicit: bool | None = None  # YouTube Music's "E" badge; None = unknown (videos)
 
 
 def norm(s: str) -> str:
@@ -48,7 +52,12 @@ def _sim(a: str, b: str) -> float:
     return r
 
 
-def score(track_title: str, track_artists: list[str], track_dur: int, c: Candidate) -> float:
+def _has_word(w: str, text: str) -> bool:
+    return re.search(rf"\b{re.escape(w)}\b", text) is not None
+
+
+def score(track_title: str, track_artists: list[str], track_dur: int, c: Candidate,
+          explicit: bool | None = None) -> float:
     # duration: hard reject if way off
     d = abs((c.duration_s or 0) - track_dur)
     limit = max(10, 0.08 * track_dur)
@@ -70,6 +79,12 @@ def score(track_title: str, track_artists: list[str], track_dur: int, c: Candida
     for w in BAD_WORDS:
         if re.search(rf"\b{re.escape(w)}\b", ct) and not re.search(rf"\b{re.escape(w)}\b", lt):
             pen += 0.3
+    # Never trade the explicit original for a clean/radio edit.
+    raw_t, raw_c = (track_title or "").lower(), (c.title or "").lower()
+    if any(_has_word(w, raw_c) and not _has_word(w, raw_t) for w in CLEAN_WORDS):
+        pen += 0.5
+    if explicit is True and c.explicit is False:
+        pen += 0.5
     return round(0.45 * title_s + 0.30 * artist_s + 0.25 * dur_s - pen, 4)
 
 
@@ -80,7 +95,8 @@ def _cands(results: list[dict], kind: str) -> list[Candidate]:
         if not vid:
             continue
         out.append(Candidate(vid, r.get("title", ""), [a.get("name", "") for a in r.get("artists") or []],
-                             int(r.get("duration_seconds") or 0), kind))
+                             int(r.get("duration_seconds") or 0), kind,
+                             explicit=r.get("isExplicit") if kind == "song" else None))
     return out
 
 
@@ -91,7 +107,8 @@ class Matcher:
             ytm = YTMusic()
         self.ytm = ytm
 
-    def find(self, title: str, artists: list[str], duration_s: int, isrc: str = "") -> Candidate | None:
+    def find(self, title: str, artists: list[str], duration_s: int, isrc: str = "",
+             explicit: bool | None = None) -> Candidate | None:
         query = f"{artists[0] if artists else ''} {title}".strip()
         pools: list[tuple[list[Candidate], float]] = []
         if isrc:
@@ -103,7 +120,7 @@ class Matcher:
         best: Candidate | None = None
         for cands, thr in pools:
             for c in cands:
-                c.score = score(title, artists, duration_s, c)
+                c.score = score(title, artists, duration_s, c, explicit)
                 if c.score >= thr and (best is None or c.score > best.score):
                     best = c
             if best and best.score >= 0.85:
@@ -111,7 +128,7 @@ class Matcher:
         if best:
             return best
         for c in _cands(self.ytm.search(query, filter="videos", limit=10), "video"):
-            c.score = score(title, artists, duration_s, c)
+            c.score = score(title, artists, duration_s, c, explicit)
             if c.score >= VIDEO_THRESHOLD and (best is None or c.score > best.score):
                 best = c
         return best

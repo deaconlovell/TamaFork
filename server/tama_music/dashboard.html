@@ -85,6 +85,48 @@
   .fail .title { color: #f0b3a8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .fail .title .artist { display: inline; }
   .fail .err { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .help { margin-top: 16px; }
+  .help-head { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+  .help-head h2 { margin: 0; }
+  .help-head .sub { flex-basis: 100%; margin-top: -4px; }
+  .signin { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 14px;
+    border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); }
+  .signin.missing, .signin.expired { border-color: #6b5524; background: #2a2314; }
+  .signin .txt { flex: 1; min-width: 220px; }
+  .signin .txt b { display: block; }
+  .signin .txt span { color: var(--muted); font-size: 13px; }
+  button, .btn { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+    padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; text-decoration: none; white-space: nowrap; }
+  button:hover, .btn:hover { border-color: var(--muted); }
+  button.primary { background: var(--red2); border-color: var(--red); color: #fff; font-weight: 600; }
+  button.primary:hover { background: var(--red); }
+  button:disabled { opacity: .5; cursor: default; }
+  .prob { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; padding: 12px 6px; border-top: 1px solid var(--line); }
+  .prob:first-child { border-top: 0; }
+  .prob .top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .prob .meta { min-width: 0; flex: 1; }
+  .prob .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prob .artist { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prob .err { color: var(--dim); font-size: 12px; }
+  .prob .acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .prob .acts input, .fixform input { flex: 1 1 240px; min-width: 0; background: var(--bg); color: var(--text);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 13px; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    padding: 2px 7px; border-radius: 999px; background: var(--panel2); color: var(--muted); border: 1px solid var(--line); flex: none; }
+  .tag.age { color: var(--amber); border-color: #6b5524; }
+  .tag.no_match { color: var(--blue); border-color: #2f4b5c; }
+  .tag.unavailable, .tag.other, .tag.bot { color: #f0b3a8; border-color: #6b2c24; }
+  .tag.ok { color: var(--leaf); border-color: #45592a; }
+  .e { display: inline-block; font-size: 10px; font-weight: 800; background: var(--muted); color: var(--bg);
+    border-radius: 3px; padding: 0 4px; margin-left: 6px; vertical-align: 2px; }
+  .msg { font-size: 13px; }
+  .msg.good { color: var(--leaf); } .msg.bad { color: #f0b3a8; }
+  .fixform { display: none; gap: 8px; flex-wrap: wrap; align-items: center; padding: 12px 14px; margin-bottom: 14px;
+    border-radius: 10px; border: 1px solid var(--blue); background: #17222a; }
+  .fixform .txt { flex-basis: 100%; font-size: 14px; }
+  .wrong { background: none; border: 0; color: var(--dim); font-size: 12px; padding: 0; text-decoration: underline; cursor: pointer; }
+  .wrong:hover { color: var(--text); }
+  .kinds { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
   footer { margin-top: 26px; color: var(--dim); font-size: 12px; text-align: center; }
   footer a { color: var(--muted); }
 </style>
@@ -133,7 +175,7 @@
     <div class="card stat"><div class="label">Playlists</div><div class="value" id="playlists">–</div><div class="note">your own playlists</div></div>
     <div class="card stat"><div class="label">Library size</div><div class="value" id="size">–</div><div class="note" id="sizeNote">on the server</div></div>
     <div class="card stat"><div class="label">This run</div><div class="value" id="thisRun">–</div><div class="note" id="runStarted"></div></div>
-    <div class="card stat" id="failCard"><div class="label">Couldn't match</div><div class="value" id="failed">–</div><div class="note" id="failNote">gave up after 5 tries</div></div>
+    <div class="card stat" id="failCard"><div class="label">Need your help</div><div class="value" id="failed">–</div><div class="note" id="failNote">see below</div></div>
     <div class="card stat"><div class="label">Last sync</div><div class="value txt" id="lastSync">–</div><div class="note" id="lastSyncNote"></div></div>
     <div class="card stat"><div class="label">Next sync</div><div class="value txt" id="nextSync">–</div><div class="note" id="version"></div></div>
   </section>
@@ -142,8 +184,6 @@
     <div class="card">
       <h2>Recently added</h2>
       <div class="list" id="recent"><div class="empty">Nothing yet.</div></div>
-      <h2 style="margin-top:18px">Problems <span class="count" id="failCount"></span></h2>
-      <div class="list" id="failures"><div class="empty">No problems. 🎉</div></div>
     </div>
     <div class="card">
       <h2>Playlists <span class="count" id="plCount"></span></h2>
@@ -159,7 +199,31 @@
     </div>
   </section>
 
-  <footer>Updates every few seconds · files: <a href="manifest.json">manifest.json</a> · <a href="tracks.tsv">tracks.tsv</a> · <a href="playlists/">playlists/</a> · <a href="status.json">status.json</a></footer>
+  <section class="card help" id="help">
+    <div class="help-head">
+      <h2>Needs your help <span class="count" id="probCount"></span></h2>
+      <div class="kinds" id="kinds"></div>
+      <div class="sub">Paste the right YouTube or YouTube Music link and it downloads right away. Songs that just failed
+        once retry by themselves tonight.</div>
+    </div>
+    <div class="fixform" id="fixform">
+      <div class="txt">Replace <b id="fixTitle"></b> with a different YouTube version:</div>
+      <input id="fixUrl" placeholder="Paste a YouTube / YouTube Music link">
+      <a class="btn" id="fixSearch" target="_blank" rel="noopener">Search YouTube Music ↗</a>
+      <button class="primary" id="fixGo">Use this link</button>
+      <button id="fixCancel">Cancel</button>
+      <span class="msg" id="fixMsg"></span>
+    </div>
+    <div class="signin" id="signin">
+      <div class="txt"><b id="signinTitle">YouTube sign-in</b><span id="signinNote">Checking…</span></div>
+      <input type="file" id="signinFile" accept=".txt,text/plain" hidden>
+      <button id="signinBtn">Upload cookies.txt</button>
+      <span class="msg" id="signinMsg"></span>
+    </div>
+    <div id="probs"><div class="empty">No problems. 🎉</div></div>
+  </section>
+
+  <footer>Updates every few seconds · files: <a href="manifest.json">manifest.json</a> · <a href="tracks.tsv">tracks.tsv</a> · <a href="playlists/">playlists/</a> · <a href="status.json">status.json</a> · <a href="problems.json">problems.json</a></footer>
 </div>
 
 <script>
@@ -226,7 +290,7 @@ function renderStatus(s) {
   $("pct").textContent = detected ? (pct >= 99.95 ? "100%" : pct.toFixed(pct < 10 ? 1 : 0) + "%") : "–";
   $("bar").style.width = pct + "%";
   const togo = detected != null ? Math.max(0, detected - ready - (s.failed_total || 0) - (s.skipped_total || 0)) : s.pending;
-  $("togo").textContent = togo != null ? fmtN(togo) + " songs" : "–";
+  $("togo").textContent = togo != null ? fmtN(togo) + (togo === 1 ? " song" : " songs") : "–";
   $("rate").textContent = s.rate_per_hour ? fmtN(Math.round(s.rate_per_hour)) + " songs/hour" : "–";
   $("eta").textContent = s.eta_at && state === "downloading" ? `${fmtWhen(s.eta_at)} (~${fmtDur(s.eta_seconds)})`
                        : (togo === 0 ? "Done ✓" : "–");
@@ -236,11 +300,11 @@ function renderStatus(s) {
   $("sizeNote").textContent = ready ? "avg " + (s.bytes / ready / 1e6).toFixed(1) + " MB per song" : "on the server";
   $("thisRun").textContent = "+" + fmtN(s.downloaded_this_run || 0);
   $("runStarted").textContent = s.run_started ? "started " + fmtWhen(s.run_started) : "";
-  const failed = s.failed_total || 0;
-  $("failed").textContent = fmtN(failed);
-  $("failCard").classList.toggle("bad", failed > 0);
-  $("failNote").textContent = (s.failed_this_run ? s.failed_this_run + " retrying · " : "") + "gave up after 5 tries" +
-                              (s.skipped_total ? ` · ${s.skipped_total} skipped` : "");
+  if (!problemsLoaded) {
+    const failed = s.failed_total || 0;
+    $("failed").textContent = fmtN(failed);
+    $("failCard").classList.toggle("bad", failed > 0);
+  }
   $("lastSync").textContent = s.last_sync ? fmtWhen(s.last_sync) : (state === "downloading" ? "First run" : "–");
   $("lastSyncNote").textContent = s.last_result ? `+${s.last_result.downloaded} new, −${s.last_result.removed} removed` : "";
   $("nextSync").textContent = state === "downloading" || state === "checking" ? "After this run" : fmtWhen(s.next_sync);
@@ -263,17 +327,12 @@ function renderStatus(s) {
     $("recent").innerHTML = rec.length ? rec.map(r => `
     <div class="row">${artDiv(r.album_id)}
       <div class="meta"><div class="title">${esc(r.title)}</div><div class="artist">${esc(r.artist)}</div></div>
-      <div class="side">${esc(fmtAgo(r.at))}<br>${r.gain_db != null ? (r.gain_db > 0 ? "+" : "") + r.gain_db + " dB" : ""}</div>
+      <div class="side">${esc(fmtAgo(r.at))}<br>${r.gain_db != null ? (r.gain_db > 0 ? "+" : "") + r.gain_db + " dB" : ""}
+        ${r.id ? `<br><button class="wrong" data-wrong="${esc(r.id)}" data-label="${esc(r.title + " — " + r.artist)}">Wrong song?</button>` : ""}</div>
     </div>`).join("") : `<div class="empty">Nothing yet.</div>`;
 
-  const fails = s.recent_failures || [];
-  $("failCount").textContent = fails.length ? "(recent " + fails.length + ")" : "";
-  $("failures").innerHTML = fails.length ? fails.map(f => `
-    <div class="row fail">
-      <div class="meta"><div class="title">${esc(f.title)} <span class="artist">— ${esc(f.artist)}</span></div>
-        <div class="err" title="${esc(f.error)}">${esc(f.error)} · id ${esc(f.id)}</div></div>
-      <div class="side">${f.gave_up ? "gave up" : "try " + f.attempts + "/5"}<br>${esc(fmtAgo(f.at))}</div>
-    </div>`).join("") : `<div class="empty">No problems. 🎉</div>`;
+  lastStatus = s;
+  if (!problemsLoaded) renderProblemsFromStatus(s);
 }
 
 function renderPlaylists() {
@@ -297,6 +356,156 @@ function renderPlaylists() {
   }).join("") : `<div class="empty">${playlists.length ? "No match." : "No playlists yet."}</div>`;
 }
 
+// ---------- Needs your help ----------
+const KIND = { no_match: "No match", age: "Age-restricted", bot: "YouTube bot check",
+               unavailable: "Video unavailable", other: "Error" };
+let lastStatus = null, problemsLoaded = false, problems = null;
+const drafts = {};   // id -> link typed but not sent yet (survives re-renders)
+const ytSearch = (title, artist) => "https://music.youtube.com/search?q=" + encodeURIComponent(`${artist} ${title}`);
+
+async function api(path, body, raw = false) {
+  const r = await fetch("api/" + path, { method: "POST", headers: { "Content-Type": raw ? "text/plain" : "application/json" },
+                                         body: raw ? body : JSON.stringify(body) });
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(j.error || (r.status === 404 || r.status === 502 ? "The server's fix-it service isn't running yet" : "Error " + r.status));
+  return j;
+}
+
+function renderSignin(si, needAge) {
+  const box = $("signin"), st = (si && si.state) || "missing";
+  box.className = "signin " + st;
+  const t = { missing: "No YouTube sign-in yet", unused: "YouTube sign-in uploaded",
+              ok: "YouTube sign-in working ✓", expired: "YouTube sign-in expired" }[st] || "YouTube sign-in";
+  $("signinTitle").textContent = t;
+  $("signinNote").textContent = {
+    missing: needAge ? `${needAge} age-restricted song${needAge > 1 ? "s are" : " is"} waiting for it. Upload the cookies.txt you exported.`
+                     : "Only needed for age-restricted songs. Upload the cookies.txt you exported.",
+    unused: `Uploaded ${fmtWhen(si.uploaded)}. Only used when YouTube asks for it.`,
+    ok: `Last used ${fmtWhen(si.last_used)} · uploaded ${fmtWhen(si.uploaded)}`,
+    expired: "YouTube stopped accepting it. Export a fresh cookies.txt and upload it here.",
+  }[st] || "";
+  $("signinBtn").textContent = st === "missing" ? "Upload cookies.txt" : "Replace cookies.txt";
+  $("signinBtn").className = st === "missing" || st === "expired" ? "primary" : "";
+}
+
+function probHTML(p) {
+  const kind = p.status === "ok" ? "ok" : (p.kind || "other");
+  const label = p.status === "ok" ? "Fixed" : (KIND[kind] || kind);
+  let state = "";
+  if (p.working) state = `<span class="msg">${p.working === "downloading" ? "Downloading…" : "Queued…"}</span>`;
+  else if (p.result) state = `<span class="msg ${p.result.ok ? "good" : "bad"}">${p.result.ok ? "✓ " : "✗ "}${esc(p.result.msg)}</span>`;
+  const hint = p.status === "ok" ? "" : kind === "age" ? "Waits for the YouTube sign-in, or paste a different link."
+             : kind === "no_match" ? "Find the right version and paste its link."
+             : p.gave_up ? "" : `Retries tonight (try ${p.attempts}/5).`;
+  const busy = !!p.working;
+  return `<div class="prob" data-id="${esc(p.id)}">
+    <div class="top">${artDiv(p.album_id)}
+      <div class="meta"><div class="title">${esc(p.title)}${p.explicit ? '<span class="e">E</span>' : ""}</div>
+        <div class="artist">${esc(p.artist)}${p.album ? " · " + esc(p.album) : ""}</div></div>
+      <span class="tag ${kind}">${esc(label)}</span>
+    </div>
+    ${p.status !== "ok" ? `<div class="err">${esc(p.error || "")}${hint ? " · " + esc(hint) : ""}</div>` : ""}
+    <div class="acts">
+      ${p.status !== "ok" ? `<input data-url placeholder="Paste a YouTube / YouTube Music link" value="${esc(drafts[p.id] || "")}" ${busy ? "disabled" : ""}>
+      <button class="primary" data-act="link" ${busy ? "disabled" : ""}>Use link</button>` : ""}
+      <a class="btn" href="${ytSearch(p.title, p.artist)}" target="_blank" rel="noopener">Search ↗</a>
+      <a class="btn" href="https://open.spotify.com/track/${encodeURIComponent(p.id)}" target="_blank" rel="noopener">Spotify ↗</a>
+      ${p.status !== "ok" ? `<button data-act="retry" ${busy ? "disabled" : ""}>Retry</button>
+      <button data-act="skip" ${busy ? "disabled" : ""}>Skip song</button>` : ""}
+      ${state}
+    </div></div>`;
+}
+
+function renderProblems(pr) {
+  problems = pr;
+  const items = pr.items || [];
+  const open = items.filter(i => i.status !== "ok");
+  $("failed").textContent = fmtN(pr.count ?? open.length);
+  $("failCard").classList.toggle("bad", (pr.count ?? open.length) > 0);
+  const bk = pr.by_kind || {};
+  $("failNote").textContent = Object.keys(bk).length ? Object.entries(bk).map(([k, n]) => `${n} ${(KIND[k] || k).toLowerCase()}`).join(" · ") : "nothing to fix";
+  $("probCount").textContent = open.length ? "(" + open.length + ")" : "";
+  $("kinds").innerHTML = Object.entries(bk).map(([k, n]) => `<span class="tag ${k}">${n} ${esc(KIND[k] || k)}</span>`).join("");
+  renderSignin(pr.signin, bk.age || 0);
+  // don't wipe what the person is typing
+  const box = $("probs");
+  if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+  box.innerHTML = items.length ? items.map(probHTML).join("") : `<div class="empty">No problems. 🎉</div>`;
+}
+
+function renderProblemsFromStatus(s) {   // older server without problems.json
+  const fails = s.recent_failures || [];
+  $("probs").innerHTML = fails.length ? fails.map(f => probHTML({ ...f, kind: f.kind || "other", status: "failed" })).join("")
+                                      : `<div class="empty">No problems. 🎉</div>`;
+}
+
+$("probs").addEventListener("input", e => {
+  const row = e.target.closest(".prob"); if (row && e.target.matches("[data-url]")) drafts[row.dataset.id] = e.target.value;
+});
+$("probs").addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.matches("[data-url]")) e.target.closest(".prob").querySelector('[data-act="link"]').click();
+});
+$("probs").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const row = b.closest(".prob"), id = row.dataset.id, act = b.dataset.act;
+  const show = (txt, ok) => {
+    let m = row.querySelector(".msg"); if (!m) { m = document.createElement("span"); row.querySelector(".acts").append(m); }
+    m.className = "msg " + (ok ? "good" : "bad"); m.textContent = txt;
+  };
+  try {
+    if (act === "link") {
+      const url = row.querySelector("[data-url]").value.trim();
+      if (!url) { show("Paste a link first", false); return; }
+      b.disabled = true;
+      await api("link", { id, url }); delete drafts[id]; show("Queued…", true);
+    } else if (act === "retry") { b.disabled = true; await api("retry", { id }); show("Queued…", true); }
+    else if (act === "skip") {
+      if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Really skip?"; return; }
+      b.disabled = true; await api("skip", { id }); show("Skipped", true);
+    }
+    document.activeElement.blur(); setTimeout(tickProblems, 800);
+  } catch (err) { b.disabled = false; show(err.message, false); }
+});
+
+$("signinBtn").addEventListener("click", () => $("signinFile").click());
+$("signinFile").addEventListener("change", async () => {
+  const f = $("signinFile").files[0]; if (!f) return;
+  const m = $("signinMsg"); m.className = "msg"; m.textContent = "Uploading…";
+  try {
+    const r = await api("signin", await f.text(), true);
+    m.className = "msg good"; m.textContent = r.retrying ? `✓ Saved. Retrying ${r.retrying} song${r.retrying > 1 ? "s" : ""} now.` : "✓ Saved.";
+    setTimeout(tickProblems, 800);
+  } catch (err) { m.className = "msg bad"; m.textContent = err.message; }
+  $("signinFile").value = "";
+});
+
+// "Wrong song?" on recently added
+let fixId = null;
+$("recent").addEventListener("click", e => {
+  const b = e.target.closest("[data-wrong]"); if (!b) return;
+  fixId = b.dataset.wrong;
+  $("fixTitle").textContent = b.dataset.label;
+  $("fixSearch").href = "https://music.youtube.com/search?q=" + encodeURIComponent(b.dataset.label.replace(" — ", " "));
+  $("fixUrl").value = ""; $("fixMsg").textContent = "";
+  $("fixform").style.display = "flex";
+  $("help").scrollIntoView({ behavior: "smooth" }); $("fixUrl").focus();
+});
+$("fixCancel").addEventListener("click", () => { $("fixform").style.display = "none"; fixId = null; });
+$("fixUrl").addEventListener("keydown", e => { if (e.key === "Enter") $("fixGo").click(); });
+$("fixGo").addEventListener("click", async () => {
+  const m = $("fixMsg");
+  try {
+    await api("link", { id: fixId, url: $("fixUrl").value.trim() });
+    m.className = "msg good"; m.textContent = "✓ Queued: it'll replace the current file in a moment.";
+    setTimeout(() => { $("fixform").style.display = "none"; }, 2500); setTimeout(tickProblems, 800);
+  } catch (err) { m.className = "msg bad"; m.textContent = err.message; }
+});
+
+async function tickProblems() {
+  try { renderProblems(await getJSON("problems.json")); problemsLoaded = true; }
+  catch (e) { if (!problemsLoaded && lastStatus) renderProblemsFromStatus(lastStatus); }
+}
+
 async function tick() {
   try { renderStatus(await getJSON("status.json")); }
   catch (e) { $("state").textContent = "Can't reach server"; $("pill").className = "pill error"; }
@@ -306,8 +515,9 @@ async function tickPlaylists() {
 }
 $("plFilter").addEventListener("input", renderPlaylists);
 $("plSort").addEventListener("change", renderPlaylists);
-tick(); tickPlaylists();
+tick(); tickPlaylists(); tickProblems();
 setInterval(tick, 5000);
+setInterval(tickProblems, 5000);
 setInterval(tickPlaylists, 30000);
 </script>
 </body>

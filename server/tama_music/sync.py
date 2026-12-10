@@ -13,7 +13,7 @@ from pathlib import Path
 import requests
 
 from . import art as artmod
-from .audio import AudioError, crc32_of, make_track
+from .audio import AudioError, NoMatch, crc32_of, make_track
 from .config import Config
 from .matcher import Matcher
 from .publish import _atomic_write, publish, track_rel_path
@@ -116,6 +116,9 @@ def from_cache(cache: dict):
     return tracks, playlists
 
 
+EXPLICIT_REFRESH_PER_RUN = 25
+
+
 def fetch_wanted(cfg: Config, sp: Spotify, cache: dict | None = None):
     """Returns (tracks_by_id, playlists[(name, snapshot, [ids])]).
 
@@ -130,13 +133,18 @@ def fetch_wanted(cfg: Config, sp: Spotify, cache: dict | None = None):
     playlists = []
     new_pl, order = {}, []
     fetched = reused = 0
+    explicit_budget = EXPLICIT_REFRESH_PER_RUN
     for p in sp.my_playlists(cfg.include_collaborative):
         if p["name"].lower() in excluded:
             log.info("skip playlist (excluded): %s", p["name"])
             continue
         pid, snap = p["id"], p.get("snapshot_id", "")
         prev = old_pl.get(pid)
-        if prev and snap and prev.get("snapshot") == snap and all(i in old_tracks for i in prev["ids"]):
+        same = bool(prev and snap and prev.get("snapshot") == snap and all(i in old_tracks for i in prev["ids"]))
+        if same and explicit_budget > 0 and any(old_tracks[i].get("explicit") is None for i in prev["ids"]):
+            same = False  # cached before we stored the explicit flag: refresh a few playlists per run
+            explicit_budget -= 1
+        if same:
             ids = list(prev["ids"])
             for i in ids:
                 tracks.setdefault(i, Track(**old_tracks[i]))
@@ -165,16 +173,90 @@ def fetch_wanted(cfg: Config, sp: Spotify, cache: dict | None = None):
     return tracks, playlists
 
 
+def track_from_row(r) -> Track:
+    ex = r["explicit"] if "explicit" in r.keys() else None
+    return Track(id=r["id"], title=r["title"] or "", artists=(r["artist"] or "").split(", "),
+                 album=r["album"] or "", album_id=r["album_id"] or "", duration_s=r["duration_s"] or 0,
+                 isrc=r["isrc"] or "", art_url=r["art_url"] or "", explicit=None if ex is None else bool(ex))
+
+
 def tracks_from_state(st: State) -> dict:
     """Last resort when Spotify is unavailable and there is no cache: every track we know about."""
-    out = {}
+    return {r["id"]: track_from_row(r) for r in st.all() if r["status"] != "skipped"}
+
+
+def download_one(cfg: Config, st: State, t: Track, matcher, session, yt_id: str | None = None) -> dict:
+    """Match (unless yt_id is given) + download + encode one track and mark it ok. Raises AudioError."""
+    public = cfg.public_dir
+    try:
+        artmod.make_art(t.art_url, t.album_id, public / "art", cfg.art_size, session)
+    except Exception as e:  # art is nice-to-have; never fail a track over it
+        log.warning("art failed for %s: %s", t.album, e)
+    if yt_id:
+        score = 1.0
+    else:
+        cand = matcher.find(t.title, t.artists, t.duration_s, t.isrc, t.explicit)
+        if not cand:
+            raise NoMatch("no good YouTube match")
+        yt_id, score = cand.video_id, cand.score
+    dst = public / track_rel_path(t.id)
+    used: list = []
+    gain, dur = make_track(yt_id, dst, t.title, t.artist, t.album, bitrate=cfg.bitrate,
+                           level=cfg.level_volume, target_lufs=cfg.target_lufs,
+                           cookies_file=cfg.cookies_file, used_signin=used)
+    size = dst.stat().st_size
+    st.mark_ok(t.id, yt_id, score, size, crc32_of(dst), dur, gain)
+    if used:
+        st.set_meta("yt_signin", "ok")
+        st.set_meta("yt_signin_used", _ts(time.time()))
+    return {"yt_id": yt_id, "score": score, "gain": gain, "size": size, "signin": bool(used)}
+
+
+def record_failure(cfg: Config, st: State, tid: str, e: Exception) -> str:
+    """Store why a track failed. Returns the kind (no_match, age, bot, unavailable, other)."""
+    kind = getattr(e, "kind", "other")
+    msg = str(e)
+    give_up = False
+    if kind == "age":
+        give_up = True  # retrying won't help until there's a (working) YouTube sign-in
+        if getattr(e, "with_signin", False):
+            st.set_meta("yt_signin", "expired")
+            msg = "age-restricted, and the YouTube sign-in didn't work (expired?): upload a fresh one"
+        else:
+            msg = "age-restricted: needs a YouTube sign-in (upload one on the dashboard)"
+    elif kind == "bot" and getattr(e, "with_signin", False):
+        st.set_meta("yt_signin", "expired")
+    st.mark_failed(tid, msg if kind != "other" else f"{type(e).__name__}: {msg}", cfg.max_attempts, kind, give_up)
+    return kind
+
+
+def count_rows(st: State, wanted, playlists) -> dict:
+    ok = fail = skip = 0
+    size = 0
     for r in st.all():
-        if r["status"] == "skipped":
+        if r["id"] not in wanted:
             continue
-        out[r["id"]] = Track(id=r["id"], title=r["title"] or "", artists=(r["artist"] or "").split(", "),
-                             album=r["album"] or "", album_id=r["album_id"] or "", duration_s=r["duration_s"] or 0,
-                             isrc=r["isrc"] or "", art_url=r["art_url"] or "")
-    return out
+        if r["status"] == "ok":
+            ok += 1
+            size += r["size"] or 0
+        elif r["status"] == "failed":
+            fail += 1
+        elif r["status"] == "skipped":
+            skip += 1
+    return {"detected": len(wanted), "ready": ok, "failed_total": fail, "skipped_total": skip,
+            "bytes": size, **({} if playlists is None else {"playlists": len(playlists)})}
+
+
+def save_wanted(cfg: Config, wanted) -> None:
+    _atomic_write(cfg.state_dir / "wanted.json", json.dumps(sorted(wanted)))
+
+
+def load_wanted(cfg: Config) -> set | None:
+    p = cfg.state_dir / "wanted.json"
+    try:
+        return set(json.loads(p.read_text())) if p.exists() else None
+    except Exception:
+        return None
 
 
 def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) -> dict:
@@ -185,7 +267,16 @@ def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) 
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         log.warning("another sync is already running")
+        lock.close()
         return {"result": "busy"}
+    try:
+        return _run(cfg, matcher, sp)
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        lock.close()
+
+
+def _run(cfg: Config, matcher, sp) -> dict:
 
     started = time.time()
     status = Status(cfg)
@@ -220,7 +311,10 @@ def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) 
     st.commit()
     log.info("%d unique tracks across %s playlists", len(wanted), "?" if playlists is None else len(playlists))
 
+    save_wanted(cfg, wanted)
+    from . import fixes
     public = cfg.public_dir
+    signin_mtime = Path(cfg.cookies_file).stat().st_mtime if cfg.cookies_file else 0
     queue = []
     for tid in wanted:
         row = st.get(tid)
@@ -236,6 +330,10 @@ def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) 
         if ov and row["status"] in ("failed", "skipped"):
             st.reset(tid)
             row = st.get(tid)
+        if (row["status"] == "failed" and row["error_kind"] in ("age", "bot")
+                and signin_mtime > (row["updated"] or 0)):
+            st.reset(tid)          # a (new) YouTube sign-in was uploaded since it failed
+            row = st.get(tid)
         if row["status"] == "ok" and f.exists():
             continue
         if row["status"] in ("failed", "skipped"):
@@ -250,20 +348,7 @@ def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) 
     log.info("%d tracks to download (this run: up to %d)", len(queue), limit)
 
     def counts() -> dict:
-        ok = fail = skip = 0
-        size = 0
-        for r in st.all():
-            if r["id"] not in wanted:
-                continue
-            if r["status"] == "ok":
-                ok += 1
-                size += r["size"] or 0
-            elif r["status"] == "failed":
-                fail += 1
-            elif r["status"] == "skipped":
-                skip += 1
-        return {"detected": len(wanted), "ready": ok, "failed_total": fail, "skipped_total": skip,
-                "bytes": size, **({} if playlists is None else {"playlists": len(playlists)})}
+        return count_rows(st, wanted, playlists)
 
     def do_publish(final: bool):
         rows = {}
@@ -273,6 +358,7 @@ def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) 
                 rows[tid] = r
         return publish(public, rows, playlists, cfg.art_size)
 
+    fixes.write_problems(cfg, st, wanted)
     manifest = do_publish(final=False)  # manifest right away, so the dashboard has playlists from minute one
     c = counts()  # before this run's downloads; during the run ready = c["ready"] + done
     loop_start = time.time()
@@ -283,40 +369,33 @@ def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) 
     for n, tid in enumerate(queue[:limit], 1):
         t = wanted[tid]
         status.write(current={"artist": t.artist, "title": t.title, "album_id": t.album_id, "n": n, "of": limit})
+        row = st.get(tid)
+        if row["status"] == "ok" and (public / track_rel_path(tid)).exists():
+            continue  # fixed from the dashboard meanwhile
+        ov = load_overrides(cfg).get(tid)  # re-read: links pasted on the dashboard apply right away
+        if ov == "skip":
+            st.mark_skipped(tid, "override: skip")
+            continue
         try:
-            try:
-                artmod.make_art(t.art_url, t.album_id, public / "art", cfg.art_size, session)
-            except Exception as e:  # art is nice-to-have; never fail a track over it
-                log.warning("art failed for %s: %s", t.album, e)
-            ov = overrides.get(tid)
-            if ov:
-                yt_id, score = ov, 1.0
-            else:
-                cand = matcher.find(t.title, t.artists, t.duration_s, t.isrc)
-                if not cand:
-                    raise AudioError("no good YouTube match")
-                yt_id, score = cand.video_id, cand.score
-            dst = public / track_rel_path(tid)
-            gain, dur = make_track(yt_id, dst, t.title, t.artist, t.album, bitrate=cfg.bitrate,
-                                   level=cfg.level_volume, target_lufs=cfg.target_lufs,
-                                   cookies_file=cfg.cookies_file)
-            size = dst.stat().st_size
-            st.mark_ok(tid, yt_id, score, size, crc32_of(dst), dur, gain)
+            res = download_one(cfg, st, t, matcher, session, yt_id=ov or None)
             done += 1
-            ready_bytes += size
-            status.recent.appendleft({"artist": t.artist, "title": t.title, "album": t.album,
+            ready_bytes += res["size"]
+            gain, score = res["gain"], res["score"]
+            status.recent.appendleft({"id": tid, "artist": t.artist, "title": t.title, "album": t.album,
                                       "album_id": t.album_id, "score": round(score, 2),
                                       "gain_db": None if gain is None else round(gain, 1),
-                                      "at": _ts(time.time())})
-            log.info("[%d/%d] ok   %s — %s (yt %s, score %.2f)", n, limit, t.artist, t.title, yt_id, score)
+                                      "signin": res["signin"], "at": _ts(time.time())})
+            log.info("[%d/%d] ok   %s — %s (yt %s, score %.2f%s)", n, limit, t.artist, t.title, res["yt_id"],
+                     score, ", used YouTube sign-in" if res["signin"] else "")
         except Exception as e:
             failed += 1
-            st.mark_failed(tid, f"{type(e).__name__}: {e}", cfg.max_attempts)
+            kind = record_failure(cfg, st, tid, e)
             row = st.get(tid)
-            status.failures.appendleft({"artist": t.artist, "title": t.title, "id": tid,
-                                        "error": str(e)[:160], "attempts": row["attempts"],
+            status.failures.appendleft({"artist": t.artist, "title": t.title, "id": tid, "kind": kind,
+                                        "error": (row["last_error"] or str(e))[:160], "attempts": row["attempts"],
                                         "gave_up": row["status"] == "failed", "at": _ts(time.time())})
-            log.warning("[%d/%d] FAIL %s — %s: %s", n, limit, t.artist, t.title, e)
+            log.warning("[%d/%d] FAIL %s — %s: [%s] %s", n, limit, t.artist, t.title, kind, e)
+            fixes.write_problems(cfg, st, wanted)
 
         elapsed = max(1.0, time.time() - loop_start)
         rate = n / elapsed * 3600
@@ -358,5 +437,6 @@ def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) 
     status.write(state="idle", current=None, pending=max(0, len(queue) - limit), eta_seconds=None, eta_at=None,
                  last_sync=_ts(finished), last_result=summary, manifest_version=manifest["version"],
                  next_sync=_ts(nxt), removed_this_run=removed, **counts())
+    fixes.write_problems(cfg, st, wanted)
     log.info("done: %s", summary)
     return summary

@@ -41,8 +41,20 @@ class Config:
     delay_seconds: float = field(default_factory=lambda: float(os.environ.get("DOWNLOAD_DELAY_SECONDS", "4")))
     max_attempts: int = field(default_factory=lambda: int(os.environ.get("MAX_ATTEMPTS", "5")))
     publish_every: int = field(default_factory=lambda: int(os.environ.get("PUBLISH_EVERY", "100")))
-    # Optional: Netscape cookies file for YouTube if it starts asking "confirm you're not a bot"
-    cookies_file: str = field(default_factory=lambda: os.environ.get("YT_COOKIES_FILE", ""))
+    # YouTube sign-in (Netscape cookies.txt). Only used for age-restricted / bot-check videos.
+    # Default location: config/youtube_cookies.txt (uploaded from the dashboard).
+    cookies_env: str = field(default_factory=lambda: os.environ.get("YT_COOKIES_FILE", ""))
+    api_port: int = field(default_factory=lambda: int(os.environ.get("API_PORT", "8485")))
+
+    @property
+    def cookies_path(self) -> Path:
+        return Path(self.cookies_env) if self.cookies_env else self.config_dir / "youtube_cookies.txt"
+
+    @property
+    def cookies_file(self) -> str:
+        """Path if a sign-in file exists right now (checked every time, so an upload takes effect at once)."""
+        p = self.cookies_path
+        return str(p) if p.exists() and p.stat().st_size > 0 else ""
 
     @property
     def config_dir(self) -> Path:
