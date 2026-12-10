@@ -111,7 +111,8 @@ def test_full_run_and_union_gc(cfg):
     assert r["downloaded"] == 3 and r["failed"] == 0
     pub = cfg.public_dir
     man = json.loads((pub / "manifest.json").read_text())
-    assert man["version"] == 1 and man["tracks"]["count"] == 3
+    assert man["tracks"]["count"] == 3
+    v1 = man["version"]
     lines = (pub / "tracks.tsv").read_text().splitlines()
     assert lines[0].startswith("#id") and len(lines) == 4
     ids = [l.split("\t")[0] for l in lines[1:]]
@@ -120,18 +121,24 @@ def test_full_run_and_union_gc(cfg):
     assert gain > 5  # quiet source got boosted
     assert (pub / "playlists" / "tree-sap.m3u").read_text().count(".mp3") == 3
     assert (pub / "art" / "alb1.565").stat().st_size == 120 * 120 * 2
+    stj = json.loads((pub / "status.json").read_text())
+    assert stj["state"] == "idle" and stj["detected"] == 3 and stj["ready"] == 3 and stj["playlists"] == 2
+    assert len(stj["recent"]) == 3 and stj["next_sync"] and stj["last_sync"]
+    assert (pub / "index.html").exists()
+    pls = json.loads((pub / "playlists.json").read_text())
+    assert {p["name"]: (p["count"], p["total"]) for p in pls} == {"Tree Sap": (3, 3), "Chill": (1, 1)}
     mp3 = pub / lines[1].split("\t")[1]
     assert mp3.exists() and audio.crc32_of(mp3) == lines[1].split("\t")[3]
 
     # second run, nothing changed: no downloads, version unchanged
     r = sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=sp)
     assert r["downloaded"] == 0
-    assert json.loads((pub / "manifest.json").read_text())["version"] == 1
+    assert json.loads((pub / "manifest.json").read_text())["version"] == v1
 
     # c removed from Tree Sap -> deleted. b removed from Tree Sap but still in Chill -> kept.
     sp.pl["Tree Sap"] = [a]
     r = sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=sp)
-    assert r["removed"] == 1 and r["tracks"] == 2 and r["version"] == 2
+    assert r["removed"] == 1 and r["tracks"] == 2 and r["version"] == v1 + 1
     assert not (pub / "tracks" / c.id[:2].lower() / f"{c.id}.mp3").exists()
     assert (pub / "tracks" / b.id[:2].lower() / f"{b.id}.mp3").exists()
 
@@ -142,6 +149,9 @@ def test_override_skip_and_failure(cfg, monkeypatch):
     (cfg.config_dir / "overrides.json").write_text(json.dumps({a.id: "skip"}))
     r = sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=FakeSpotify({"P": [a, b]}))
     assert r["downloaded"] == 0 and r["failed"] == 1 and r["tracks"] == 0
+    stj = json.loads((cfg.public_dir / "status.json").read_text())
+    assert stj["skipped_total"] == 1 and stj["recent_failures"][0]["title"] == "Nothing Matches"
+    assert stj["recent_failures"][0]["gave_up"] is False
 
 
 def test_spotify_item_shape_both_versions():
