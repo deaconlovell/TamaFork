@@ -726,7 +726,12 @@ struct CycleScreen : Screen {
           int ly = y + 26 + i * 22;
           int icon = p[i].item >= PAT_FEELING ? CKI_FACE0 + p[i].item - PAT_FEELING : CK_ITEMS[p[i].item].icon;
           drawCkIcon(g, icon, x + 24, ly + 9);
-          wrapText(g, x + 44, ly + 5, w - 52, 11, INK, patternName(p[i]), 1, false);
+          int sw = 0;
+          if (patternStrength(p[i], buf, sizeof buf)) {   // how bad it usually gets
+            sw = textW(buf, 1) + 6;
+            textRight(g, x + w - 10, ly + 5, 1, c565(190, 40, 100), buf);
+          }
+          wrapText(g, x + 44, ly + 5, w - 52 - sw, 11, INK, patternName(p[i]), 1, false);
         }
         break;
       }
@@ -756,7 +761,12 @@ struct CycleScreen : Screen {
           int ly = y + 28 + i * 30;
           int icon = p[i].item >= PAT_FEELING ? CKI_FACE0 + p[i].item - PAT_FEELING : CK_ITEMS[p[i].item].icon;
           drawCkIcon(g, icon, x + 22, ly + 13);
-          wrapText(g, x + 42, ly + 2, w - 48, 11, INK, patternName(p[i]), 1, false);
+          int sw = 0;
+          if (patternStrength(p[i], buf, sizeof buf)) {   // how bad it usually gets
+            sw = textW(buf, 1) + 6;
+            textRight(g, x + w - 10, ly + 2, 1, c565(190, 40, 100), buf);
+          }
+          wrapText(g, x + 42, ly + 2, w - 48 - sw, 11, INK, patternName(p[i]), 1, false);
           patternWhen(p[i], buf, sizeof buf);
           textAt(g, x + 42, ly + 14, 1, INK_SOFT, buf);
           snprintf(buf, sizeof buf, "%d/%d", p[i].hits, p[i].of);

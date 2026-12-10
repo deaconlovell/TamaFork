@@ -1198,7 +1198,9 @@ static void seedCycles(int32_t lastStart, int cycles, int len, int32_t upTo) {
       ckSet(c, CK_HEADACHE, true);
       ckSet(c, CK_LOW, true);
     }
-    checkinPut(d, c);
+    CheckInMore m = {};
+    if (cd == len - 3) ckDetail(m, CK_LOW, true)->sev = 3;   // strongly
+    checkinPut(d, c, &m);
   }
 }
 
@@ -1231,6 +1233,51 @@ static void seedPms(int32_t today) {
     checkinPut(d, c);
   }
 }
+// Strengths (the follow-up answers): cramps come on many days, mildly (2 of 10), so their being there
+// says little; but 8 of 10 cramps come only on the period's first two days and the day before it.
+// Today's 8/10 cramps say the period is close; the same cramps at 2/10 don't move the dates.
+static void testStrengths(int32_t today) {
+  checkinClearAll();
+  int32_t start = today - 18;                    // cycle day 19
+  auto put = [](int32_t d, int flow, int sev) {
+    CheckIn c = {};
+    c.flow = flow;
+    CheckInMore m = {};
+    if (sev) {
+      c.cats |= 1UL << CK_CAT_PAIN;
+      ckSet(c, CK_CRAMPS, true);
+      ckDetail(m, CK_CRAMPS, true)->sev = sev;
+    }
+    checkinPut(d, c, &m);
+  };
+  for (int32_t d = start - 6 * 28; d < today; d++) {
+    int cd = (int)((d - (start - 6 * 28)) % 28);
+    static const uint8_t FLOW[] = {3, 4, 3, 2, 2};
+    int sev = cd < 2 || cd == 27 ? 8 : (cd % 3 == 0 ? 2 : 0);
+    put(d, cd < 5 ? FLOW[cd] : 0, sev);
+  }
+  put(today, 0, 8);
+  CycleInfo i = cycleInfo(today);
+  printf("strong cramps: period in %d (%d-%d), calendar %d\n", i.periodIn, i.periodLo, i.periodHi, i.calIn);
+  CHECK(i.calIn == 10 && i.bySymptoms && i.periodIn <= 4);
+  put(today, 0, 2);
+  i = cycleInfo(today);
+  printf("mild cramps: period in %d, calendar %d\n", i.periodIn, i.calIn);
+  CHECK(i.periodIn >= 8);
+  // the pattern knows how bad they get, and when it's worst
+  const Pattern *p;
+  int n = cyclePatterns(today, p);
+  bool found = false;
+  for (int k = 0; k < n; k++) {
+    if (p[k].item != CK_CRAMPS) continue;
+    char t[96], st[16];
+    patternText(p[k], t, sizeof t);
+    printf("pattern: %s: %s\n", patternName(p[k]), t);
+    found = patternStrength(p[k], st, sizeof st) && p[k].sev10 >= 50;
+  }
+  CHECK(found);
+}
+
 static void testSymptomModel(int32_t today) {
   seedPms(today);
   CycleInfo i = cycleInfo(today);
@@ -1247,6 +1294,7 @@ static void testSymptomModel(int32_t today) {
   checkinPut(today - 1, quiet);
   i = cycleInfo(today);
   CHECK(!i.bySymptoms && i.periodIn == 10);
+  testStrengths(today);
 }
 
 static void testCheckinLogic() {

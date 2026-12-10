@@ -36,6 +36,8 @@ CkDetail *ckDetail(CheckInMore &m, int item, bool make);  // nullptr if not ther
 const CkDetail *ckDetail(const CheckInMore &m, int item);
 void ckDetailDrop(CheckInMore &m, int item);
 int ckQBit0(int item, int q);   // the first bit of item's q-th question (one / many kinds)
+int ckScale(int item);          // the item's strength question: 10 (pain dial), 3 (how bad / strong), 0 (none)
+bool ckStrong(int item, int sev);   // 7+ on the dial, or the top of three
 
 void checkinLoad();                                   // at start-up: every saved year into memory
 bool checkinGet(int32_t day, CheckIn &out);           // day = tamaDay(); false (and zeroed) if none
@@ -86,12 +88,15 @@ struct Pattern {
   bool fromEnd;        // counted back from the next period (else from the period start)
   int8_t lo, hi;       // days: from the start (1 = first day) or before the period (1 = the day before)
   uint8_t hits, of;    // cycles it happened in, out of
+  uint8_t sev10;       // its usual strength in those days, x10 (65 = 6.5 of 10, 25 = 2.5 of 3); 0 = not asked
+  uint8_t peak;        // the day in lo..hi it was strongest on average (0 = unknown)
 };
 int cyclePatterns(int32_t today, const Pattern *&out);       // every pattern learned
 int cycleComingUp(int32_t today, Pattern *out, int max);     // patterns due today .. today+3
 const char *patternName(const Pattern &p);                   // "Headache", "Feeling sad"
 void patternText(const Pattern &p, char *buf, int n);        // "2-4 days before your period: 3 of 4 cycles"
 void patternWhen(const Pattern &p, char *buf, int n);        // "2-4 days before period" / "Cycle days 3-5"
+bool patternStrength(const Pattern &p, char *buf, int n);    // "~7/10", "severe", "moderate"; false if unknown
 
 // ------------------------------------------------------------- Attic -> Cycle (spec 12.3, 13.1)
 struct CycleCfg {

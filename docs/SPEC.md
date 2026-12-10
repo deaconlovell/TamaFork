@@ -681,12 +681,18 @@ calendar's guess (a loose bell around its estimate). Signals seen on fewer than 
 as likely any day carries no weight, and one day can only move it so far. When the symptoms move the middle of the
 estimate, it replaces the calendar's (the period range is where 10–90% of the belief lies), the phases follow (ovulation
 a luteal phase before the new end, unless it was seen), and the Next card says "Symptoms; dates said N".
-During a period the model is not used.
+During a period the model is not used. Each item is also a second signal when it was **strong** (7+ on the pain dial,
+or the top of how bad / how strong), so a severe day can point somewhere a mild one doesn't. When the belief has two
+humps, the estimate is its most likely day, and the range shows the doubt.
 
 ### 13.3 Patterns
 For every item and feeling, over the last 6 complete cycles: count the cycles where it happened inside a 3-day window,
 counted both from the period start and back from the next period. A window hit in ≥ 3 cycles and ≥ 60% of them is a
 **pattern** ("Headache 2–4 days before your period: 3 of 4 cycles"). The best window per item is kept.
+
+**Strength** **[CHANGED: Ber, decision 88]**: for items with a strength question, a pattern also learns how strong the item
+usually is in its days and the day it is worst ("Cramps: 1–3 days before your period, usually ~8/10, worst 1 day before").
+The strength shows at the right of the pattern's row in Coming up and Your patterns.
 
 ### 13.4 HUD
 A small copy of the phase ring sits in the HUD between the coins and the time, so people in the know can read the phase.

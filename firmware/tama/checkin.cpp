@@ -59,6 +59,20 @@ int ckQBit0(int item, int q) {
   return b;
 }
 
+int ckScale(int item) {
+  for (int j = 0; j < 4; j++) {
+    uint8_t k = CK_ITEM_QS[item][j];
+    if (k == 0xFF) break;
+    if (CK_QS[k].kind == CKQ_DIAL) return 10;
+    if (CK_QS[k].kind == CKQ_SEV) return 3;
+  }
+  return 0;
+}
+bool ckStrong(int item, int sev) {
+  int s = ckScale(item);
+  return s && sev && (s == 10 ? sev >= 7 : sev >= 3);
+}
+
 void checkinLoad() {
   if (!days) days = (CheckIn *)hal_big_alloc(sizeof(CheckIn) * YEARS * PER_YEAR);
   memset(days, 0, sizeof(CheckIn) * YEARS * PER_YEAR);
@@ -226,17 +240,23 @@ static bool learn(const int *v, int n, int &avg, int &spread) {
 // its estimate). A signal that happens just as often at any time of the cycle carries no weight; one
 // that clusters (acne two days before, egg-white mid-cycle, a low mood in the last week) pulls the
 // estimate toward where it fits. Rare signals (under 3 days seen) are left out.
-static const int SIG = CK_ITEM_COUNT + 5 + 1;     // items, discharge 1..5, spotting
+// items, discharge 1..5, spotting, then each item again when it was strong (7+ of 10, severe, strong):
+// a bad day of cramps can say something a mild one doesn't
+static const int SIG = CK_ITEM_COUNT + 5 + 1 + CK_ITEM_COUNT;
 static const int KB = 46;                         // days before the next period, 1..45 (0 unused)
 static uint16_t sigHit[SIG][KB], sigAll[SIG];      // days a signal was seen, by days-before; in all
 static uint16_t dayObs[KB], dayAll;                // check-ins by days-before; in all
 static float belief[CYCLE_H + 1];
 static bool beliefOk = false;
 
-static bool signalOn(const CheckIn &c, int f) {
+static bool signalOn(const CheckIn &c, const CheckInMore &m, int f) {
   if (f < CK_ITEM_COUNT) return ckHas(c, f);
   if (f < CK_ITEM_COUNT + 5) return c.discharge == f - CK_ITEM_COUNT + 1;
-  return c.flow == 1;
+  if (f == CK_ITEM_COUNT + 5) return c.flow == 1;
+  int it = f - CK_ITEM_COUNT - 6;
+  if (!ckHas(c, it)) return false;
+  const CkDetail *d = ckDetail(m, it);
+  return d && ckStrong(it, d->sev);
 }
 static void learnSignals() {
   memset(sigHit, 0, sizeof sigHit);
@@ -254,8 +274,10 @@ static void learnSignals() {
       if (k >= KB) continue;
       dayObs[k]++;
       dayAll++;
+      CheckInMore m;
+      checkinGetMore(d, m);
       for (int f = 0; f < SIG; f++)
-        if (signalOn(*s, f)) { sigHit[f][k]++; sigAll[f]++; }
+        if (signalOn(*s, m, f)) { sigHit[f][k]++; sigAll[f]++; }
     }
   }
 }
@@ -270,7 +292,7 @@ static float sigRate(int f, int k, float base) {
     h += w * sigHit[f][kk];
     n += w * dayObs[kk];
   }
-  float p = (h + 3 * base) / (n + 3);
+  float p = (h + 2 * base) / (n + 2);
   return p < 0.02f ? 0.02f : p > 0.98f ? 0.98f : p;
 }
 
@@ -299,6 +321,10 @@ static void applySymptoms(CycleInfo &c, int32_t today, int32_t start) {
   for (int j = 0; j < 10 && j < c.cycleDay; j++) {   // the last 10 days of this cycle
     CheckIn *s = slot(today - j);
     if (!s || s->logged != 1) continue;
+    CheckInMore m;
+    checkinGetMore(today - j, m);
+    bool on[SIG];
+    for (int f = 0; f < SIG; f++) { on[f] = use[f] && signalOn(*s, m, f); if (on[f]) clue[f] = true; }
     // how well this day fits being k days before a period, for every k
     float fit[KB];
     for (int k = 1; k < KB; k++) {
@@ -306,13 +332,11 @@ static void applySymptoms(CycleInfo &c, int32_t today, int32_t start) {
       for (int f = 0; f < SIG; f++) {
         if (!use[f]) continue;
         float p = sigRate(f, k, base[f]);
-        bool on = signalOn(*s, f);
-        if (on) clue[f] = true;
-        score += on ? logf(p / base[f]) : logf((1 - p) / (1 - base[f]));
+        score += on[f] ? logf(p / base[f]) : logf((1 - p) / (1 - base[f]));
       }
       if (score > 4) score = 4;    // one day can't decide it all: symptoms come in clumps
       if (score < -4) score = -4;
-      fit[k] = 0.6f * score;
+      fit[k] = 0.8f * score;
     }
     for (int h = 1; h <= CYCLE_H; h++)
       if (h + j < KB && belief[h] > -1e8f) belief[h] += fit[h + j];
@@ -328,7 +352,7 @@ static void applySymptoms(CycleInfo &c, int32_t today, int32_t start) {
   for (int h = 1; h <= CYCLE_H; h++) belief[h] /= sum;
   belief[0] = 0;
   beliefOk = true;
-  // the middle of the belief, and where 10% and 90% of it lie
+  // where 10% and 90% of the belief lie, and its most likely day
   float acc = 0;
   int lo = 1, mid = 1, hi = CYCLE_H;
   bool gotLo = false, gotMid = false;
@@ -338,6 +362,11 @@ static void applySymptoms(CycleInfo &c, int32_t today, int32_t start) {
     if (!gotMid && acc >= 0.5f) { mid = h; gotMid = true; }
     if (acc >= 0.9f) { hi = h; break; }
   }
+  (void)gotMid;
+  // when the belief has two humps (the dates say one thing, a strong sign another) the middle falls
+  // between them on a day neither supports: report the most likely day instead
+  mid = 1;
+  for (int h = 2; h <= CYCLE_H; h++) if (belief[h] > belief[mid]) mid = h;
   float near = 0;
   for (int h = mid - 2; h <= mid + 2; h++) if (h >= 1 && h <= CYCLE_H) near += belief[h];
   c.sure = (int)(near * 100 + 0.5f);
@@ -473,6 +502,31 @@ static uint32_t patVer = 0;
 static uint64_t bitsS[NTHINGS][6], bitsE[NTHINGS][6];
 static uint16_t thingDays[NTHINGS];
 
+// how strong the item usually is in the pattern's days, and the day it peaks
+static void patternSev(Pattern &p, int first, int nc) {
+  int sum[3] = {}, cnt[3] = {};
+  for (int i = first; i < nc; i++) {
+    int L = pStart[i + 1] - pStart[i];
+    for (int w = 0; w < 3; w++) {
+      int v = p.lo + w;                          // days before the period / cycle day
+      int32_t d = p.fromEnd ? pStart[i + 1] - v : pStart[i] + v - 1;
+      if (v > L) continue;
+      CheckIn c;
+      CheckInMore m;
+      if (!checkinGet(d, c) || !ckHas(c, p.item) || !checkinGetMore(d, m)) continue;
+      const CkDetail *e = ckDetail(m, p.item);
+      if (e && e->sev) { sum[w] += e->sev; cnt[w]++; }
+    }
+  }
+  int S = sum[0] + sum[1] + sum[2], C = cnt[0] + cnt[1] + cnt[2];
+  if (!C) return;
+  p.sev10 = (uint8_t)((S * 10 + C / 2) / C);
+  int best = -1;
+  for (int w = 0; w < 3; w++)
+    if (cnt[w] && (best < 0 || sum[w] * cnt[best] > sum[best] * cnt[w])) best = w;
+  p.peak = p.lo + best;
+}
+
 static void computePatterns(int32_t today) {
   nPats = 0;
   findPeriods(today);
@@ -516,7 +570,10 @@ static void computePatterns(int32_t today) {
           best.of = of;
         }
       }
-    if (best.hits >= 3 && best.hits * 10 >= best.of * 6) pats[nPats++] = best;
+    if (best.hits >= 3 && best.hits * 10 >= best.of * 6) {
+      if (t < CK_ITEM_COUNT && ckScale(t)) patternSev(best, first, nc);
+      pats[nPats++] = best;
+    }
   }
 }
 
@@ -562,9 +619,33 @@ void patternWhen(const Pattern &p, char *buf, int n) {
   else snprintf(buf, n, "Cycle days %d-%d", p.lo, p.hi);
 }
 
+bool patternStrength(const Pattern &p, char *buf, int n) {
+  if (!p.sev10 || p.item >= PAT_FEELING) return false;
+  int s = ckScale(p.item);
+  if (s == 10) snprintf(buf, n, "~%d/10", (p.sev10 + 5) / 10);
+  else {
+    int k = (p.sev10 + 5) / 10;
+    k = k < 1 ? 1 : k > 3 ? 3 : k;
+    const char *word = "";
+    for (int j = 0; j < 4; j++) {   // the item's own words: "Mild" .. "Severe" or "A little" .. "Strong"
+      uint8_t q = CK_ITEM_QS[p.item][j];
+      if (q == 0xFF) break;
+      if (CK_QS[q].kind == CKQ_SEV) { word = CK_QS[q].opt[k - 1]; break; }
+    }
+    snprintf(buf, n, "%s", word);
+    if (buf[0] >= 'A' && buf[0] <= 'Z') buf[0] += 32;
+  }
+  return true;
+}
+
 void patternText(const Pattern &p, char *buf, int n) {
   if (p.fromEnd) snprintf(buf, n, "%d-%d days before your period: %d of %d cycles", p.lo, p.hi, p.hits, p.of);
   else snprintf(buf, n, "Cycle days %d-%d: %d of %d cycles", p.lo, p.hi, p.hits, p.of);
+  char st[16];
+  if (!patternStrength(p, st, sizeof st)) return;
+  int l = strlen(buf);
+  if (p.fromEnd) snprintf(buf + l, n - l, ", usually %s, worst %d day%s before", st, p.peak, p.peak == 1 ? "" : "s");
+  else snprintf(buf + l, n - l, ", usually %s, worst on day %d", st, p.peak);
 }
 
 // ------------------------------------------------------------- settings
