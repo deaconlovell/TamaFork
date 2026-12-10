@@ -125,6 +125,7 @@ def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) 
                  "skipped_total": sum(1 for r in st.all() if r["status"] == "skipped" and r["id"] in wanted)}
         return publish(public, rows, playlists, cfg.art_size, stats)
 
+    do_publish(final=False)  # status.json + manifest right away
     for n, tid in enumerate(queue[:limit], 1):
         row = st.get(tid)
         t = wanted[tid]
