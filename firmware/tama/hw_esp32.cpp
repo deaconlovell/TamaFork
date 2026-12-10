@@ -352,6 +352,7 @@ void hal_begin() {
   Serial.printf("[sd] %s\n", sdOk ? "card mounted" : "no card (or not FAT32)");
   ffatOk = FFat.begin(true);  // the flash partition: formatted the very first time (takes a few seconds)
   if (ffatOk && !FFat.exists("/checkin")) FFat.mkdir("/checkin");
+  if (ffatOk && !FFat.exists("/bestiary")) FFat.mkdir("/bestiary");
   Serial.printf("[ffat] %s, %u KB free\n", ffatOk ? "mounted" : "FAILED", ffatOk ? (unsigned)(FFat.freeBytes() / 1024) : 0u);
 
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);

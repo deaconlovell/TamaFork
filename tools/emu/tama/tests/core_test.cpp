@@ -24,6 +24,8 @@
 #include "market.h"
 #include "species.h"
 #include "species_pool.h"
+#include "cycle_score.h"
+#include "bestiary.h"
 #include <vector>
 #include <cstdlib>
 #include <filesystem>
@@ -513,8 +515,12 @@ static void testPet() {
   CHECK(circularMean(morning, 3) == 7 * 60);
   at(2027, 1, 5);   CHECK(petDay() == 30 && petStage() == 2 && petSpecies() == first);
 
+  int filed = bestiaryCount();
   at(2027, 1, 6);   // day 31: moved out, the next one hatched today, unnamed and moodless
   CHECK(petDay() == 1 && petSpecies() != first && petCycles() == 2);
+  BestiaryEntry be;   // and it went into the Bestiary, 30 days lived
+  CHECK(bestiaryCount() == filed + 1 && bestiaryAt(filed, be) && be.species == first && be.days == 30);
+  CHECK(be.born == dayNumber(2026, 12, 7));
   CHECK(petNeedsHatch() && !petNamed() && petMood() == MOOD_NONE);
 
   // saved and loaded back
@@ -1297,6 +1303,123 @@ static void testSymptomModel(int32_t today) {
   testStrengths(today);
 }
 
+// The end of the cycle's scores (spec 11.1-11.4).
+static void testCycleScore() {
+  HabitState st = {};
+  for (int d = 0; d < 30; d++) {
+    auto set = [&](HabitID h, int goal, int done) { st.goalLog[d][h] = goal; st.log[d][h] = done; };
+    set(HABIT_WATER, 8, 8);                          // 100%
+    set(HABIT_FOOD, 3, 1);                           // 33%
+    set(HABIT_COFFEE, d < 15 ? 2 : 0, d < 15 ? 2 : 0);   // on for 15 days, kept: 100%
+    set(HABIT_TEETH, 2, 1);                          // 50%: neither
+    set(HABIT_SHOWER, 36, d < 20 ? 1 : 0);           // 20 of 30 x 24/36 = 20: 100%
+    set(HABIT_TIDY, 72, d == 3 || d == 9 ? 1 : 0);   // 2 of 10: 20%
+    set(HABIT_FOCUS, 30, 27);                        // 90%
+    set(HABIT_ENTERTAIN, 2, 0);                      // never scored
+    set(HABIT_STEPS, 0, 500);                        // off all cycle
+  }
+  CHECK(habitScore(st, HABIT_WATER, 30) == 100 && habitScore(st, HABIT_FOOD, 30) == 33);
+  CHECK(habitScore(st, HABIT_COFFEE, 30) == 100 && habitScore(st, HABIT_TEETH, 30) == 50);
+  CHECK(habitScore(st, HABIT_SHOWER, 30) == 100 && habitScore(st, HABIT_TIDY, 30) == 20);
+  CHECK(habitScore(st, HABIT_FOCUS, 30) == 90);
+  CHECK(habitScore(st, HABIT_ENTERTAIN, 30) == SCORE_NONE && habitScore(st, HABIT_STEPS, 30) == SCORE_NONE);
+  st.log[0][HABIT_WATER] = 40;                       // capped at 100
+  CHECK(habitScore(st, HABIT_WATER, 30) == 100);
+  CHECK(habitScore(st, HABIT_TIDY, 9) == 33);        // fewer days lived: 1 of 3
+  // moods from the check-ins: sad on three days, happy on three later ones: a tie goes to the latest
+  checkinClearAll();
+  int32_t born = dayNumber(2026, 11, 1);
+  auto feel = [&](int d, int item) {
+    CheckIn c = {};
+    c.cats |= 1UL << CK_ITEMS[item].cat;
+    ckSet(c, item, true);
+    checkinPut(born + d, c);
+  };
+  feel(2, CK_LOW); feel(5, CK_LOW); feel(8, CK_LOW);
+  feel(12, CK_HAPPY); feel(20, CK_HAPPY); feel(25, CK_HAPPY);
+  int n = 0;
+  CHECK(dominantMood(born, 30, &n) == MOOD_HAPPY && n == 3);
+  feel(27, CK_LOW);
+  CHECK(dominantMood(born, 30, &n) == MOOD_SAD && n == 4);
+  CHECK(dominantMood(born, 10) == MOOD_SAD);
+  CHECK(dominantMood(born + 40, 30, &n) == MOOD_MEH && n == 0);   // nothing logged
+  CycleScores cs;
+  cycleScore(st, born, 30, cs);
+  // good: shower, water and coffee all 100 (the need order breaks the tie: teeth > shower > water > food > coffee),
+  // so shower and water; bad: tidy (20) then food (33)
+  CHECK(cs.nOverlays == 4);
+  CHECK(cs.overlay[0] == overlayId(HABIT_SHOWER, false) && cs.overlay[1] == overlayId(HABIT_WATER, false));
+  CHECK(cs.overlay[2] == overlayId(HABIT_TIDY, true) && cs.overlay[3] == overlayId(HABIT_FOOD, true));
+  CHECK(cs.mood == MOOD_SAD && cs.moodDays == 4 && cs.days == 30);
+  CHECK(!strcmp(overlayName(cs.overlay[0]), "Fresh Sparkle") && !strcmp(overlayName(cs.overlay[2]), "Clutter Cloud"));
+  // nothing over 80 or under 40: no overlays
+  for (int d = 0; d < 30; d++) for (int h = 0; h < HABIT_COUNT; h++) { st.goalLog[d][h] = h == HABIT_WATER ? 10 : 0; st.log[d][h] = 6; }
+  cycleScore(st, born, 30, cs);
+  CHECK(cs.score[HABIT_WATER] == 60 && cs.nOverlays == 0);
+  checkinClearAll();
+}
+
+// The Bestiary's files (spec 19.4, 24): a pet's record and the index.
+static void testBestiary() {
+  emu = EmuState();
+  emuClearStore();
+  checkinLoad();
+  checkinClearAll();
+  bestiaryClearAll();
+  CHECK(bestiaryCount() == 0 && !bestiaryRecord(1));
+  int32_t born = dayNumber(2026, 11, 1);
+  char iso[16];
+  dayIso(born, iso, sizeof iso);
+  CHECK(!strcmp(iso, "2026-11-01"));
+  dayIso(dayNumber(2028, 2, 29), iso, sizeof iso);
+  CHECK(!strcmp(iso, "2028-02-29"));
+  // a few check-ins: a sad, crampy day 3 and two happy days
+  CheckIn c = {};
+  CheckInMore m = {};
+  c.flow = 3;
+  c.cats |= 1UL << CK_ITEMS[CK_CRAMPS].cat | 1UL << CK_ITEMS[CK_LOW].cat;
+  ckSet(c, CK_CRAMPS, true);
+  ckSet(c, CK_LOW, true);
+  ckDetail(m, CK_CRAMPS, true)->sev = 7;
+  ckDetail(m, CK_CRAMPS, true)->bits = 1;
+  checkinPut(born + 2, c, &m);
+  CheckIn h = {};
+  h.cats |= 1UL << CK_ITEMS[CK_HAPPY].cat;
+  ckSet(h, CK_HAPPY, true);
+  checkinPut(born + 10, h);
+  checkinPut(born + 20, h);
+  BestiaryPet p = {"Gloop", 1, born, 30};
+  CHECK(bestiaryFile(p) == 1);
+  BestiaryPet q = {"Bo\"b", 2, born + 30, 30};    // a quote in the name stays valid JSON
+  CHECK(bestiaryFile(q) == 2 && bestiaryCount() == 2);
+  BestiaryEntry e;
+  CHECK(bestiaryAt(0, e) && e.id == 1 && !strcmp(e.name, "Gloop") && e.species == 1 && e.born == born && e.days == 30);
+  CHECK(e.mood == MOOD_HAPPY && e.score[HABIT_ENTERTAIN] == SCORE_NONE);
+  CHECK(bestiaryAt(1, e) && e.id == 2 && e.mood == MOOD_MEH && !bestiaryAt(2, e));
+  size_t len = 0;
+  char *r = bestiaryRecord(1, &len);
+  CHECK(r && len > 1000);
+  if (r) {
+    CHECK(strstr(r, "\"schemaVersion\":2") && strstr(r, "\"name\":\"Gloop\"") && strstr(r, "\"speciesName\":\"Lion\""));
+    CHECK(strstr(r, "\"hatchDate\":\"2026-11-01\"") && strstr(r, "\"endDate\":\"2026-11-30\""));
+    CHECK(strstr(r, "\"dominantMood\":\"MOOD_HAPPY\"") && strstr(r, "\"flow\":\"FLOW_MEDIUM\""));
+    CHECK(strstr(r, "\"pain\":7") && strstr(r, "\"HABIT_WATER\":{\"enabled\""));
+    FILE *f = fopen("shots/bestiary-001.json", "wb");
+    if (f) { fwrite(r, 1, len, f); fclose(f); }
+    free(r);
+  }
+  r = bestiaryRecord(2, &len);
+  CHECK(r && strstr(r, "\"name\":\"Bo\\\"b\""));
+  if (r) {
+    FILE *f = fopen("shots/bestiary-002.json", "wb");
+    if (f) { fwrite(r, 1, len, f); fclose(f); }
+    free(r);
+  }
+  bestiaryClearAll();
+  CHECK(bestiaryCount() == 0);
+  checkinClearAll();
+}
+
 static void testCheckinLogic() {
   testCheckinLabels();
   emu = EmuState();
@@ -1627,7 +1750,7 @@ static void testFilms() {
     n = film("market-shop", 1000);
     step("market-shop", 0, 1, 600);             // to the Market
     step("market-shop", BTN_PUSH, 0, 1000);     // in: the shop
-    for (int k = 0; k < 4; k++) step("market-shop", 0, 1, 700);   // walk round it
+    for (int k = 0; k < 5; k++) step("market-shop", 0, 1, 700);   // walk round it
     step("market-shop", 0, 1, 700);             // back to the shelves
     step("market-shop", BTN_PUSH, 0, 1200);     // the accessories shelf
     step("market-shop", 0, 1, 600);             // the Top Hat
@@ -1658,7 +1781,7 @@ static void testFilms() {
     step("market-decor", BTN_PUSH, 0, 1400);
     step("market-decor", BTN_PUSH, 0, 800);
     step("market-decor", BTN_A, 0, 600);
-    for (int k = 0; k < 2; k++) step("market-decor", 0, 1, 600);   // over to the cat
+    for (int k = 0; k < 3; k++) step("market-decor", 0, 1, 600);   // past the paint pot, over to the cat
     step("market-decor", BTN_PUSH, 0, 1600);    // the till
     for (int k = 0; k < 3; k++) step("market-decor", 0, 1, 500);   // down the receipt
     step("market-decor", 0, 1, 500);            // back to Pay
@@ -2131,6 +2254,8 @@ int main(int argc, char **argv) {
   testZoomSteps();
   testRoomZoom();
   testCheckinLogic();
+  testCycleScore();
+  testBestiary();
   testCheckinScreens();
   testCarnival();
   testItems();

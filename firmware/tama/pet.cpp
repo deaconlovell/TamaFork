@@ -1,4 +1,5 @@
 #include "pet.h"
+#include "bestiary.h"
 #include "habits.h"
 #include "wallet.h"
 #include "items.h"
@@ -61,7 +62,14 @@ static int pickSpecies() {
 }
 
 void petNewCycle(const DateTime &now) {
-  if (pet.alive) hal_log("[pet] %s moved out after %d days\n", petName(), CYCLE_DAYS);
+  if (pet.alive) {   // it moves into the Bestiary, scored, before its logs are wiped (spec 11.5)
+    int lived = (int)(tamaDay(now) - pet.bornDay) + 1;
+    if (lived > CYCLE_DAYS) lived = CYCLE_DAYS;
+    if (lived < 1) lived = 1;
+    hal_log("[pet] %s moved out after %d days\n", petName(), lived);
+    BestiaryPet b = {petName(), pet.species, pet.bornDay, lived};
+    bestiaryFile(b);
+  }
   pet.species = pickSpecies();
   pet.bornDay = tamaDay(now);
   pet.alive = 1;

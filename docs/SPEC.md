@@ -551,6 +551,10 @@ Habits that were enabled for only part of the cycle are scored over the days the
 | Entertainment | not scored |
 
 Use the goal values in effect each day. Simplest option: store each day's goal alongside the count.
+**[BUILT: decision 90]** `cycle_score.cpp`. Each day's goal is in the habit log (0 = the habit was off that day, and the
+day doesn't count). Shower and Tidy use their own "every N hours" goal: expected = 24 / N for each day they were on
+(36 h gives the 20 above, 72 h the 10). Food is scored like Water (decision 19). Equal scores keep the need order
+(Teeth > Shower > Water > Food > Coffee > ...).
 
 ### 11.2 Overlay selection
 ```
@@ -570,12 +574,14 @@ Thresholds are inclusive. 40% < score < 80% is neutral.
 | Steps | Athletic Build (muscle lines) | arms/legs | Sluggish Slump (softened shape) | silhouette |
 | Focus | Scholar Halo (glowing halo) | above head | Fog of Distraction (empty thought cloud) | above head |
 | Tidy | Neat Aura (sparkles at the feet) | feet/floor | Clutter Cloud (dust motes) | around the pet |
+| Food | Well-Fed Glow (provisional) | full body | Hungry Rumble (provisional) | belly |
 - Overlays are **only shown at the end of the cycle and in the Bestiary**, never during the cycle.
 - The overlay art must be redrawn to fit Tamanimals sprites (56 px base). **[TBD]** art pass: overlays may need
   to be per-species, generic, or procedural (suggested: procedural effects drawn around the sprite
   bounds, since there are hundreds of species).
 
 ### 11.4 Dominant mood
+- **[CHANGED: decision 90]** The moods are the check-ins' feelings (§12.3): each checked-in day counts once for its feeling.
 - Tally every MoodEntry in the cycle by MoodID. The one with the most entries is dominant. **Tie: the mood logged most recently
   among the tied leaders.** If there are no moods logged at all, use MOOD_MEH, or the species' default face.
 - The dominant mood's face/eyes are always applied to the final adult (no threshold) and stored in the record.
@@ -588,6 +594,10 @@ Thresholds are inclusive. 40% < score < 80% is neutral.
 5. Assemble the **CycleRecord** (§24), including the scores, overlays, all logs, moods, cycle entries, games and
    highscores this cycle, coins earned this cycle, equipped items, and a room snapshot.
 6. Write it to SD: `/bestiary/<nnn>_<name>/record.json` and update `/bestiary/index.json`.
+   **[CHANGED: decision 90]** It goes in the board's flash with the check-ins (it must outlive the SD card):
+   `/bestiary/NNN.json` (the record) and `/bestiary/index.bin` (a fixed 36-byte entry per pet: id, name, species, hatch
+   day, days lived, dominant mood, overlays, scores), so the list needs no JSON parser. Built: `bestiary.cpp`, called
+   from `petNewCycle` before anything is wiped.
 7. Set `pendingSequence = true` in NVS (the sequence plays at the next screen-on).
    (Doc 3's `pendingSync` for the phone app is kept as a field but unused for now.)
 
@@ -1151,7 +1161,7 @@ per-archetype anchor points (Tamanimals already draws hats on its species, so re
 An on-device archive of every pet that has completed a cycle, plus a species compendium.
 
 ### 19.1 Entry and structure
-- Location: **[TBD]** (suggested: Library → Bestiary).
+- Location: **Library → Bestiary** (Ber, 2026-12-10).
 - Two tabs (B toggles, or a top-of-list option):
   1. **My Pets**: a list or grid of past pets, newest first, each showing a thumbnail with overlays, the name, the species, and
      the cycle dates. The current pet shows as "In progress" (and can open a live, partial overview).
@@ -1183,6 +1193,7 @@ An on-device archive of every pet that has completed a cycle, plus a species com
 ### 19.4 Data source
 - `/bestiary/index.json` (a list of `{id, name, species, start, end, dominantMood, overlays, thumbnail info}`) plus
   `/bestiary/<id>/record.json` (the full CycleRecord, §24). Load a record lazily when it's opened.
+  **[CHANGED: decision 90]** As built: `/bestiary/index.bin` and `/bestiary/NNN.json` in the board's flash (§11.5).
 
 ---
 
@@ -1407,7 +1418,12 @@ struct Schedule {              // NVS
 
 ## 24. CycleRecord JSON (schema v2)
 
-Written at the end of a cycle to `/bestiary/<id>/record.json`. It merges the Doc 1 MonthlyRecord, the Doc 5 item fields,
+Written at the end of a cycle to `/bestiary/<id>/record.json` (as built: `/bestiary/NNN.json` in flash, §11.5).
+**As built (decision 90):** `moods` is one entry per checked-in day (its feeling; no minute). `cycle` entries also carry
+`discharge` and `details` (each follow-up's strength, its scale 10 or 3, and a bit per answer picked); `pain` is the day's
+worst pain dial. `games.best` holds this pet's place on each leaderboard; `games.sessions`, `coins.spentThisCycle` and
+the old five `equipped` slots aren't kept (three slots: head, eyes, neck). `room` adds the decor spots by name and the
+house `paint`. It merges the Doc 1 MonthlyRecord, the Doc 5 item fields,
 Doc 3 scores, and the new fields. **[CHANGED: replaces MonthlyRecord]**
 ```json
 {
