@@ -69,7 +69,8 @@ def publish(public: Path, rows: dict, playlists: list, art_size: int) -> dict:
     taken: set[str] = set()
     pl_meta = []
     m3us: dict[str, str] = {}
-    for name, snapshot, ids in playlists:
+    keep_playlists = playlists is None  # Spotify unavailable: leave the existing playlist files alone
+    for name, snapshot, ids in (playlists or []):
         slug = slugify(name, taken)
         present = [i for i in ids if i in rows]
         out = ["#EXTM3U", f"#PLAYLIST:{clean(name)}"]
@@ -89,6 +90,12 @@ def publish(public: Path, rows: dict, playlists: list, art_size: int) -> dict:
         except Exception:
             old = {}
     pl_hash = _sha1(pl_json + "".join(m3us[k] for k in sorted(m3us)))
+    if keep_playlists:
+        pl_hash = old.get("playlists", {}).get("sha1", pl_hash)
+        try:
+            pl_meta = json.loads((public / "playlists.json").read_text())
+        except Exception:
+            pl_meta = []
     tsv_hash = _sha1(tsv)
     changed = (old.get("tracks", {}).get("sha1") != tsv_hash or old.get("playlists", {}).get("sha1") != pl_hash)
     version = int(old.get("version", 0)) + (1 if changed else 0)
@@ -96,12 +103,13 @@ def publish(public: Path, rows: dict, playlists: list, art_size: int) -> dict:
     # write playlists (and remove stale m3u files), then tracks, then manifest last
     pdir = public / "playlists"
     pdir.mkdir(parents=True, exist_ok=True)
-    for slug, text in m3us.items():
-        _atomic_write(pdir / f"{slug}.m3u", text)
-    for f in pdir.glob("*.m3u"):
-        if f.stem not in m3us:
-            f.unlink()
-    _atomic_write(public / "playlists.json", pl_json + "\n")
+    if not keep_playlists:
+        for slug, text in m3us.items():
+            _atomic_write(pdir / f"{slug}.m3u", text)
+        for f in pdir.glob("*.m3u"):
+            if f.stem not in m3us:
+                f.unlink()
+        _atomic_write(public / "playlists.json", pl_json + "\n")
     _atomic_write(public / "tracks.tsv", tsv)
     manifest = {
         "schema": 1,

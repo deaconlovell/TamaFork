@@ -50,6 +50,19 @@ class SpotifyError(RuntimeError):
     pass
 
 
+class SpotifyQuotaError(SpotifyError):
+    """Spotify said "come back much later" (e.g. the daily Development Mode quota is used up)."""
+
+    def __init__(self, retry_after: int, msg: str = ""):
+        self.retry_after = retry_after
+        self.retry_at = time.time() + retry_after
+        super().__init__(f"Spotify rate limit: try again in {retry_after // 3600} h {retry_after % 3600 // 60} min "
+                         f"({msg or 'too many requests'})")
+
+
+MAX_RATE_LIMIT_WAIT = 120  # seconds; longer waits raise SpotifyQuotaError instead of sleeping
+
+
 class Spotify:
     def __init__(self, client_id: str, client_secret: str, redirect_uri: str, token_path: Path):
         if not client_id or not client_secret:
@@ -119,7 +132,15 @@ class Spotify:
             r = self.session.get(url, params=params, timeout=30,
                                  headers={"Authorization": "Bearer " + self._access_token()})
             if r.status_code == 429:
-                time.sleep(int(r.headers.get("Retry-After", "5")) + 1)
+                wait = int(r.headers.get("Retry-After", "5") or 5)
+                if wait > MAX_RATE_LIMIT_WAIT:
+                    reason = ""
+                    try:
+                        reason = r.json().get("error", {}).get("reason", "")
+                    except Exception:
+                        pass
+                    raise SpotifyQuotaError(wait, reason)
+                time.sleep(wait + 1)
                 continue
             if r.status_code >= 500:
                 time.sleep(2 ** attempt)

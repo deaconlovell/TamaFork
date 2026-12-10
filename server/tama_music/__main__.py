@@ -72,6 +72,7 @@ def cmd_serve(cfg: Config):
     log = logging.getLogger("tama_music")
     run_on_start = os.environ.get("RUN_ON_START", "true").lower() in ("1", "true", "yes")
     first = True
+    retry_at = None
     while True:
         if not (cfg.config_dir / "spotify_token.json").exists():
             log.warning("Not logged in to Spotify yet. Open the container shell and run: "
@@ -90,10 +91,13 @@ def cmd_serve(cfg: Config):
         else:
             first = False
             t = sync.next_run(cfg.sync_time)
+            if retry_at and datetime.fromtimestamp(retry_at) < t:
+                t = datetime.fromtimestamp(retry_at)  # Spotify's limit lifts before the nightly run
             log.info("next sync at %s", t.strftime("%Y-%m-%d %H:%M"))
             time.sleep(max(1, (t - datetime.now()).total_seconds()))
+        retry_at = None
         try:
-            sync.run(cfg)
+            retry_at = sync.run(cfg).get("spotify_retry_at")
         except Exception:
             log.exception("sync failed — will try again at the next scheduled time")
 

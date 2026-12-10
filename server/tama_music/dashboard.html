@@ -40,6 +40,7 @@
   .eta { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); font-size: 14px; }
   .eta b { color: var(--text); font-weight: 600; }
   .banner { display: none; margin-bottom: 16px; border-color: #6b2c24; background: #2a1714; color: #f3c2b9; }
+  .banner.warn { border-color: #6b5524; background: #2a2314; color: #f1dca8; }
 
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
   .stat .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
@@ -246,7 +247,9 @@ function renderStatus(s) {
   $("version").textContent = s.manifest_version ? "library version " + s.manifest_version : "";
 
   const b = $("banner");
-  if (s.error) { b.style.display = "block"; b.textContent = "⚠ " + s.error; } else b.style.display = "none";
+  const msg = s.error || s.warning;
+  b.className = "card banner" + (s.error ? "" : " warn");
+  if (msg) { b.style.display = "block"; b.textContent = "⚠ " + msg; } else b.style.display = "none";
 
   const c = s.current;
   $("now").style.display = c && state === "downloading" ? "flex" : "none";
