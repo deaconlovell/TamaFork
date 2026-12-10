@@ -214,11 +214,12 @@ void itemTakeOff(ItemKind slot) {
 
 int itemWorn(ItemKind slot) { return slot <= IK_NECK ? inv.wear[slot] : 0; }
 
-int itemFitLimit(FitAxis a) { return a == FIT_SIZE ? 6 : a == FIT_ROT ? 9 : 24; }
+int itemFitLimit(FitAxis a) { return a == FIT_SIZE ? 6 : a == FIT_ROT ? 36 : 24; }
 int itemFit(ItemKind slot, FitAxis a) { return slot <= IK_NECK && a < FIT_AXES ? inv.fit[slot][a] : 0; }
 void itemSetFit(ItemKind slot, FitAxis a, int v) {
   if (slot > IK_NECK || a >= FIT_AXES) return;
   int m = itemFitLimit(a);
+  if (a == FIT_ROT) v = ((v + 36) % 72 + 72) % 72 - 36;   // tilt goes all the way round (Ber): -180..175 degrees
   inv.fit[slot][a] = (int8_t)(v < -m ? -m : v > m ? m : v);
   save();
 }

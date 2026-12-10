@@ -365,6 +365,181 @@ static const CkItem CK_ITEMS[] = {
   {"Eating", "Eating disorders", 23, 185, 255},
   {"Bipolar", "Bipolar disorder", 23, 186, 255},
 };
+#define CK_Q_COUNT 16
+enum CkQKind : uint8_t { CKQ_SEV, CKQ_DIAL, CKQ_ONE, CKQ_MANY };
+struct CkQ { const char *title; uint8_t kind, n; const char *opt[10]; };
+static const CkQ CK_QS[] = {
+  {"How bad?", CKQ_SEV, 3, {"Mild", "Moderate", "Severe"}},  // sev
+  {"How strong?", CKQ_SEV, 3, {"A little", "Moderate", "Strong"}},  // int
+  {"How much, 1 to 10?", CKQ_DIAL, 10, {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}},  // pain
+  {"What kind?", CKQ_MANY, 8, {"Cramping", "Sharp", "Dull ache", "Throbbing", "Burning", "Shooting", "Pressure", "Stabbing"}},  // kind
+  {"Which side?", CKQ_ONE, 4, {"Left", "Right", "Both", "Middle"}},  // side
+  {"What helped?", CKQ_MANY, 5, {"Heat", "Pain relief", "Rest", "Moving", "Nothing"}},  // help
+  {"Where?", CKQ_MANY, 6, {"Forehead", "Temples", "One side", "Back", "Behind eyes", "All over"}},  // headat
+  {"What kind?", CKQ_MANY, 4, {"Throbbing", "Pressing", "Stabbing", "Dull"}},  // headkind
+  {"Along with it?", CKQ_MANY, 4, {"Aura", "Nausea", "Light hurts", "Sound hurts"}},  // aura
+  {"When?", CKQ_MANY, 4, {"Morning", "Afternoon", "Evening", "Night"}},  // when
+  {"How often?", CKQ_ONE, 3, {"Once", "2 or 3 times", "More"}},  // times
+  {"What for?", CKQ_MANY, 6, {"Sweet", "Salty", "Carbs", "Chocolate", "Fatty", "Spicy"}},  // crave
+  {"What happened?", CKQ_MANY, 3, {"Falling asleep", "Staying asleep", "Woke early"}},  // sleep
+  {"Where?", CKQ_MANY, 5, {"Hands", "Feet", "Ankles", "Face", "Belly"}},  // swellat
+  {"Where?", CKQ_MANY, 5, {"Jaw, chin", "Cheeks", "Forehead", "Back", "Chest"}},  // acneat
+  {"What changed?", CKQ_MANY, 3, {"Greasier", "Shedding", "Thinning"}},  // hairkind
+};
+// each item's questions (CK_QS indices), 0xFF = no more
+static const uint8_t CK_ITEM_QS[][4] = {
+  {255, 255, 255, 255},  // clots
+  {255, 255, 255, 255},  // bigclots
+  {255, 255, 255, 255},  // brown
+  {255, 255, 255, 255},  // aftersex
+  {255, 255, 255, 255},  // midspot
+  {2, 3, 5, 255},  // cramps
+  {2, 3, 4, 255},  // pelvic
+  {2, 3, 4, 255},  // backpain
+  {2, 3, 4, 255},  // legpain
+  {2, 3, 4, 255},  // ovpain
+  {2, 3, 255, 255},  // sexpain
+  {2, 3, 255, 255},  // poopain
+  {2, 3, 255, 255},  // peepain
+  {2, 3, 255, 255},  // rectal
+  {2, 3, 4, 255},  // hippain
+  {2, 3, 4, 255},  // shoulder
+  {2, 3, 5, 255},  // severe
+  {2, 6, 7, 5},  // headache
+  {2, 8, 6, 5},  // migraine
+  {0, 255, 255, 255},  // dizzy
+  {0, 255, 255, 255},  // faint
+  {0, 255, 255, 255},  // tingle
+  {0, 255, 255, 255},  // lightsens
+  {0, 255, 255, 255},  // tinnitus
+  {0, 255, 255, 255},  // clumsy
+  {0, 9, 255, 255},  // bloat
+  {0, 255, 255, 255},  // gas
+  {0, 9, 255, 255},  // nausea
+  {10, 255, 255, 255},  // vomit
+  {0, 10, 255, 255},  // diarrhea
+  {0, 255, 255, 255},  // constip
+  {0, 9, 255, 255},  // heartburn
+  {0, 255, 255, 255},  // upset
+  {1, 11, 255, 255},  // cravings
+  {0, 255, 255, 255},  // hungrier
+  {0, 255, 255, 255},  // nohunger
+  {0, 255, 255, 255},  // waterwt
+  {0, 255, 255, 255},  // thirsty
+  {0, 4, 255, 255},  // tender
+  {0, 4, 255, 255},  // fullness
+  {0, 255, 255, 255},  // lumpy
+  {0, 255, 255, 255},  // nipple
+  {0, 9, 255, 255},  // palpit
+  {0, 255, 255, 255},  // breath
+  {0, 13, 255, 255},  // puffy
+  {0, 255, 255, 255},  // tight
+  {0, 255, 255, 255},  // peemore
+  {0, 255, 255, 255},  // leak
+  {0, 14, 255, 255},  // acne
+  {0, 255, 255, 255},  // oily
+  {0, 255, 255, 255},  // dryskin
+  {0, 255, 255, 255},  // itchy
+  {0, 255, 255, 255},  // rash
+  {0, 255, 255, 255},  // coldsore
+  {0, 255, 255, 255},  // eczema
+  {0, 255, 255, 255},  // bruise
+  {15, 255, 255, 255},  // hair
+  {0, 9, 255, 255},  // fatigue
+  {0, 12, 255, 255},  // insomnia
+  {0, 255, 255, 255},  // oversleep
+  {0, 255, 255, 255},  // brokensleep
+  {0, 255, 255, 255},  // dreams
+  {0, 255, 255, 255},  // sleepy
+  {0, 10, 255, 255},  // hotflash
+  {0, 10, 255, 255},  // nightsweat
+  {0, 255, 255, 255},  // chills
+  {0, 255, 255, 255},  // fever
+  {0, 255, 255, 255},  // aches
+  {0, 255, 255, 255},  // joints
+  {0, 255, 255, 255},  // heavylegs
+  {0, 255, 255, 255},  // restlegs
+  {0, 255, 255, 255},  // weak
+  {0, 255, 255, 255},  // gums
+  {0, 255, 255, 255},  // ulcer
+  {0, 255, 255, 255},  // stuffy
+  {0, 255, 255, 255},  // asthmaw
+  {0, 255, 255, 255},  // throat
+  {0, 255, 255, 255},  // voice
+  {0, 255, 255, 255},  // vdry
+  {0, 255, 255, 255},  // vitch
+  {0, 255, 255, 255},  // smell
+  {0, 255, 255, 255},  // driveup
+  {0, 255, 255, 255},  // drivedown
+  {0, 255, 255, 255},  // arousal
+  {0, 255, 255, 255},  // seizure
+  {0, 255, 255, 255},  // ibs
+  {2, 8, 6, 5},  // migraines
+  {0, 255, 255, 255},  // asthma
+  {0, 255, 255, 255},  // allergy
+  {0, 255, 255, 255},  // sugar
+  {0, 255, 255, 255},  // thyroid
+  {0, 255, 255, 255},  // pelvheavy
+  {0, 255, 255, 255},  // periodflu
+  {0, 255, 255, 255},  // eyes
+  {0, 255, 255, 255},  // unsteady
+  {1, 255, 255, 255},  // swings
+  {1, 255, 255, 255},  // irritable
+  {1, 255, 255, 255},  // temper
+  {1, 255, 255, 255},  // low
+  {1, 255, 255, 255},  // depressed
+  {1, 255, 255, 255},  // hopeless
+  {1, 255, 255, 255},  // numb
+  {1, 255, 255, 255},  // teary
+  {1, 255, 255, 255},  // euphoric
+  {1, 255, 255, 255},  // happy
+  {1, 255, 255, 255},  // calm
+  {1, 255, 255, 255},  // confident
+  {1, 9, 255, 255},  // anxious
+  {1, 255, 255, 255},  // onedge
+  {1, 10, 255, 255},  // panic
+  {1, 255, 255, 255},  // restless
+  {1, 255, 255, 255},  // overwhelm
+  {1, 255, 255, 255},  // startled
+  {1, 255, 255, 255},  // worry
+  {1, 255, 255, 255},  // fog
+  {1, 255, 255, 255},  // focus
+  {1, 255, 255, 255},  // forget
+  {1, 255, 255, 255},  // indecisive
+  {1, 255, 255, 255},  // slow
+  {1, 255, 255, 255},  // words
+  {1, 255, 255, 255},  // esteem
+  {1, 255, 255, 255},  // bodyimg
+  {1, 255, 255, 255},  // guilty
+  {1, 255, 255, 255},  // rejection
+  {1, 255, 255, 255},  // nocontrol
+  {1, 255, 255, 255},  // notme
+  {1, 255, 255, 255},  // alone
+  {1, 255, 255, 255},  // arguing
+  {1, 255, 255, 255},  // disconnect
+  {1, 255, 255, 255},  // misunder
+  {1, 255, 255, 255},  // closeness
+  {1, 255, 255, 255},  // lowmotiv
+  {1, 255, 255, 255},  // nointerest
+  {1, 255, 255, 255},  // procrast
+  {1, 255, 255, 255},  // driven
+  {1, 255, 255, 255},  // sensitive
+  {1, 255, 255, 255},  // overload
+  {1, 255, 255, 255},  // jumpy
+  {1, 255, 255, 255},  // paranoia
+  {1, 255, 255, 255},  // unreal
+  {1, 255, 255, 255},  // intrusive
+  {1, 255, 255, 255},  // ocd
+  {1, 255, 255, 255},  // bipolar
+  {1, 255, 255, 255},  // binge
+  {1, 255, 255, 255},  // selfharm
+  {1, 255, 255, 255},  // pmedep
+  {1, 255, 255, 255},  // pmeanx
+  {1, 255, 255, 255},  // adhd
+  {1, 255, 255, 255},  // ptsd
+  {1, 255, 255, 255},  // eating
+  {1, 255, 255, 255},  // pmebip
+};
 enum : uint8_t {
   CKI_NEXT = 187,
   CKI_SAVE = 188,

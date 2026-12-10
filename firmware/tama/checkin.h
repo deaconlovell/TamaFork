@@ -23,12 +23,28 @@ inline void ckSet(CheckIn &c, int i, bool on) {
 }
 inline bool ckCat(const CheckIn &c, int k) { return c.cats >> k & 1; }
 
+// The answers to an item's follow-up questions (CK_ITEM_QS): its strength (1..3, or 1..10 on a
+// dial, 0 = not said) and its pick-one / pick-any answers as bits, question after question.
+// Kept beside the day's record in its own file, /checkin/YYYYm.bin (124 bytes a day).
+struct CkDetail { uint8_t item, sev; uint16_t bits; };
+struct CheckInMore {
+  uint8_t n, spare[3];
+  CkDetail e[30];
+};
+static_assert(sizeof(CheckInMore) == 124, "CheckInMore is saved as-is");
+CkDetail *ckDetail(CheckInMore &m, int item, bool make);  // nullptr if not there (or full)
+const CkDetail *ckDetail(const CheckInMore &m, int item);
+void ckDetailDrop(CheckInMore &m, int item);
+int ckQBit0(int item, int q);   // the first bit of item's q-th question (one / many kinds)
+
 void checkinLoad();                                   // at start-up: every saved year into memory
 bool checkinGet(int32_t day, CheckIn &out);           // day = tamaDay(); false (and zeroed) if none
-void checkinPut(int32_t day, const CheckIn &c);       // stores and saves that year's file
+void checkinPut(int32_t day, const CheckIn &c, const CheckInMore *more = nullptr);  // stores and saves that year
+bool checkinGetMore(int32_t day, CheckInMore &out);   // the follow-up answers; false (and zeroed) if none
 void checkinClearAll();                               // tests (memory only)
 void checkinErase(int32_t day);                       // as if that day was never checked in (serial console)
-PetMood checkinFeeling(const CheckIn &c);             // the strongest feeling (spec 12.3), MOOD_NONE if none
+// the strongest feeling (spec 12.3), MOOD_NONE if none; with answers, a strong item counts more than a slight one
+PetMood checkinFeeling(const CheckIn &c, const CheckInMore *more = nullptr);
 uint32_t checkinVersion();                            // changes whenever any check-in is saved
 
 // ------------------------------------------------------------- learning (spec 13.2)

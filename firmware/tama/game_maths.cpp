@@ -3,6 +3,7 @@
 // 2 coins for each right answer.
 #include "games.h"
 #include <stdio.h>
+#include <math.h>
 #include "hal.h"
 #include "ui.h"
 
@@ -78,37 +79,92 @@ struct MathsGame : Game {
     return d || fb;
   }
 
+  // A candy classroom (Ber: "more visually appealing"): a pastel wall with drifting polka dots,
+  // the sum chalked on a little blackboard, the answers as four gumdrop buttons that bob when
+  // chosen. A right answer bursts into stars; a wrong one shakes with a cross.
   void draw(Canvas &g, uint32_t t) override {
-    uint16_t bg = 0x2109;
-    if (fb) bg = fbRight ? 0x1B44 : 0x6086;
-    g.fillScreen(bg);
-    // time left
-    uint32_t left = t < SESSION_MS ? SESSION_MS - t : 0;
-    g.fillRoundRect(12, 12, SCREEN_W - 24, 10, 5, 0x4208);
-    g.fillRoundRect(12, 12, (int)((SCREEN_W - 24) * left / SESSION_MS), 10, 5, left < 10000 ? col::WARN : 0x4C9F);
-    char buf[24];
-    snprintf(buf, sizeof buf, "%lu s", (unsigned long)((left + 999) / 1000));
-    textAt(g, 12, 30, 1, col::WHITE, buf);
-    snprintf(buf, sizeof buf, "%d right", score);
-    textRight(g, SCREEN_W - 12, 30, 1, col::GOLD, buf);
-    // the sum
-    int shake = fb && !fbRight ? ((t - fbAt) / 40 % 2 ? 6 : -6) : 0;
-    snprintf(buf, sizeof buf, "%d %c %d", a, op, b);
-    g.fillRoundRect(16 + shake, 60, SCREEN_W - 32, 70, 12, 0xFFBA);
-    textMid(g, SCREEN_W / 2 + shake, 95, 3, 0x3007, buf);
-    // the answers, 2 x 2
-    for (int i = 0; i < 4; i++) {
-      int x = 16 + (i % 2) * 108, y = 150 + (i / 2) * 76;
-      bool on = i == sel;
-      uint16_t fill = on ? col::GOLD : 0x4A69;
-      if (fb && choices[i] == answer) fill = col::GOOD;
-      else if (fb && on && !fbRight) fill = col::BAD;
-      g.fillRoundRect(x, y, 100, 66, 10, on ? col::WHITE : 0x2945);
-      g.fillRoundRect(x + 3, y + 3, 94, 60, 8, fill);
-      snprintf(buf, sizeof buf, "%d", choices[i]);
-      textMid(g, x + 50, y + 33, 2, on || fb ? 0x3007 : col::WHITE, buf);
+    for (int y = 0; y < SCREEN_H; y++) {   // lavender to pink
+      int k = y * 32 / SCREEN_H;
+      uint16_t top = 0xD5DF, bot = 0xFE59;
+      int r = ((top >> 11) * (32 - k) + (bot >> 11) * k) >> 5, gg = (((top >> 5) & 63) * (32 - k) + ((bot >> 5) & 63) * k) >> 5,
+          bl = ((top & 31) * (32 - k) + (bot & 31) * k) >> 5;
+      g.drawFastHLine(0, y, SCREEN_W, (uint16_t)(r << 11 | gg << 5 | bl));
     }
-    textCentre(g, 306, 1, 0x8410, "A: pause");
+    int drift = (int)(t / 60) % 40;
+    for (int y = -40; y < SCREEN_H; y += 40)
+      for (int x = 0; x < SCREEN_W + 40; x += 40) {
+        int px = x + ((y / 40) & 1) * 20 - drift, py = y + drift;
+        g.fillCircle(px, py, 4, 0xFFBF);
+      }
+    if (fb) {   // the whole room flushes green or red for a moment
+      uint16_t *fbuf = g.getFramebuffer();
+      uint16_t tint = fbRight ? 0x5FCC : 0xFA8A;
+      for (int i = 0; i < SCREEN_W * SCREEN_H; i++) fbuf[i] = mix565(fbuf[i], tint);
+    }
+    char buf[24];
+    // time left, as a candy-striped bar; the score in a star
+    uint32_t left = t < SESSION_MS ? SESSION_MS - t : 0;
+    int bw = (int)((SCREEN_W - 70) * left / SESSION_MS);
+    g.fillRoundRect(10, 12, SCREEN_W - 68, 14, 7, 0x6A0F);
+    g.fillRoundRect(12, 14, SCREEN_W - 72, 10, 5, 0xFFDF);
+    for (int x = 0; x < bw - 4; x += 8) {
+      uint16_t c = left < 10000 ? ((x / 8) & 1 ? 0xFB08 : 0xFD20) : ((x / 8) & 1 ? 0xFB56 : 0xFFFF);
+      g.fillRect(12 + x + 2, 15, x + 8 < bw - 4 ? 8 : bw - 4 - x, 8, c);
+    }
+    snprintf(buf, sizeof buf, "%lu", (unsigned long)((left + 999) / 1000));
+    textCentreOutlined(g, 32, 1, col::WHITE, 0x6A0F, buf);
+    int sx = SCREEN_W - 30, sy = 20;
+    for (int k = 0; k < 5; k++) {   // a five-point star
+      float a0 = -1.5708f + k * 1.2566f, a1 = a0 + 0.6283f, a2 = a0 + 1.2566f;
+      g.fillTriangle(sx, sy, sx + (int)(cosf(a0) * 17), sy + (int)(sinf(a0) * 17), sx + (int)(cosf(a1) * 7), sy + (int)(sinf(a1) * 7), 0xFEA0);
+      g.fillTriangle(sx, sy, sx + (int)(cosf(a1) * 7), sy + (int)(sinf(a1) * 7), sx + (int)(cosf(a2) * 17), sy + (int)(sinf(a2) * 17), 0xFEA0);
+    }
+    snprintf(buf, sizeof buf, "%d", score);
+    textMid(g, sx, sy + 1, 1, 0x6A0F, buf);
+    // the blackboard
+    int shake = fb && !fbRight ? ((t - fbAt) / 40 % 2 ? 6 : -6) : 0;
+    int bx = 18 + shake, by = 50;
+    g.fillRoundRect(bx, by, SCREEN_W - 36, 84, 10, 0x8A22);        // the wooden frame
+    g.fillRoundRect(bx + 2, by + 2, SCREEN_W - 40, 80, 9, 0xB3A6);
+    g.fillRoundRect(bx + 8, by + 8, SCREEN_W - 52, 68, 6, 0x2B2A);  // the board
+    g.fillRect(bx + 30, by + 80, SCREEN_W - 96, 5, 0x8A22);         // its chalk ledge
+    g.fillRect(bx + 44, by + 77, 12, 3, 0xFFFF);                    // a stick of chalk
+    snprintf(buf, sizeof buf, "%d %c %d", a, op, b);
+    textMid(g, SCREEN_W / 2 + shake, by + 36, 3, 0xF7BE, buf);
+    textAt(g, bx + 14, by + 12, 1, 0x7D2F, "= ?");
+    // the answers: gumdrops in four candy colours
+    static const uint16_t FILL[4] = {0xFC59, 0x6F7A, 0x8E3F, 0xFF4E}, DARK[4] = {0xC1CF, 0x2C71, 0x435C, 0xCD02};
+    for (int i = 0; i < 4; i++) {
+      bool on = i == sel;
+      int x = 18 + (i % 2) * 108, y = 154 + (i / 2) * 70;
+      if (on && !fb) y -= 3 + (int)(3 * sinf(t * 0.008f));      // the chosen one bobs
+      uint16_t fill = FILL[i], dark = DARK[i];
+      if (fb && choices[i] == answer) { fill = 0x7FCE; dark = 0x2DA6; }
+      else if (fb && on && !fbRight) { fill = 0xFAAA; dark = 0xB800; }
+      if (on) g.fillRoundRect(x - 4, y - 4, 104, 66, 16, 0xFFE0);  // a gold glow
+      g.fillRoundRect(x, y + 4, 96, 54, 14, dark);                  // its shadow side
+      g.fillRoundRect(x, y, 96, 54, 14, 0x6A0F);
+      g.fillRoundRect(x + 2, y + 2, 92, 48, 12, fill);
+      g.fillRoundRect(x + 10, y + 6, 40, 6, 3, mix565(fill, 0xFFFF));   // shine
+      snprintf(buf, sizeof buf, "%d", choices[i]);
+      textMid(g, x + 48, y + 28, 2, 0x6A0F, buf);
+      if (fb && on && !fbRight) {   // a cross
+        for (int d = -1; d <= 1; d++) {
+          g.drawLine(x + 76 + d, y + 8, x + 88 + d, y + 20, col::WHITE);
+          g.drawLine(x + 88 + d, y + 8, x + 76 + d, y + 20, col::WHITE);
+        }
+      }
+      if (fb && fbRight && choices[i] == answer) {   // stars burst out of it
+        float k = (t - fbAt) / (float)FEEDBACK_MS;
+        for (int s2 = 0; s2 < 8; s2++) {
+          float a2 = s2 * 0.785f + 0.3f;
+          int r2 = 20 + (int)(k * 50);
+          int px = x + 48 + (int)(cosf(a2) * r2), py = y + 27 + (int)(sinf(a2) * r2 * 0.8f);
+          g.fillCircle(px, py, 3 - (int)(k * 2), s2 & 1 ? 0xFEA0 : 0xFFFF);
+        }
+      }
+    }
+    textCentreOutlined(g, 304, 1, col::WHITE, 0x6A0F, "turn: pick  click: answer  A: pause");
   }
 };
 

@@ -15,10 +15,11 @@ struct WearSpots {
 
 // In frame pixels (0,0 = the frame's top left), as drawn (after mirroring). False if empty.
 bool wearSpots(const Sprite &s, uint8_t a, uint8_t f, bool mirrored, WearSpots &out);
-// Draws what the pet wears over a sprite drawn with spriteDraw(g, s, a, f, cx, groundY, ±1).
-// Tint as spriteTint (256 = none).
+// Draws what the pet wears over a sprite drawn with spriteDraw(g, s, a, f, cx, groundY, ±1), or with
+// spriteDrawScaled at `scale` inside the clip rectangle (the rooms, the dollhouse). Tint as spriteTint (256 = none).
 void wearDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, bool mirrored,
-              int tr = 256, int tg = 256, int tb = 256);
+              int tr = 256, int tg = 256, int tb = 256, float scale = 1.0f,
+              int clipX = 0, int clipY = 0, int clipW = 1 << 14, int clipH = 1 << 14);
 // One item's picture at any size, centred on (cx, cy): for the Market and the wardrobe.
 void marketArtDraw(Canvas &g, int art, int cx, int cy, float scale, bool flip = false,
                    int tr = 256, int tg = 256, int tb = 256);

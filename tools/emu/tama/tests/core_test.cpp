@@ -1326,13 +1326,24 @@ static void testCheckinScreens() {
   turn(13); press(BTN_PUSH);          // Next
   press(BTN_PUSH);                    // Mind: Mood
   turn(9); press(BTN_PUSH);           // Next
-  press(BTN_PUSH);                    // Pain: cramps
-  shot("24e-ck-pain");
+  press(BTN_PUSH);                    // Pain: cramps, and its card pops up
+  shot("24e-ck-pain-card");
+  turn(5); press(BTN_PUSH);           // 6 out of 10: on to "what kind?"
+  press(BTN_PUSH);                    // Cramping
+  turn(3); press(BTN_PUSH);           // Throbbing
+  shot("24e2-ck-pain-card-picked");
+  press(BTN_A);                       // done
+  shot("24e3-ck-pain");
   turn(12); press(BTN_PUSH);          // Next
   press(BTN_PUSH);                    // Head: headache
+  press(BTN_A);                       // nothing more to say
   turn(8); press(BTN_PUSH);           // Next
   turn(3); press(BTN_PUSH);           // Mood: low
+  turn(2); press(BTN_PUSH);           // strong
+  shot("24f0-ck-mood-card");
+  press(BTN_A);
   turn(4); press(BTN_PUSH);           // teary
+  press(BTN_A);
   shot("24f-ck-mood");
   turn(5); press(BTN_PUSH);           // Save
   shot("24g-ck-done");
@@ -1341,6 +1352,15 @@ static void testCheckinScreens() {
   CheckIn c;
   CHECK(checkinGet(today, c) && c.flow == 2 && ckHas(c, CK_CLOTS) && ckHas(c, CK_CRAMPS) && ckHas(c, CK_HEADACHE));
   CHECK(ckHas(c, CK_LOW) && ckHas(c, CK_TEARY) && ckCat(c, CK_CAT_PAIN) && !ckCat(c, CK_CAT_GUT));
+  {   // the follow-up answers: cramps 6/10, cramping and throbbing; low, strong
+    CheckInMore m;
+    CHECK(checkinGetMore(today, m));
+    const CkDetail *cr = ckDetail(m, CK_CRAMPS), *lo = ckDetail(m, CK_LOW);
+    CHECK(cr && cr->sev == 6 && cr->bits == (1u << 0 | 1u << 3));
+    CHECK(lo && lo->sev == 3 && !ckDetail(m, CK_HEADACHE));
+    checkinLoad();   // and from the file
+    CHECK(checkinGetMore(today, m) && ckDetail(m, CK_CRAMPS) && ckDetail(m, CK_CRAMPS)->sev == 6);
+  }
   CHECK(petMood() == MOOD_SAD);
   shot("24h-cycle-dash-done");
   // change today's: A on the first screen leaves without saving
@@ -1661,6 +1681,9 @@ static void testFilms() {
     carnivalPlay(G_DINO); press(BTN_PUSH); n = film("game-dino", 1400);
     for (int k = 0; k < 6; k++) { press(BTN_PUSH); n = film("game-dino", 700, 80, n); }
     press(BTN_A); press(BTN_A); press(BTN_A);
+    carnivalPlay(G_MATHS); press(BTN_PUSH); n = film("game-maths", 600);
+    for (int k = 0; k < 4; k++) { turn(1); n = film("game-maths", 300, 80, n); press(BTN_PUSH); n = film("game-maths", 600, 80, n); }
+    press(BTN_A); press(BTN_A); press(BTN_A);
     carnivalPlay(G_CLOCK); press(BTN_PUSH); n = film("game-clock", 500);
     for (int k = 0; k < 14; k++) { turn(1); n = film("game-clock", 60, 60, n); }
     press(BTN_PUSH); n = film("game-clock", 900, 80, n);
@@ -1743,8 +1766,10 @@ static void testItems() {
   CHECK(itemBuy(51) && itemUse(51) && inventory().spot[SPOT_RUG] == 51 && inventory().floor == 29);  // the flooring stays
   CHECK(itemPlace(SPOT_RUG, 0) && !inventory().spot[SPOT_RUG]);
   CHECK(!itemPlace(SPOT_RUG, 50) && itemPlace(SPOT_RUG, 51) && inventory().spot[SPOT_RUG] == 51);
-  itemSetFit(IK_HEAD, FIT_ROT, 50);
-  CHECK(itemFit(IK_HEAD, FIT_ROT) == itemFitLimit(FIT_ROT));
+  itemSetFit(IK_HEAD, FIT_ROT, 50);                               // the tilt goes round: 250 degrees is -110
+  CHECK(itemFit(IK_HEAD, FIT_ROT) == -22);
+  itemSetFit(IK_HEAD, FIT_ROT, 36);                               // 180 degrees: upside down
+  CHECK(itemFit(IK_HEAD, FIT_ROT) == -36);
   if (!shots.empty()) {   // each rug in the room
     for (int r = 50; r <= 56; r++) { itemBuy(r); itemPlace(SPOT_RUG, r); }
     walletEarn(2000, "test");
@@ -1921,6 +1946,12 @@ static void testItems() {
   CHECK(petStage() == 2 && wearShows());
   app_home(); run(300);
   shot("26l-home-wearing");
+  zoom(-1); run(600);                                 // and in the dollhouse, and in a room
+  CHECK(app_top() == scrFloorPlan);
+  shot("26l2-house-wearing");
+  turn(2); press(BTN_PUSH); run(1500);               // the Kitchen
+  shot("26l3-room-wearing");
+  app_home(); run(300);
   if (getenv("WEAR_DEBUG")) {
     Canvas &g = hal_canvas();
     const Sprite &sp = petSprite();

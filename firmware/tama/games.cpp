@@ -593,7 +593,7 @@ struct OutdoorScreen : Screen {
       else app_push(scrMarket);
       return true;
     }
-    if (e == EV_A) { transStart(TR_TURN_LEFT); app_pop(); return true; }  // turn round, back in through the front door
+    if (e == EV_A) { transStart(TR_DIP); app_pop(); return true; }  // turn round, back in through the front door
     return true;
   }
   bool animate(uint32_t now) override {

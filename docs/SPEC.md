@@ -310,8 +310,8 @@ Debounce in software (around 5 ms for buttons; the encoder uses a quadrature sta
 | Zoom in (Home → Zoomed In) | **[CHANGED]** Dive into the pet's head, then a cute brain background fades in (the zoomed-in screens sit over it); zooming out reverses it | ~900 ms |
 | Enter a room from the Floor Plan | Zoom-in fade | ~300 ms |
 | Back to the Floor Plan from a room | Fade out, plan appears | ~200 ms |
-| Enter the Outdoor Area | **[CHANGED: Ber]** The camera turns round 180° to the right, in perspective, with a whip-pan blur mid-turn | ~750 ms |
-| Back from the Outdoor Area | The same turn, to the left | ~750 ms |
+| Enter the Outdoor Area | **[CHANGED: Ber]** The camera tilts down from the house to a cobbled pavement, then up to the street (true perspective, a motion blur mid-tilt) | ~800 ms |
+| Back from the Outdoor Area | The same tilt, down from the street and up to the house | ~800 ms |
 | Outdoor Area → Carnival or Market, and back | **[CHANGED: new]** Zoom toward the tent or stall while fading; back zooms out | ~400 ms |
 | Game start | Fade to black | ~300 ms |
 | Game end → post-game | Fade | ~300 ms |
@@ -609,8 +609,15 @@ Thresholds are inclusive. 40% < score < 80% is neutral.
 ## 12. Daily check-in **[CHANGED: replaces the mood form and cycle form, decision 24]**
 
 One check-in per day (the 04:00 day), editable until the day rolls over. It walks screens of **tiles** (layout H: 3 across,
-symbol icons, the focused tile's full text in a strip above the keys). **Every tile is on/off** (no strengths), and every
-screen is **multi-select** except where noted. The table of items lives in `tools/art/checkin_items.py`, which generates
+symbol icons, the focused tile's full text in a strip above the keys). Every screen is **multi-select** except where noted.
+**[CHANGED: Ber, 2026-12-10, "more granular"]** Ticking a symptom tile pops up a **follow-up card** with that item's questions
+as chips: rotate moves, click picks, Done or A closes it. Pain items ask **how much (a 1–10 dial), what kind** (cramping,
+sharp, dull ache, throbbing, burning, shooting, pressure, stabbing), **which side** and/or **what helped**; headaches and
+migraines ask where, what kind and what came with it; other body items ask **how bad** (mild / moderate / severe) and mind
+items **how strong** (a little / moderate / strong), some with one more (when, how often, cravings for what, which sleep
+trouble, where the swelling or acne is). Clicking a ticked tile reopens its card, with **Remove**. The tile shows the pain
+number or strength dots. The questions live in `tools/art/checkin_items.py` (QUESTIONS, ITEM_QS); answers are saved beside
+the day's record in `/checkin/YYYYm.bin`. A strong feeling counts more than a slight one in §12.3. The table of items lives in `tools/art/checkin_items.py`, which generates
 `firmware/tama/checkin_items.h` and the PixelLab icon prompts.
 
 ### 12.1 The walk
@@ -939,7 +946,7 @@ sorted descending (top 20 kept). The current pet's best for each game is held in
 - Balance and coin rates are **provisional**. Tune them once the structure is built (decision 7).
 
 ### 17.2 Active roulette pool (equal probability)
-Sword Shoot, Oh Flip, Flip the Frog, Train Turn, Shadow Shift, Get In Shape, Quick Maths, Dino Run, Cube Count,
+Sword Shoot, Oh Flip, Flip the Frog, Train Turn, Shadow Shift, Get In Shape, Quick Maths, Running Man, Cube Count,
 Clock Game. **Deferred (not in the pool):** Simon Says, Mini Jumps. Tamanimals has 20 minigames
 (including Simon and a flappy-style game), so reuse its logic wherever it fits.
 
@@ -957,8 +964,10 @@ platform, coin, splat.
 
 **3. Flip the Frog**: a vertical physics ricochet game. **[CHANGED: Ber, after play-testing]** **Rotate = aim, at any
 time. Hold A = get ready: time slows to 1/8 and a power meter swings; release A = leap** with the power at that moment.
-**B = pause.** The frog is floaty (low gravity, a capped fall speed) and ricochets off walls. The well has **platforms** to
-land on (it jumps up through them from below): some slide side to side, and some carry spikes on half of them. Spikes on the
+**B = pause.** The frog is very floaty (low gravity, a slow capped fall, leaps of up to ~380 px) and ricochets off walls.
+The well has **rest stops** to land on (it jumps up through them from below; some slide side to side) and **solid blocks**
+in the way (it bounces off their sides and underneath and can stand on top); some solid blocks carry spikes on half their
+top or all along underneath. Spikes on the
 walls and sliding spiky balls kill it too. Coins sit by the hazards and over platforms. It can leap again in mid-air once the
 meter has refilled (0.9 s). Falling off the bottom ends it. Score = coins collected. Coins = 1 each. Potential: high.
 
@@ -981,10 +990,11 @@ seconds-remaining bonus is dropped because the session always runs the full 60 s
 
 **7. Quick Maths**: one equation with 3–4 choices. Types: 2-digit addition, 2-digit subtraction, 1-digit multiplication.
 **Rotate + click.** Correct = flash; wrong = shake; either way the next question loads. 60 s. Score = correct answers. Coins = 2 per correct answer.
-Rendered from code (text only).
+Drawn in code as a candy classroom: the sum on a blackboard, the answers as four gumdrop buttons; a right answer bursts
+into stars.
 
-**8. Dino Run**: an endless side-scroller at a constant speed. Obstacles come from the right, each with a coin above it at jump
-height. **Click = jump**, and clearing an obstacle collects its coin. A collision ends the game. Score = obstacles cleared.
+**8. Running Man** **[CHANGED: Ber renamed Dino Run]**: an endless side-scroller at a constant speed. Obstacles come from the right, each with a coin above it at jump
+height. **Click = jump**, and clearing an obstacle collects its coin. A collision ends the game ("Cringe!"). Score = obstacles cleared.
 Coins = 1 each. Assets: background, run frames, jump, dead, small and large obstacles, coin. The runner is the pet at **half
 size**; the jump rises fast and falls faster, and a press up to 0.15 s before landing jumps again on landing **[CHANGED: Ber]**.
 
@@ -1005,7 +1015,7 @@ right as possible.** Score = correct answers. Coins = 3 each. Drawn as a candy a
 | Clock Game | High | ~3 × correct |
 | Sword Shoot, Flip the Frog | High | Skill-limited |
 | Get In Shape | Medium | ~2 × shapes |
-| Oh Flip, Train Turn, Dino Run | Medium | Skill-limited |
+| Oh Flip, Train Turn, Running Man | Medium | Skill-limited |
 | Quick Maths, Shadow Shift, Cube Count | Medium | ~30 |
 
 ---

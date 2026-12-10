@@ -151,7 +151,16 @@ struct CheckinScreen : Screen {
   static const int COLS = 3, TW = 70, TH = 50, GAP = 4, GRID_Y = 76, ROWS = 4, X0 = (SCREEN_W - (COLS * TW + (COLS - 1) * GAP)) / 2;
   int32_t day = 0;
   CheckIn c;
+  CheckInMore more;
   int steps[40], nSteps = 0, step = 0;
+  // the follow-up card of an item (Ber: "sub-menus that pop up"): its answers as chips
+  static const int MAXCHIPS = 48, POP_X = 8, POP_W = SCREEN_W - 16, POP_Y = HUD_H + 56, POP_H = HINT_Y - 4 - (HUD_H + 56);
+  int pop = -1;                 // the item whose card is open
+  bool popWasOn = false;        // it was ticked before: the card offers Remove
+  int nChips = 0, chipFocus = 0, popScroll = 0;
+  struct Chip { int16_t x, y, w; int8_t q, opt; };   // opt -1 Done, -2 Remove
+  Chip chips[MAXCHIPS];
+  int16_t qTitleY[4];
   Tile tiles[24];
   int nTiles = 0, focus = 0, top = 0;   // top = first row on screen
   uint32_t doneAt = 0;                  // saved: the "Checked in!" card until this time
@@ -163,6 +172,8 @@ struct CheckinScreen : Screen {
   void begin(int32_t d) {
     day = d;
     checkinGet(d, c);
+    checkinGetMore(d, more);
+    pop = -1;
     step = 0;
     focus = 0;
     top = 0;
@@ -229,16 +240,133 @@ struct CheckinScreen : Screen {
       int k = CK_ITEMS[i].cat;
       bool keep = k == CK_CAT_BLEED ? c.flow != 0 : ckCat(c, k);
       if (!keep) ckSet(c, i, false);
+      if (!ckHas(c, i)) ckDetailDrop(more, i);
     }
-    checkinPut(day, c);
-    feeling = checkinFeeling(c);
+    checkinPut(day, c, &more);
+    feeling = checkinFeeling(c, &more);
     if (day == checkinTodayDay() && feeling != MOOD_NONE) petLogMood(feeling);
     hal_log("[checkin] saved day %ld: flow %d, discharge %d, feeling %s\n", (long)day, c.flow, c.discharge,
             feeling == MOOD_NONE ? "-" : MOOD_NAMES[feeling]);
     doneAt = hal_millis() + 1600;
   }
+  static bool hasQs(int item) { return CK_ITEM_QS[item][0] != 0xFF; }
+  // lays the card out: each question's title, then its answers as chips that wrap; Done (and Remove) last
+  void layoutPop() {
+    nChips = 0;
+    int y = 22;   // from the card's top, after the item's name
+    for (int q = 0; q < 4; q++) {
+      uint8_t k = CK_ITEM_QS[pop][q];
+      if (k == 0xFF) break;
+      qTitleY[q] = (int16_t)y;
+      y += 13;
+      const CkQ &Q = CK_QS[k];
+      int x = 8;
+      for (int o = 0; o < Q.n && nChips < MAXCHIPS; o++) {
+        int w = Q.kind == CKQ_DIAL ? 17 : textW(Q.opt[o], 1) + 12;
+        if (x + w > POP_W - 8) { x = 8; y += 22; }
+        chips[nChips++] = {(int16_t)x, (int16_t)y, (int16_t)w, (int8_t)q, (int8_t)o};
+        x += w + 4;
+      }
+      y += 26;
+    }
+    chips[nChips++] = {(int16_t)(POP_W - 8 - 56), (int16_t)y, 56, -1, -1};
+    if (popWasOn) chips[nChips++] = {8, (int16_t)y, 64, -1, -2};
+  }
+  void openPop(int item, bool wasOn) {
+    pop = item;
+    popWasOn = wasOn;
+    chipFocus = 0;
+    popScroll = 0;
+    layoutPop();
+  }
+  bool chipOn(const Chip &ch) const {
+    if (ch.q < 0) return false;
+    const CkDetail *d = ckDetail(more, pop);
+    if (!d) return false;
+    const CkQ &Q = CK_QS[CK_ITEM_QS[pop][ch.q]];
+    if (Q.kind == CKQ_SEV || Q.kind == CKQ_DIAL) return d->sev == ch.opt + 1;
+    return d->bits >> (ckQBit0(pop, ch.q) + ch.opt) & 1;
+  }
+  void chipClick(const Chip &ch) {
+    if (ch.opt == -1) { pop = -1; return; }
+    if (ch.opt == -2) { ckSet(c, pop, false); ckDetailDrop(more, pop); pop = -1; return; }
+    CkDetail *d = ckDetail(more, pop, true);
+    if (!d) return;
+    const CkQ &Q = CK_QS[CK_ITEM_QS[pop][ch.q]];
+    int b0 = ckQBit0(pop, ch.q);
+    if (Q.kind == CKQ_SEV || Q.kind == CKQ_DIAL) {
+      d->sev = d->sev == ch.opt + 1 ? 0 : (uint8_t)(ch.opt + 1);
+      chipFocus = nextQuestion(chipFocus);   // a strength is one answer: on to the next question
+    } else if (Q.kind == CKQ_ONE) {
+      bool was = d->bits >> (b0 + ch.opt) & 1;
+      for (int o = 0; o < Q.n; o++) d->bits &= ~(1u << (b0 + o));
+      if (!was) { d->bits |= 1u << (b0 + ch.opt); chipFocus = nextQuestion(chipFocus); }
+    } else {
+      d->bits ^= 1u << (b0 + ch.opt);
+    }
+    if (!d->sev && !d->bits) ckDetailDrop(more, pop);
+  }
+  int nextQuestion(int from) const {
+    for (int i = from + 1; i < nChips; i++) if (chips[i].q != chips[from].q) return i;
+    return from;
+  }
+  void keepChipVisible() {
+    const Chip &ch = chips[chipFocus];
+    int top = ch.q >= 0 && chips[chipFocus].opt == 0 ? qTitleY[ch.q] - 4 : ch.y - 4;
+    if (top - popScroll < 18) popScroll = top - 18;
+    if (ch.y + 22 - popScroll > POP_H - 4) popScroll = ch.y + 22 - (POP_H - 4);
+    if (popScroll < 0) popScroll = 0;
+  }
+  bool popEvent(Ev e) {
+    switch (e) {
+      case EV_CW: if (chipFocus < nChips - 1) chipFocus++; keepChipVisible(); return true;
+      case EV_CCW: if (chipFocus > 0) chipFocus--; keepChipVisible(); return true;
+      case EV_CLICK: chipClick(chips[chipFocus]); if (pop >= 0) keepChipVisible(); return true;
+      case EV_A: pop = -1; return true;
+      case EV_B: pop = -1; save(); return true;
+      default: return false;
+    }
+  }
+  void drawPop(Canvas &g) {
+    // the grid behind goes dim
+    uint16_t *fb = g.getFramebuffer();
+    for (int y = HUD_H + 36; y < HINT_Y; y++)
+      for (int x = 0; x < SCREEN_W; x++) { uint16_t &p = fb[y * SCREEN_W + x]; p = (p >> 1) & 0x7BEF; }
+    card(g, POP_X, POP_Y, POP_W, POP_H, c565(255, 248, 236), PLUM, 3);
+    drawCkIcon(g, CK_ITEMS[pop].icon, POP_X + 18, POP_Y + 12);
+    char title[40];
+    snprintf(title, sizeof title, "%s", CK_ITEMS[pop].label);
+    textAt(g, POP_X + 36, POP_Y + 8, 2, c565(190, 40, 100), title);
+    int clipTop = POP_Y + 30, clipBot = POP_Y + POP_H - 4;
+    for (int q = 0; q < 4; q++) {
+      uint8_t k = CK_ITEM_QS[pop][q];
+      if (k == 0xFF) break;
+      int y = POP_Y + qTitleY[q] - popScroll + 10;
+      if (y >= clipTop && y + 8 < clipBot) textAt(g, POP_X + 8, y, 1, INK_SOFT, CK_QS[k].title);
+    }
+    for (int i = 0; i < nChips; i++) {
+      const Chip &ch = chips[i];
+      int x = POP_X + ch.x, y = POP_Y + ch.y - popScroll + 10;
+      if (y < clipTop || y + 18 > clipBot) continue;
+      bool on = chipOn(ch), f = i == chipFocus;
+      const char *t = ch.opt == -1 ? "Done" : ch.opt == -2 ? "Remove" : CK_QS[CK_ITEM_QS[pop][ch.q]].opt[ch.opt];
+      uint16_t fill = ch.opt == -1 ? c565(200, 245, 205) : ch.opt == -2 ? c565(255, 215, 210) : on ? c565(242, 80, 143) : TILE;
+      if (f) g.fillRoundRect(x - 2, y - 2, ch.w + 4, 22, 9, col::GOLD);
+      g.fillRoundRect(x, y, ch.w, 18, 7, PLUM);
+      g.fillRoundRect(x + 1, y + 1, ch.w - 2, 16, 6, fill);
+      textAt(g, x + (ch.w - textW(t, 1)) / 2, y + 5, 1, on ? col::WHITE : INK, t);
+    }
+    // more below or above
+    int last = chips[nChips - 1].y + 22 + 10;
+    if (last > POP_H) {
+      int track = POP_H - 36, h = track * (POP_H - 30) / last, y = POP_Y + 30 + track * popScroll / last;
+      g.fillRect(POP_X + POP_W - 6, y, 3, h, col::GOLD);
+    }
+  }
+
   bool event(Ev e) override {
     if (doneAt) return true;   // the "Checked in!" card: wait for it
+    if (pop >= 0) return popEvent(e);
     switch (e) {
       case EV_CW: if (focus < nTiles - 1) { focus++; keepVisible(); } return true;
       case EV_CCW: if (focus > 0) { focus--; keepVisible(); } return true;
@@ -260,6 +388,10 @@ struct CheckinScreen : Screen {
           c.discharge = t.idx;
         } else if (t.kind == T_CAT) {
           c.cats ^= 1UL << t.idx;
+        } else if (hasQs(t.idx)) {   // tick it and ask more; ticked already: change the answers, or remove it
+          bool was = ckHas(c, t.idx);
+          ckSet(c, t.idx, true);
+          openPop(t.idx, was);
         } else {
           ckSet(c, t.idx, !ckHas(c, t.idx));
         }
@@ -335,11 +467,20 @@ struct CheckinScreen : Screen {
       card(g, x, y, TW, TH, fill, f ? col::GOLD : PLUM, f ? 3 : 2);
       drawCkIcon(g, icon, x + TW / 2, y + 19);
       textAt(g, x + (TW - textW(label, 1)) / 2, y + TH - 13, 1, on ? c565(190, 40, 100) : INK, label);
-      if (on) {   // a tick badge
+      if (on) {   // a tick badge, or how strong it was
+        const CkDetail *d = tiles[i].kind == T_ITEM ? ckDetail(more, tiles[i].idx) : nullptr;
         g.fillCircle(x + TW - 9, y + 9, 7, PLUM);
         g.fillCircle(x + TW - 9, y + 9, 6, c565(90, 200, 110));
-        g.drawLine(x + TW - 12, y + 9, x + TW - 10, y + 11, col::WHITE);
-        g.drawLine(x + TW - 10, y + 11, x + TW - 6, y + 6, col::WHITE);
+        bool dial = tiles[i].kind == T_ITEM && hasQs(tiles[i].idx) && CK_QS[CK_ITEM_QS[tiles[i].idx][0]].kind == CKQ_DIAL;
+        if (d && d->sev && dial) {   // pain: its number
+          char n[4];
+          snprintf(n, sizeof n, "%d", d->sev);
+          textAt(g, x + TW - 9 - textW(n, 1) / 2 + 1, y + 6, 1, col::WHITE, n);
+        } else {
+          if (d && d->sev) for (int k = 0; k < d->sev && k < 3; k++) g.fillCircle(x + 7 + k * 7, y + 7, 2, c565(242, 80, 143));
+          g.drawLine(x + TW - 12, y + 9, x + TW - 10, y + 11, col::WHITE);
+          g.drawLine(x + TW - 10, y + 11, x + TW - 6, y + 6, col::WHITE);
+        }
       }
     }
     // more rows below or above
@@ -349,7 +490,12 @@ struct CheckinScreen : Screen {
       g.fillRect(SCREEN_W - 4, GRID_Y, 3, 212, c565(60, 40, 70));
       g.fillRect(SCREEN_W - 4, y, 3, h, col::GOLD);
     }
-    drawKeys(g, "click", "tick", "A", "back", "B", "save");
+    if (pop >= 0) {
+      drawPop(g);
+      drawKeys(g, "click", "pick", "A", "done", "B", "save");
+    } else {
+      drawKeys(g, "click", "tick", "A", "back", "B", "save");
+    }
   }
   void drawDone(Canvas &g) {
     card(g, 30, 90, 180, 150, c565(255, 248, 230), PLUM, 3);

@@ -785,8 +785,10 @@ static void drawHomePet(Canvas &g, Light light, float t) {
   int tr, tg, tb;
   lightSpriteTint(light, tr, tg, tb);
   spriteTint(tr, tg, tb);
-  spriteDrawScaled(g, s, a, s.frameAt(a, hal_millis()), sx, sy, sc, clip.x, clip.y, clip.w, clip.h);
+  uint8_t f = s.frameAt(a, hal_millis());
+  spriteDrawScaled(g, s, a, f, sx, sy, sc, clip.x, clip.y, clip.w, clip.h);
   spriteTint(256, 256, 256);
+  if (wearShows()) wearDraw(g, s, a, f, sx, sy, false, tr, tg, tb, sc, clip.x, clip.y, clip.w, clip.h);
 }
 
 // Where the pet stands in each room (room coordinates: x, feet), by dollhouse opening. The
@@ -820,6 +822,8 @@ static void drawRoomPet(Canvas &g, Light light, int slot, float t, bool leaving)
   spriteTint(tr, tg, tb);
   spriteDrawScaled(g, s, a, f, sx, sy, sc, clip.x, clip.y, clip.w, clip.h);
   spriteTint(256, 256, 256);
+  // what it wears, in the rooms and the dollhouse too (Ber: the house didn't show it)
+  if (wearShows()) wearDraw(g, s, a, f, sx, sy, false, tr, tg, tb, sc, clip.x, clip.y, clip.w, clip.h);
 }
 
 // ---------------------------------------------------------------- In-room menus (style G)
@@ -1545,7 +1549,7 @@ struct FloorPlanScreen : Screen {
     if (e == EV_CW || e == EV_CCW) { pos = (pos + R_COUNT + (e == EV_CW ? 1 : -1)) % R_COUNT; return true; }
     if (e == EV_CLICK) {
       Room r = RING[pos];
-      if (r == R_DOOR) { transStart(TR_TURN_RIGHT); app_push(scrOutdoor); return true; }  // out of the front door
+      if (r == R_DOOR) { transStart(TR_DIP); app_push(scrOutdoor); return true; }  // out of the front door
       if (r == R_ATTIC) app_push(scrSettings);
       else if (r == R_KITCHEN || r == R_BATHROOM || r == R_LIVING) { habitRoomScreen.room = r; app_push(&habitRoomScreen); }
       else if (r == R_BEDROOM) app_push(&bedroomScreen);

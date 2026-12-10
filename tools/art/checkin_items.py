@@ -241,6 +241,56 @@ ITEMS = [
     ('pme', 'pmebip', 'Bipolar', 'Bipolar disorder', None, 'sun and moon together'),
 ]
 
+# Follow-up questions (Ber, 2026-12-10: "tracking needs to be more granular"): ticking an item pops up a card
+# with its questions. kind: sev = a 3-step strength (stored as 1..3), dial = 1 to 10 (stored as 1..10), one = pick
+# one, many = pick any. The one/many answers of an item are stored as bits, question after question, so an item's
+# question list, and each question's options, may only ever grow at the end (16 bits an item at most).
+QUESTIONS = {
+    'sev': ('How bad?', 'sev', ['Mild', 'Moderate', 'Severe']),
+    'int': ('How strong?', 'sev', ['A little', 'Moderate', 'Strong']),
+    'pain': ('How much, 1 to 10?', 'dial', [str(i) for i in range(1, 11)]),
+    'kind': ('What kind?', 'many', ['Cramping', 'Sharp', 'Dull ache', 'Throbbing', 'Burning', 'Shooting', 'Pressure', 'Stabbing']),
+    'side': ('Which side?', 'one', ['Left', 'Right', 'Both', 'Middle']),
+    'help': ('What helped?', 'many', ['Heat', 'Pain relief', 'Rest', 'Moving', 'Nothing']),
+    'headat': ('Where?', 'many', ['Forehead', 'Temples', 'One side', 'Back', 'Behind eyes', 'All over']),
+    'headkind': ('What kind?', 'many', ['Throbbing', 'Pressing', 'Stabbing', 'Dull']),
+    'aura': ('Along with it?', 'many', ['Aura', 'Nausea', 'Light hurts', 'Sound hurts']),
+    'when': ('When?', 'many', ['Morning', 'Afternoon', 'Evening', 'Night']),
+    'times': ('How often?', 'one', ['Once', '2 or 3 times', 'More']),
+    'crave': ('What for?', 'many', ['Sweet', 'Salty', 'Carbs', 'Chocolate', 'Fatty', 'Spicy']),
+    'sleep': ('What happened?', 'many', ['Falling asleep', 'Staying asleep', 'Woke early']),
+    'swellat': ('Where?', 'many', ['Hands', 'Feet', 'Ankles', 'Face', 'Belly']),
+    'acneat': ('Where?', 'many', ['Jaw, chin', 'Cheeks', 'Forehead', 'Back', 'Chest']),
+    'hairkind': ('What changed?', 'many', ['Greasier', 'Shedding', 'Thinning']),
+}
+# Each item's questions. Not listed: body items ask 'sev', mind items 'int', bleeding extras nothing.
+ITEM_QS = {
+    'cramps': ['pain', 'kind', 'help'],
+    'pelvic': ['pain', 'kind', 'side'], 'backpain': ['pain', 'kind', 'side'], 'legpain': ['pain', 'kind', 'side'],
+    'ovpain': ['pain', 'kind', 'side'], 'hippain': ['pain', 'kind', 'side'], 'shoulder': ['pain', 'kind', 'side'],
+    'sexpain': ['pain', 'kind'], 'poopain': ['pain', 'kind'], 'peepain': ['pain', 'kind'], 'rectal': ['pain', 'kind'],
+    'severe': ['pain', 'kind', 'help'],
+    'headache': ['pain', 'headat', 'headkind', 'help'],
+    'migraine': ['pain', 'aura', 'headat', 'help'], 'migraines': ['pain', 'aura', 'headat', 'help'],
+    'nausea': ['sev', 'when'], 'bloat': ['sev', 'when'], 'heartburn': ['sev', 'when'],
+    'vomit': ['times'], 'diarrhea': ['sev', 'times'],
+    'cravings': ['int', 'crave'],
+    'insomnia': ['sev', 'sleep'], 'fatigue': ['sev', 'when'],
+    'tender': ['sev', 'side'], 'fullness': ['sev', 'side'],
+    'puffy': ['sev', 'swellat'], 'acne': ['sev', 'acneat'], 'hair': ['hairkind'],
+    'hotflash': ['sev', 'times'], 'nightsweat': ['sev', 'times'], 'palpit': ['sev', 'when'],
+    'panic': ['int', 'times'], 'anxious': ['int', 'when'],
+}
+CAT_SCREEN = {}  # filled below
+
+
+def item_qs(it):
+    if it[1] in ITEM_QS:
+        return ITEM_QS[it[1]]
+    scr = CAT_SCREEN[it[0]]
+    return [] if scr == 'bleed' else ['sev'] if scr == 'body' else ['int']
+
+
 # Other icons the check-in and dashboard use: (icon key, prompt)
 EXTRA = [
     ('next', 'green arrow pointing right'),
@@ -260,6 +310,14 @@ EXTRA = [
 
 def check():
     cats = {c[0] for c in CATS}
+    for k, (t, kind, opts) in QUESTIONS.items():
+        assert kind in ('sev', 'dial', 'one', 'many') and opts and len(opts) <= 10, k
+        assert kind != 'sev' or len(opts) == 3, k
+    for it in ITEMS:
+        qs = item_qs(it)
+        assert len(qs) <= 4 and all(q in QUESTIONS for q in qs), it
+        assert sum(1 for q in qs if QUESTIONS[q][1] in ('sev', 'dial')) <= 1, ('one strength per item', it)
+        assert sum(len(QUESTIONS[q][2]) for q in qs if QUESTIONS[q][1] in ('one', 'many')) <= 16, ('too many answers', it)
     keys = set()
     for it in ITEMS:
         assert it[0] in cats, it
@@ -321,11 +379,29 @@ def header():
         f = FEELINGS.index(i[4]) if i[4] else 0xFF
         o.append(f'  {{{cstr(i[2])}, {cstr(i[3])}, {catIdx[i[0]]}, {idx[i[1]]}, {f}}},')
     o.append('};')
+    qkeys = list(QUESTIONS)
+    o.append(f'#define CK_Q_COUNT {len(qkeys)}')
+    o.append('enum CkQKind : uint8_t { CKQ_SEV, CKQ_DIAL, CKQ_ONE, CKQ_MANY };')
+    o.append('struct CkQ { const char *title; uint8_t kind, n; const char *opt[10]; };')
+    o.append('static const CkQ CK_QS[] = {')
+    kinds = {'sev': 'CKQ_SEV', 'dial': 'CKQ_DIAL', 'one': 'CKQ_ONE', 'many': 'CKQ_MANY'}
+    for k in qkeys:
+        t, kind, opts = QUESTIONS[k]
+        o.append(f'  {{{cstr(t)}, {kinds[kind]}, {len(opts)}, {{{", ".join(cstr(x) for x in opts)}}}}},  // {k}')
+    o.append('};')
+    o.append('// each item\'s questions (CK_QS indices), 0xFF = no more')
+    o.append('static const uint8_t CK_ITEM_QS[][4] = {')
+    for it in ITEMS:
+        qs = [qkeys.index(q) for q in item_qs(it)] + [0xFF] * (4 - len(item_qs(it)))
+        o.append(f'  {{{", ".join(str(q) for q in qs)}}},  // {it[1]}')
+    o.append('};')
     o.append('enum : uint8_t {')
     o += [f'  CKI_{e[0].upper()} = {idx[e[0]]},' for e in EXTRA]
     o.append('};')
     return '\n'.join(o) + '\n'
 
+
+CAT_SCREEN.update({c[0]: c[3] for c in CATS})
 
 if __name__ == '__main__':
     check()

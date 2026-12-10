@@ -1,8 +1,9 @@
 // Flip the Frog (spec 17.3 #3): a frog leaps up a tall well. The knob turns its aim at any time.
 // Hold A to get ready: time slows right down and the power meter swings; let go to leap with
 // the meter's power. B pauses. The frog bounces off the walls and lands on platforms (it jumps up
-// through them from below); some platforms slide side to side, and some carry spikes. Spikes on
-// the walls or platforms and the spiky balls finish it; falling off the bottom too. It can leap
+// through them from below: rest stops, some sliding side to side). Solid blocks are in the way:
+// it bounces off their sides and underneath and can stand on them; some have spikes on top or
+// underneath. Spikes and the spiky balls finish it; falling off the bottom too. It can leap
 // again in the air once the meter has refilled. Coins sit by the hazards: score = coins, 1 each.
 #include "games.h"
 #include <math.h>
@@ -16,12 +17,13 @@ struct FrogGame : Game {
   static const int WALL_L = 14, WALL_R = 226, FR = 9;   // the frog's radius
   static const int WELL_DROP = 20;   // the well picture sits this much below the screen's rows
   static const int ROWS = 24, ROW_H = 100, FIRST = 140; // a row every ROW_H up the well
-  static constexpr float GRAV = 0.00055f;               // px per ms per ms (world y grows upward): floaty
-  static constexpr float LEAP = 0.50f;                  // px per ms at full power
-  static constexpr float FALL_MAX = 0.30f;              // it drifts down, never plummets
+  static constexpr float GRAV = 0.00028f;               // px per ms per ms (world y grows upward): very floaty (Ber)
+  static constexpr float LEAP = 0.46f;                  // px per ms at full power: about 380 px high
+  static constexpr float FALL_MAX = 0.16f;              // it drifts down, never plummets
+  static const int SOLID_H = 12;                        // a solid block's thickness
   static const int SLOW = 8;                            // time runs this many times slower while A is held
   static const uint32_t REFILL_MS = 900, CHARGE_MS = 1100, END_MS = 900;
-  enum : int8_t { K_SPIKE_L, K_SPIKE_R, K_BALL, K_PLAT, K_SLIDE };
+  enum : int8_t { K_SPIKE_L, K_SPIKE_R, K_BALL, K_PLAT, K_SLIDE, K_SOLID };   // K_PLAT and on: platforms
   // world: y grows upward, 0 is the floor
   float x = 120, y = FR, vx = 0, vy = 0;
   float aim = 90;              // degrees: 90 straight up, 0 to the right
@@ -36,7 +38,8 @@ struct FrogGame : Game {
     int16_t a;                 // its height: the platform's top, the strip's bottom, the ball's middle
     int16_t b;                 // spikes: the strip's top; ball and platforms: their middle x
     int16_t w;                 // a platform's half width
-    int16_t s0, s1;            // a platform's spikes, from its left end (s1 <= s0: none)
+    int16_t s0, s1;            // a solid block's spikes on top, from its left end (s1 <= s0: none)
+    bool under;                // a solid block with spikes all along underneath
     int16_t cx, cy;            // the coin (on a platform cx is from its middle)
     bool coin;
   };
@@ -54,6 +57,7 @@ struct FrogGame : Game {
     int pick = k < 2 ? 3 : hal_random(10);   // the first two are plain platforms
     r.coin = true;
     r.s0 = r.s1 = 0;
+    r.under = false;
     if (pick <= 1) {          // a strip of spikes on one wall, the coin just off it
       r.kind = pick ? K_SPIKE_R : K_SPIKE_L;
       r.a = (int16_t)base;
@@ -66,21 +70,27 @@ struct FrogGame : Game {
       r.b = (int16_t)(70 + hal_random(100));
       r.cx = r.b;
       r.cy = (int16_t)(base - 28);
-    } else {                  // a platform, maybe sliding, maybe with spikes on half of it
-      bool slide = pick >= 7;
-      r.kind = slide ? K_SLIDE : K_PLAT;
-      r.w = (int16_t)(26 + hal_random(16));
+    } else {                  // a rest stop (maybe sliding), or a solid block (maybe spiked)
+      bool solid = pick >= 7 && k >= 2, slide = !solid && pick == 6;
+      r.kind = solid ? K_SOLID : slide ? K_SLIDE : K_PLAT;
+      r.w = (int16_t)(solid ? 24 + hal_random(22) : 26 + hal_random(16));
       int room = (WALL_R - WALL_L) / 2 - r.w - 8 - (slide ? 45 : 0);
       r.a = (int16_t)base;
       r.b = (int16_t)((WALL_L + WALL_R) / 2 - room + hal_random(2 * room + 1));
       r.cx = 0;
-      if (k >= 2 && hal_random(5) < 2) {   // spikes on one half; the coin over the other
-        bool leftHalf = hal_random(2);
-        r.s0 = (int16_t)(leftHalf ? 0 : r.w);
-        r.s1 = (int16_t)(leftHalf ? r.w : 2 * r.w);
-        r.cx = (int16_t)(leftHalf ? r.w / 2 : -r.w / 2);
-      }
       r.cy = (int16_t)(base + 22);
+      if (solid) {
+        int spikes = hal_random(4);   // none, half the top, or underneath (twice as likely to be none)
+        if (spikes == 1) {           // spikes on one half of the top; the coin over the other
+          bool leftHalf = hal_random(2);
+          r.s0 = (int16_t)(leftHalf ? 0 : r.w);
+          r.s1 = (int16_t)(leftHalf ? r.w : 2 * r.w);
+          r.cx = (int16_t)(leftHalf ? r.w / 2 : -r.w / 2);
+        } else if (spikes == 2) {
+          r.under = true;            // the coin hides just under it
+          r.cy = (int16_t)(base - SOLID_H - 22);
+        }
+      }
     }
   }
   float ballX(const Row &r) const { return r.b + 50 * sinf(simT * 0.0012f + r.a); }
@@ -136,7 +146,10 @@ struct FrogGame : Game {
       y += 0.5f;
       jumpAt = t;
     }
-    float sdt = held ? dt / (float)SLOW : (float)dt;
+    float fdt = held ? dt / (float)SLOW : (float)dt;
+    int steps = (int)(fdt / 4) + 1;   // small steps: a fast leap can't pass through a block
+    for (int st = 0; st < steps && !dead; st++) {
+    float sdt = fdt / steps;
     simT += sdt;
     float prevY = y;
     if (stand >= 0) {                 // riding a platform: it carries the frog
@@ -173,11 +186,23 @@ struct FrogGame : Game {
         float bx = ballX(r);
         if ((x - bx) * (x - bx) + (y - r.a) * (y - r.a) < (FR + 11) * (FR + 11)) die(t);
       }
-      if (r.kind >= K_PLAT) {
-        float mid = platX(r), left = mid - r.w;
-        if (r.s1 > r.s0 && x > left + r.s0 - FR + 3 && x < left + r.s1 + FR - 3 && y - FR < r.a + 9 && y + FR > r.a)
-          die(t);
-        else if (stand < 0 && vy <= 0 && prevY - FR >= r.a - 0.5f && y - FR <= r.a && fabsf(x - mid) <= r.w + 2) {
+      if (r.kind == K_SOLID) {
+        float left = r.b - r.w, right = r.b + r.w, top = r.a, bot = r.a - SOLID_H;
+        if (r.s1 > r.s0 && x > left + r.s0 - FR + 3 && x < left + r.s1 + FR - 3 && y - FR < top + 9 && y + FR > top) { die(t); return true; }
+        if (r.under && x > left - FR + 3 && x < right + FR - 3 && y + FR > bot - 9 && y - FR < bot) { die(t); return true; }
+        float qx = x < left ? left : x > right ? right : x, qy = y < bot ? bot : y > top ? top : y;
+        if (stand != k && (x - qx) * (x - qx) + (y - qy) * (y - qy) < FR * FR) {
+          if (prevY - FR >= top - 1 && vy <= 0) {          // from above: stands on it
+            stand = k; standOff = x - r.b; y = top + FR; vx = vy = 0;
+          } else if (prevY + FR <= bot + 1) {               // from below: bumps its head
+            y = bot - FR; if (vy > 0) vy = -vy * 0.3f;
+          } else {                                         // a side: bounces off
+            x = x < r.b ? left - FR : right + FR; vx = -vx * 0.85f;
+          }
+        }
+      } else if (r.kind >= K_PLAT) {
+        float mid = platX(r);
+        if (stand < 0 && vy <= 0 && prevY - FR >= r.a - 0.5f && y - FR <= r.a && fabsf(x - mid) <= r.w + 2) {
           stand = k;                  // landed on it
           standOff = x - mid;
           y = r.a + FR;
@@ -186,6 +211,7 @@ struct FrogGame : Game {
       }
       if (dead) return true;
     }
+    }
     return true;
   }
 
@@ -193,6 +219,24 @@ struct FrogGame : Game {
 
   void drawPlatform(Canvas &g, const Row &r) const {
     int mid = (int)platX(r), left = mid - r.w, top = sy(r.a);
+    if (r.kind == K_SOLID) {   // a candy-stone block: it is in the way
+      g.fillRoundRect(left, top, 2 * r.w, SOLID_H, 3, 0x3007);
+      g.fillRoundRect(left + 1, top + 1, 2 * r.w - 2, SOLID_H - 2, 2, 0x8A7F);
+      g.fillRect(left + 2, top + SOLID_H - 4, 2 * r.w - 4, 2, 0x590F);
+      g.drawFastHLine(left + 3, top + 2, 2 * r.w - 6, 0xD5FF);
+      for (int bx = left + 10; bx < left + 2 * r.w - 4; bx += 12) g.drawFastVLine(bx, top + 3, SOLID_H - 6, 0x590F);
+      for (int sx = r.s0; sx + 8 <= r.s1; sx += 8) {
+        g.fillTriangle(left + sx, top, left + sx + 8, top, left + sx + 4, top - 10, 0x6A0F);
+        g.fillTriangle(left + sx + 1, top, left + sx + 7, top, left + sx + 4, top - 8, 0xDEFB);
+      }
+      if (r.under)
+        for (int sx = 0; sx + 8 <= 2 * r.w; sx += 8) {
+          int b = top + SOLID_H;
+          g.fillTriangle(left + sx, b, left + sx + 8, b, left + sx + 4, b + 10, 0x6A0F);
+          g.fillTriangle(left + sx + 1, b, left + sx + 7, b, left + sx + 4, b + 8, 0xDEFB);
+        }
+      return;
+    }
     bool slide = r.kind == K_SLIDE;
     uint16_t face = slide ? 0x5F3B : 0xFB56, under = slide ? 0x2C71 : 0xB16D;
     g.fillRoundRect(left, top, 2 * r.w, 10, 4, under);

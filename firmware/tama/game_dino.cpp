@@ -1,4 +1,4 @@
-// Dino Run (spec 17.3 #8): the pet runs along at a steady speed; click to jump. Each obstacle
+// Running Man (spec 17.3 #8; was Dino Run, renamed by Ber): the pet runs along at a steady speed; click to jump. Each obstacle
 // has a coin over it, collected by jumping it. Running into one ends the game.
 // Score = obstacles cleared, 1 coin each. The pet runs at half size; the jump rises quickly and
 // falls faster still, and a press just before landing jumps again as soon as it lands.
@@ -28,7 +28,7 @@ struct DinoGame : Game {
   bool want = false;         // a jump pressed in the air, waiting to land
   bool dead = false;
   float scroll = 0;
-  DinoGame() : Game("Dino Run", "jumps", "Click to jump the hurdles") {}
+  DinoGame() : Game("Running Man", "jumps", "Click to jump the hurdles") {}
 
   void start(uint32_t t) override {
     for (Obs &o : obs) o.on = false;
@@ -142,7 +142,7 @@ struct DinoGame : Game {
     drawCoin(g, SCREEN_W - 50, 22, 6);
     snprintf(buf, sizeof buf, "%d", coins);
     textAt(g, SCREEN_W - 40, 16, 1, 0x3007, buf);
-    if (dead) textCentreOutlined(g, 120, 2, col::WHITE, 0x3007, "Oof!");
+    if (dead) textCentreOutlined(g, 120, 2, col::WHITE, 0x3007, "Cringe!");
     textCentre(g, 300, 1, 0x6B44, "click: jump   A: pause");
   }
 };

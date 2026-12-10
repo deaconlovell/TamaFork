@@ -9,6 +9,7 @@
 // /checkin/YYYY.bin, 366 records, record n = day n of that year.
 static const int FIRST_YEAR = 2024, YEARS = 16, PER_YEAR = 366;
 static CheckIn *days = nullptr;   // YEARS * PER_YEAR records
+static CheckInMore *more[YEARS];   // the follow-up answers, a year at a time (only years that have any)
 static uint32_t version = 1;
 
 static int yearOf(int32_t day, int &yday) {
@@ -24,6 +25,38 @@ static CheckIn *slot(int32_t day) {
   return &days[(y - FIRST_YEAR) * PER_YEAR + yd];
 }
 static void path(int y, char *buf, size_t n) { snprintf(buf, n, "/checkin/%d.bin", y); }
+static void pathMore(int y, char *buf, size_t n) { snprintf(buf, n, "/checkin/%dm.bin", y); }
+static CheckInMore *moreYear(int y, bool make) {
+  CheckInMore *&m = more[y - FIRST_YEAR];
+  if (!m && make) {
+    m = (CheckInMore *)hal_big_alloc(sizeof(CheckInMore) * PER_YEAR);
+    if (m) memset(m, 0, sizeof(CheckInMore) * PER_YEAR);
+  }
+  return m;
+}
+
+CkDetail *ckDetail(CheckInMore &m, int item, bool make) {
+  for (int i = 0; i < m.n; i++) if (m.e[i].item == item) return &m.e[i];
+  if (!make || m.n >= 30) return nullptr;
+  m.e[m.n] = {(uint8_t)item, 0, 0};
+  return &m.e[m.n++];
+}
+const CkDetail *ckDetail(const CheckInMore &m, int item) {
+  for (int i = 0; i < m.n && i < 30; i++) if (m.e[i].item == item) return &m.e[i];
+  return nullptr;
+}
+void ckDetailDrop(CheckInMore &m, int item) {
+  for (int i = 0; i < m.n; i++)
+    if (m.e[i].item == item) { m.e[i] = m.e[--m.n]; m.e[m.n] = {}; return; }
+}
+int ckQBit0(int item, int q) {
+  int b = 0;
+  for (int j = 0; j < q && j < 4; j++) {
+    uint8_t k = CK_ITEM_QS[item][j];
+    if (k != 0xFF && (CK_QS[k].kind == CKQ_ONE || CK_QS[k].kind == CKQ_MANY)) b += CK_QS[k].n;
+  }
+  return b;
+}
 
 void checkinLoad() {
   if (!days) days = (CheckIn *)hal_big_alloc(sizeof(CheckIn) * YEARS * PER_YEAR);
@@ -34,6 +67,11 @@ void checkinLoad() {
     path(y, p, sizeof p);
     size_t got = hal_data_read(p, &days[(y - FIRST_YEAR) * PER_YEAR], sizeof(CheckIn) * PER_YEAR);
     for (size_t i = 0; i < got / sizeof(CheckIn); i++) n += days[(y - FIRST_YEAR) * PER_YEAR + i].logged == 1;
+    pathMore(y, p, sizeof p);
+    CheckInMore probe;
+    if (more[y - FIRST_YEAR]) memset(more[y - FIRST_YEAR], 0, sizeof(CheckInMore) * PER_YEAR);
+    if (hal_data_read(p, &probe, sizeof probe) > 0 && moreYear(y, true))
+      hal_data_read(p, more[y - FIRST_YEAR], sizeof(CheckInMore) * PER_YEAR);
   }
   version++;
   hal_log("[checkin] %d days loaded\n", n);
@@ -46,7 +84,18 @@ bool checkinGet(int32_t day, CheckIn &out) {
   return false;
 }
 
-void checkinPut(int32_t day, const CheckIn &c) {
+bool checkinGetMore(int32_t day, CheckInMore &out) {
+  memset(&out, 0, sizeof out);
+  int yd, y = yearOf(day, yd);
+  if (y < 0) return false;
+  CheckInMore *m = moreYear(y, false);
+  if (!m || !m[yd].n) return false;
+  out = m[yd];
+  if (out.n > 30) out.n = 30;
+  return true;
+}
+
+void checkinPut(int32_t day, const CheckIn &c, const CheckInMore *mo) {
   if (!days) checkinLoad();
   int yd, y = yearOf(day, yd);
   if (y < 0) return;
@@ -56,12 +105,20 @@ void checkinPut(int32_t day, const CheckIn &c) {
   path(y, p, sizeof p);
   if (!hal_data_write(p, &days[(y - FIRST_YEAR) * PER_YEAR], sizeof(CheckIn) * PER_YEAR))
     hal_log("[checkin] could not save %s\n", p);
+  CheckInMore *m = moreYear(y, mo && mo->n);
+  if (m) {   // a day saved without answers clears any it had
+    if (mo) m[yd] = *mo;
+    else memset(&m[yd], 0, sizeof(CheckInMore));
+    pathMore(y, p, sizeof p);
+    if (!hal_data_write(p, m, sizeof(CheckInMore) * PER_YEAR)) hal_log("[checkin] could not save %s\n", p);
+  }
   version++;
 }
 
 void checkinClearAll() {
   if (!days) checkinLoad();
   memset(days, 0, sizeof(CheckIn) * YEARS * PER_YEAR);
+  for (CheckInMore *m : more) if (m) memset(m, 0, sizeof(CheckInMore) * PER_YEAR);
   version++;
 }
 
@@ -72,15 +129,23 @@ void checkinErase(int32_t day) {
   char p[32];
   path(y, p, sizeof p);
   hal_data_write(p, &days[(y - FIRST_YEAR) * PER_YEAR], sizeof(CheckIn) * PER_YEAR);
+  if (CheckInMore *m = moreYear(y, false)) {
+    memset(&m[yd], 0, sizeof(CheckInMore));
+    pathMore(y, p, sizeof p);
+    hal_data_write(p, m, sizeof(CheckInMore) * PER_YEAR);
+  }
   version++;
 }
 
 uint32_t checkinVersion() { return version; }
 
-PetMood checkinFeeling(const CheckIn &c) {
+PetMood checkinFeeling(const CheckIn &c, const CheckInMore *mo) {
   int n[MOOD_COUNT] = {};
   for (int i = 0; i < CK_ITEM_COUNT; i++)
-    if (ckHas(c, i) && CK_ITEMS[i].feeling < MOOD_COUNT) n[CK_ITEMS[i].feeling]++;
+    if (ckHas(c, i) && CK_ITEMS[i].feeling < MOOD_COUNT) {
+      const CkDetail *d = mo ? ckDetail(*mo, i) : nullptr;   // a little 1, moderate or not said 2, strong 3
+      n[CK_ITEMS[i].feeling] += d && d->sev && d->sev <= 3 ? d->sev : 2;
+    }
   static const PetMood order[] = {MOOD_SAD, MOOD_ANXIOUS, MOOD_ANGRY, MOOD_STRESSED, MOOD_TIRED, MOOD_MEH,
                                   MOOD_BORED, MOOD_LOVED, MOOD_EXCITED, MOOD_GRATEFUL, MOOD_CALM, MOOD_HAPPY};
   PetMood best = MOOD_NONE;

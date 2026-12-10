@@ -191,9 +191,12 @@ void marketArtDraw(Canvas &g, int art, int cx, int cy, float scale, bool flip, i
   }
 }
 
+// while wearDraw draws a small pet (the dollhouse), its items stay inside the pet's room
+static int clipX0 = 0, clipY0 = 0, clipX1 = 1 << 14, clipY1 = 1 << 14;
 void marketArtDrawTurned(Canvas &g, int art, int cx, int cy, float scale, bool flip, float deg, int tr, int tg,
                          int tb) {
-  if (deg > -0.5f && deg < 0.5f) { marketArtDraw(g, art, cx, cy, scale, flip, tr, tg, tb); return; }
+  bool clipped = clipX0 > 0 || clipY0 > 0 || clipX1 < g.width() || clipY1 < g.height();
+  if (deg > -0.5f && deg < 0.5f && !clipped) { marketArtDraw(g, art, cx, cy, scale, flip, tr, tg, tb); return; }
   if (art < 0 || art >= MARKET_ARTS || scale <= 0.05f) return;
   const MarketArt &m = MARKET_ART[art];
   uint16_t *fb = g.getFramebuffer();
@@ -202,15 +205,22 @@ void marketArtDrawTurned(Canvas &g, int art, int cx, int cy, float scale, bool f
   float hw = m.w * scale / 2, hh = m.h * scale / 2;
   int r = (int)(sqrtf(hw * hw + hh * hh) + 1.5f);   // every turned pixel lands within this
   bool tinted = tr != 256 || tg != 256 || tb != 256;
+  // back from the screen to the picture: turn the other way, then unscale. Stepped along each row
+  // (no division or rounding call per pixel: Sword Shoot's wheel was slow), with an offset that
+  // keeps the values positive so (int) rounds down.
+  const float OFF = 4096, inv = 1.0f / scale, stepX = cs * inv, stepY = -sn * inv;
+  int xa = cx - r, xb = cx + r;
+  if (xa < 0) xa = 0;
+  if (xa < clipX0) xa = clipX0;
+  if (xb >= W) xb = W - 1;
+  if (xb >= clipX1) xb = clipX1 - 1;
   for (int dy = -r; dy <= r; dy++) {
     int y = cy + dy;
-    if (y < 0 || y >= H) continue;
-    for (int dx = -r; dx <= r; dx++) {
-      int x = cx + dx;
-      if (x < 0 || x >= W) continue;
-      // back from the screen to the picture: turn the other way, then unscale
-      float px = (dx * cs + dy * sn) / scale + m.w / 2.0f, py = (-dx * sn + dy * cs) / scale + m.h / 2.0f;
-      int u = (int)floorf(px), v = (int)floorf(py);
+    if (y < 0 || y >= H || y < clipY0 || y >= clipY1) continue;
+    int dx0 = xa - cx;
+    float px = (dx0 * cs + dy * sn) * inv + m.w / 2.0f + OFF, py = (-dx0 * sn + dy * cs) * inv + m.h / 2.0f + OFF;
+    for (int x = xa; x <= xb; x++, px += stepX, py += stepY) {
+      int u = (int)px - (int)OFF, v = (int)py - (int)OFF;
       if (u < 0 || v < 0 || u >= m.w || v >= m.h) continue;
       uint16_t c = m.px[v * m.w + (flip ? m.w - 1 - u : u)];
       if (c == MARKET_KEY) continue;
@@ -279,7 +289,8 @@ static bool steadySpots(const Sprite &s, uint8_t a, uint8_t f, bool mirrored, We
 }
 
 void wearDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, bool mirrored,
-              int tr, int tg, int tb) {
+              int tr, int tg, int tb, float scale, int cx0, int cy0, int cw, int ch) {
+  if (scale < 0.2f) return;   // too small to see
   int head = itemWorn(IK_HEAD), eyes = itemWorn(IK_EYES), neck = itemWorn(IK_NECK);
   if (const Item *p = itemById(preview)) {
     if (p->kind == IK_HEAD) head = preview;
@@ -290,7 +301,11 @@ void wearDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int grou
   WearSpots sp;
   if (!steadySpots(s, a, f, mirrored, sp)) return;
   const SpriteAct &act = s.acts[a];
-  int ox = cx - act.w / 2, oy = groundY - act.base;   // the frame's top left, as spriteDraw puts it
+  // a point (px, py) of the frame, on screen: spriteDraw / spriteDrawScaled put the frame's
+  // bottom middle (its base row) at (cx, groundY)
+  auto X = [&](float px) { return cx + (int)lroundf((px - act.w / 2) * scale); };
+  auto Y = [&](float py) { return groundY + (int)lroundf((py - act.base) * scale); };
+  clipX0 = cx0; clipY0 = cy0; clipX1 = cx0 + cw; clipY1 = cy0 + ch;
   bool flip = spriteFacesLeft(s, a) != mirrored;      // art faces right as drawn: turn it with the pet
   auto art = [](int id) { const Item *it = itemById(id); return it ? it->art : -1; };
   // Ber's nudge from the Wardrobe: forward (the way the pet faces), down, and size
@@ -303,7 +318,7 @@ void wearDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int grou
     if (k >= 0) {
       const MarketArt &m = MARKET_ART[k];
       float sc = clampf(sp.neckW * 1.15f / m.w, 0.55f, 1.3f) * fs(IK_NECK);
-      marketArtDrawTurned(g, k, ox + sp.neckX + fx(IK_NECK), oy + sp.neckY + (int)(m.h * sc * 0.3f) + fy(IK_NECK), sc,
+      marketArtDrawTurned(g, k, X(sp.neckX + fx(IK_NECK)), Y(sp.neckY + m.h * sc * 0.3f + fy(IK_NECK)), sc * scale,
                           flip, fr(IK_NECK), tr, tg, tb);
     }
   }
@@ -312,8 +327,8 @@ void wearDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int grou
     if (k >= 0) {
       const MarketArt &m = MARKET_ART[k];
       float sc = clampf(sp.headW * 0.85f / m.w, 0.5f, 1.2f) * fs(IK_EYES);
-      marketArtDrawTurned(g, k, ox + sp.eyeX + fx(IK_EYES), oy + sp.eyeY + fy(IK_EYES), sc, flip, fr(IK_EYES), tr, tg,
-                          tb);
+      marketArtDrawTurned(g, k, X(sp.eyeX + fx(IK_EYES)), Y(sp.eyeY + fy(IK_EYES)), sc * scale, flip, fr(IK_EYES), tr,
+                          tg, tb);
     }
   }
   if (head) {
@@ -322,8 +337,10 @@ void wearDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int grou
       const MarketArt &m = MARKET_ART[k];
       float sc = clampf(sp.headW * 0.75f / m.w, 0.55f, 1.3f) * fs(IK_HEAD);
       int hh = (int)(m.h * sc);
-      marketArtDrawTurned(g, k, ox + sp.headX + fx(IK_HEAD), oy + sp.headY - hh / 2 + hh / 5 + fy(IK_HEAD), sc, flip,
-                          fr(IK_HEAD), tr, tg, tb);
+      marketArtDrawTurned(g, k, X(sp.headX + fx(IK_HEAD)), Y(sp.headY - hh / 2 + hh / 5 + fy(IK_HEAD)), sc * scale,
+                          flip, fr(IK_HEAD), tr, tg, tb);
     }
   }
+  clipX0 = clipY0 = 0;
+  clipX1 = clipY1 = 1 << 14;
 }
