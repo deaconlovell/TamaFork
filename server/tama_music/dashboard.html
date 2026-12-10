@@ -197,7 +197,7 @@ function fmtAgo(s) {
 }
 function fmtDur(sec) {
   if (sec == null) return "–";
-  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  const mins = Math.round(sec / 60), h = Math.floor(mins / 60), m = mins % 60;
   if (h >= 48) return Math.round(h / 24) + " days";
   return h ? `${h} h ${m} min` : `${m} min`;
 }
