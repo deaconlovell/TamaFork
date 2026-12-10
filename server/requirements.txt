@@ -1,0 +1,5 @@
+requests>=2.31
+ytmusicapi>=1.10
+yt-dlp[default]>=2026.1.1
+deno>=2.5
+pillow>=11

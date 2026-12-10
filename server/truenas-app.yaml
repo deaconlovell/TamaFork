@@ -1,0 +1,39 @@
+# TrueNAS SCALE 24.10+  →  Apps → Discover Apps → ⋮ (top right) → Install via YAML
+# App name: tama-music. Fill in the two SPOTIFY_ values first.
+# Folder: dataset DataTank/tama-music (owned by the "apps" user, uid/gid 568).
+services:
+  sync:
+    image: ghcr.io/deaconlovell/tama-music:latest
+    pull_policy: always
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    environment:
+      TZ: America/Chicago
+      SPOTIFY_CLIENT_ID: "PASTE_CLIENT_ID"
+      SPOTIFY_CLIENT_SECRET: "PASTE_CLIENT_SECRET"
+      SPOTIFY_REDIRECT_URI: "http://127.0.0.1:8888/callback"
+      SYNC_TIME: "23:00"              # nightly, local time
+      RUN_ON_START: "true"            # also sync right after (re)starting
+      INCLUDE_LIKED_SONGS: "false"
+      INCLUDE_COLLABORATIVE: "true"
+      EXCLUDE_PLAYLISTS: ""           # comma-separated playlist names to ignore
+      BITRATE: "128k"
+      LEVEL_VOLUME: "true"            # bake loudness levelling into the MP3s
+      TARGET_LUFS: "-16"
+      ART_SIZE: "120"                 # album art is ART_SIZE x ART_SIZE pixels
+      DOWNLOAD_DELAY_SECONDS: "4"     # be polite to YouTube
+      MAX_DOWNLOADS_PER_RUN: "0"      # 0 = no limit
+      UPDATE_YTDLP_ON_START: "true"
+      # YT_COOKIES_FILE: "/data/config/youtube_cookies.txt"   # only if YouTube starts blocking
+    volumes:
+      - /mnt/DataTank/tama-music:/data
+
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: ["caddy", "file-server", "--root", "/srv", "--listen", ":8484", "--browse"]
+    ports:
+      - "8484:8484"
+    volumes:
+      - /mnt/DataTank/tama-music/public:/srv:ro

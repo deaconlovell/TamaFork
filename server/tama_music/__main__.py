@@ -1,0 +1,124 @@
+"""Command line.
+
+  python -m tama_music auth            one-time Spotify login (paste the redirected URL back)
+  python -m tama_music run             run one sync now
+  python -m tama_music serve           run forever: sync daily at SYNC_TIME (and once at start)
+  python -m tama_music status          show counts and recent failures
+  python -m tama_music failures        list every failed track (with Spotify ids for overrides.json)
+  python -m tama_music retry [id ...]  make failed tracks try again (all, or the given ids)
+"""
+from __future__ import annotations
+
+import logging
+import os
+import sys
+import time
+from datetime import datetime, timedelta
+
+from .config import Config
+from .state import State
+from . import sync
+
+
+def _setup_logging():
+    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
+                        format="%(asctime)s %(levelname)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
+
+
+def cmd_auth(cfg: Config):
+    cfg.ensure_dirs()
+    sp = sync.spotify_client(cfg)
+    url, state = sp.auth_url()
+    print("\n1) Open this link in a browser where you're logged into Spotify:\n")
+    print("   " + url + "\n")
+    print("2) Click Agree. The browser then tries to open 127.0.0.1 and shows an error page — that's expected.")
+    print("3) Copy the WHOLE address from that error page's address bar and paste it here.\n")
+    redirected = input("Paste the address: ").strip()
+    sp.finish_auth(redirected, state)
+    me = sp.me()
+    print(f"\nLogged in as {me.get('display_name') or me.get('id')}. Token saved. You're done.")
+
+
+def cmd_status(cfg: Config):
+    st = State(cfg.state_dir / "state.db")
+    rows = st.all()
+    counts = {}
+    for r in rows:
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    print("tracks known:", len(rows), counts)
+    fails = [r for r in rows if r["status"] == "failed"][:15]
+    for r in fails:
+        print(f"  FAILED {r['id']}  {r['artist']} — {r['title']}: {r['last_error']}")
+
+
+def cmd_failures(cfg: Config):
+    st = State(cfg.state_dir / "state.db")
+    for r in st.all():
+        if r["status"] in ("failed", "pending") and r["attempts"]:
+            print(f"{r['id']}\t{r['status']}\t{r['attempts']}x\t{r['artist']} — {r['title']}\t{r['last_error']}")
+
+
+def cmd_retry(cfg: Config, ids: list[str]):
+    st = State(cfg.state_dir / "state.db")
+    n = 0
+    for r in st.all():
+        if (not ids and r["status"] == "failed") or r["id"] in ids:
+            st.reset(r["id"])
+            n += 1
+    print(f"{n} tracks will retry on the next sync")
+
+
+def next_run(hhmm: str) -> datetime:
+    h, m = (int(x) for x in hhmm.split(":"))
+    now = datetime.now()
+    t = now.replace(hour=h, minute=m, second=0, microsecond=0)
+    return t if t > now else t + timedelta(days=1)
+
+
+def cmd_serve(cfg: Config):
+    log = logging.getLogger("tama_music")
+    run_on_start = os.environ.get("RUN_ON_START", "true").lower() in ("1", "true", "yes")
+    first = True
+    while True:
+        if not (cfg.config_dir / "spotify_token.json").exists():
+            log.warning("Not logged in to Spotify yet. Open the container shell and run: "
+                        "python -m tama_music auth   (checking again in 60 s)")
+            time.sleep(60)
+            continue
+        if first and run_on_start:
+            first = False
+        else:
+            first = False
+            t = next_run(cfg.sync_time)
+            log.info("next sync at %s", t.strftime("%Y-%m-%d %H:%M"))
+            time.sleep(max(1, (t - datetime.now()).total_seconds()))
+        try:
+            sync.run(cfg)
+        except Exception:
+            log.exception("sync failed — will try again at the next scheduled time")
+
+
+def main(argv: list[str]) -> int:
+    _setup_logging()
+    cfg = Config()
+    cmd = argv[0] if argv else "serve"
+    if cmd == "auth":
+        cmd_auth(cfg)
+    elif cmd == "run":
+        print(sync.run(cfg))
+    elif cmd == "serve":
+        cmd_serve(cfg)
+    elif cmd == "status":
+        cmd_status(cfg)
+    elif cmd == "failures":
+        cmd_failures(cfg)
+    elif cmd == "retry":
+        cmd_retry(cfg, argv[1:])
+    else:
+        print(__doc__)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
