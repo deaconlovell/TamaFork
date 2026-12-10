@@ -1,0 +1,27 @@
+# Builds server/ into ghcr.io/<owner>/tama-music:latest on every change and weekly (fresh yt-dlp).
+name: tama-music image
+on:
+  push:
+    branches: [main]
+    paths: ["server/**", ".github/workflows/tama-music-image.yml"]
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: server
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/tama-music:latest
