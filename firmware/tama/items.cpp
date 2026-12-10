@@ -36,12 +36,22 @@ static const Item ITEMS[] = {
   {23, "Forest Green", IK_WALLPAPER, 150, -1, 2},
   {24, "Dusty Rose", IK_WALLPAPER, 150, -1, 3},
   {25, "Charcoal", IK_WALLPAPER, 150, -1, 4},
+  {57, "Mint Siding", IK_SIDING, 0, -1, 0},    // house paint: the cottage as it came
+  {58, "Butter Siding", IK_SIDING, 200, -1, 1},
+  {59, "Lilac Siding", IK_SIDING, 200, -1, 2},
+  {60, "Pink Roof", IK_ROOF, 0, -1, 0},
+  {61, "Blueberry Roof", IK_ROOF, 200, -1, 1},
+  {62, "Cherry Roof", IK_ROOF, 200, -1, 2},
+  {63, "Wooden Gate", IK_GATE, 0, -1, 0},
+  {64, "Mint Gate", IK_GATE, 100, -1, 1},
+  {65, "Sunny Gate", IK_GATE, 100, -1, 2},
   {29, "Hardwood", IK_FLOOR, 0, -1, 0},
   {45, "Honey", IK_FLOOR, 150, -1, 1},
   {46, "Walnut", IK_FLOOR, 150, -1, 2},
 };
 static const int N = sizeof ITEMS / sizeof ITEMS[0];
 static const int DEFAULT_WALL = 21, DEFAULT_FLOOR = 29, DEFAULT_PICTURE = 49, OLD_RUG = 50;   // version 3 gave every room the pink rug
+static const int DEFAULT_PAINT[3] = {57, 60, 63};
 
 int itemCount() { return N; }
 const Item &itemAt(int i) { return ITEMS[i < 0 ? 0 : i >= N ? N - 1 : i]; }
@@ -54,15 +64,16 @@ ShopCat itemCat(const Item &it) {
     case IK_HEAD: case IK_EYES: case IK_NECK: return SC_WEAR;
     case IK_WALLPAPER: return SC_WALLPAPER;
     case IK_FLOOR: case IK_RUG: return SC_FLOOR;
+    case IK_SIDING: case IK_ROOF: case IK_GATE: return SC_PAINT;
     default: return SC_DECOR;
   }
 }
 const char *shopCatName(ShopCat c) {
-  static const char *const n[SC_COUNT] = {"Accessories", "Decor & toys", "Wallpaper", "Floors & rugs"};
+  static const char *const n[SC_COUNT] = {"Accessories", "Decor & toys", "Wallpaper", "Floors & rugs", "House paint"};
   return c < SC_COUNT ? n[c] : "?";
 }
 const char *itemKindName(ItemKind k) {
-  static const char *const n[IK_COUNT] = {"Head", "Eyes", "Neck", "Wallpaper", "Flooring", "Wall", "Floor", "Rug"};
+  static const char *const n[IK_COUNT] = {"Head", "Eyes", "Neck", "Wallpaper", "Flooring", "Wall", "Floor", "Rug", "Siding", "Roof", "Gate"};
   return k < IK_COUNT ? n[k] : "?";
 }
 const char *spotName(DecorSpot s) {
@@ -72,10 +83,11 @@ const char *spotName(DecorSpot s) {
 
 // ---------------------------------------------------------------- inventory
 static const char *KEY = "items";
-static const uint8_t VERSION = 4;
+static const uint8_t VERSION = 5;
 static Inventory inv;
 
 static uint64_t idBit(int id) { return id > 0 && id < 64 ? 1ULL << id : 0; }
+static uint64_t idBit2(int id) { return id >= 64 && id < 128 ? 1ULL << (id - 64) : 0; }
 static bool petItem(const Item &it) { return it.kind <= IK_NECK; }
 static void save() { hal_save(KEY, &inv, sizeof inv); }
 
@@ -86,13 +98,33 @@ static void fresh() {
   inv.wallpaper = DEFAULT_WALL;
   inv.floor = DEFAULT_FLOOR;
   inv.spot[SPOT_WALL_R] = DEFAULT_PICTURE;
+  for (int k = 0; k < 3; k++) { inv.paint[k] = DEFAULT_PAINT[k]; inv.room |= idBit(DEFAULT_PAINT[k]); }
 }
 
 // Older saves keep what was bought and gain what the room came with: version 1 had three
 // spots and no fit (the landscape hangs where it was), version 2 four spots and no tilt or rug.
 struct InventoryV1 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[3]; };
 struct InventoryV2 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[4]; int8_t fit[3][3]; };
+// version 3 and 4: as now, without the house paint
+struct InventoryV4 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[SPOT_COUNT]; int8_t fit[3][4]; };
 static bool upgrade() {
+  InventoryV4 o4;
+  if (hal_load(KEY, &o4, sizeof o4) == sizeof o4 && (o4.version == 3 || o4.version == 4)) {
+    if (o4.version == 3) {   // the room no longer comes with a rug: take back the free pink one
+      o4.room &= ~idBit(OLD_RUG);
+      if (o4.spot[SPOT_RUG] == OLD_RUG) o4.spot[SPOT_RUG] = 0;
+    }
+    fresh();
+    inv.room |= o4.room;
+    inv.pet = o4.pet;
+    memcpy(inv.wear, o4.wear, sizeof inv.wear);
+    inv.wallpaper = o4.wallpaper;
+    inv.floor = o4.floor;
+    memcpy(inv.spot, o4.spot, sizeof inv.spot);
+    memcpy(inv.fit, o4.fit, sizeof inv.fit);
+    save();
+    return true;
+  }
   InventoryV2 o;
   InventoryV1 o1;
   memset(&o, 0, sizeof o);
@@ -105,7 +137,7 @@ static bool upgrade() {
     memcpy(o.spot, o1.spot, 3); o.spot[SPOT_WALL_R] = DEFAULT_PICTURE;
   } else return false;
   fresh();
-  inv.room = o.room;
+  inv.room |= o.room;
   inv.pet = o.pet;
   memcpy(inv.wear, o.wear, sizeof inv.wear);
   inv.wallpaper = o.wallpaper;
@@ -123,16 +155,12 @@ void itemsApplyRoom() {
     const Item *it = itemById(inv.spot[s]);
     roomDecor(s, it ? it->art : -1);
   }
+  const Item *p0 = itemById(inv.paint[0]), *p1 = itemById(inv.paint[1]), *p2 = itemById(inv.paint[2]);
+  roomHousePaint(p0 ? p0->style : 0, p1 ? p1->style : 0, p2 ? p2->style : 0);
 }
 
 void itemsBegin() {
   bool ok = hal_load(KEY, &inv, sizeof inv) == sizeof inv;
-  if (ok && inv.version == 3) {   // the room no longer comes with a rug: take back the free pink one
-    inv.version = VERSION;
-    inv.room &= ~idBit(OLD_RUG);
-    if (inv.spot[SPOT_RUG] == OLD_RUG) inv.spot[SPOT_RUG] = 0;
-    save();
-  }
   if ((!ok || inv.version != VERSION) && !upgrade()) fresh();
   itemsApplyRoom();
   int n = 0;
@@ -146,14 +174,16 @@ const Inventory &inventory() { return inv; }
 bool itemOwned(int id) {
   const Item *it = itemById(id);
   if (!it) return false;
-  return ((petItem(*it) ? inv.pet : inv.room) & idBit(id)) != 0;
+  if (petItem(*it)) return (inv.pet & idBit(id)) != 0;
+  return ((inv.room & idBit(id)) | (inv.room2 & idBit2(id))) != 0;
 }
 
 bool itemBuy(int id) {
   const Item *it = itemById(id);
   if (!it || itemOwned(id)) return false;
   if (!walletSpend(it->price, it->name)) return false;
-  (petItem(*it) ? inv.pet : inv.room) |= idBit(id);
+  if (petItem(*it)) inv.pet |= idBit(id);
+  else { inv.room |= idBit(id); inv.room2 |= idBit2(id); }
   save();
   hal_log("[items] bought %s\n", it->name);
   return true;
@@ -184,6 +214,7 @@ bool itemUse(int id) {
     case IK_HEAD: case IK_EYES: case IK_NECK: inv.wear[it->kind] = (uint8_t)id; break;
     case IK_WALLPAPER: inv.wallpaper = (uint8_t)id; break;
     case IK_FLOOR: inv.floor = (uint8_t)id; break;
+    case IK_SIDING: case IK_ROOF: case IK_GATE: inv.paint[it->kind - IK_SIDING] = (uint8_t)id; break;
     default: {
       if (itemInUse(id)) return true;
       int pick = -1;
@@ -203,6 +234,7 @@ bool itemInUse(int id) {
   if (!id) return false;
   for (int k = 0; k < 3; k++) if (inv.wear[k] == id) return true;
   for (int k = 0; k < SPOT_COUNT; k++) if (inv.spot[k] == id) return true;
+  for (int k = 0; k < 3; k++) if (inv.paint[k] == id) return true;
   return inv.wallpaper == id || inv.floor == id;
 }
 

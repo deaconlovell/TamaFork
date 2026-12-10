@@ -25,6 +25,12 @@ void roomStyle(int wallpaper, int floor);   // colourways (indices into the list
 // The Living Room's bought decor: spot 0 the wall above the TV, 1 and 2 the floor's left and
 // right. art = a MARKET_ART index (market_data.h), -1 = empty.
 void roomDecor(int spot, int art);
+// House paint (the Market's paint shelf): the cottage's siding, roof (and ledges) and front gate.
+// Style 0 is each one's own colour.
+enum PaintPart : uint8_t { PAINT_SIDING, PAINT_ROOF, PAINT_GATE, PAINT_PARTS };
+const int PAINT_STYLES = 3;
+void roomHousePaint(int siding, int roof, int gate);
+uint16_t roomPaintColour(int part, int style);   // RGB565, for swatches
 // A patch of wallpaper (floor = false) or flooring in colourway i, for the Market.
 void roomSwatch(Canvas &g, bool floor, int i, int x, int y, int w, int h);
 

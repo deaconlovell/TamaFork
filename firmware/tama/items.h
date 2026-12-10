@@ -10,9 +10,10 @@ enum ItemKind : uint8_t {
   IK_WALLPAPER, IK_FLOOR,            // the Living Room's colourways (one of each)
   IK_WALLDECOR, IK_FLOORDECOR,       // placed in the Living Room's spots
   IK_RUG,                            // the Living Room's rug (its own spot, under everything)
+  IK_SIDING, IK_ROOF, IK_GATE,       // house paint: the cottage's colours (one of each)
   IK_COUNT
 };
-enum ShopCat : uint8_t { SC_WEAR, SC_DECOR, SC_WALLPAPER, SC_FLOOR, SC_COUNT };
+enum ShopCat : uint8_t { SC_WEAR, SC_DECOR, SC_WALLPAPER, SC_FLOOR, SC_PAINT, SC_COUNT };
 // The Living Room's decor spots: two on the wall, two on the floor, the rug (saved: add new ones at the end).
 enum DecorSpot : uint8_t { SPOT_WALL, SPOT_FLOOR_L, SPOT_FLOOR_R, SPOT_WALL_R, SPOT_RUG, SPOT_COUNT };
 
@@ -22,7 +23,7 @@ struct Item {
   ItemKind kind;
   uint16_t price;
   int8_t art;          // its picture in market_data.h, or -1
-  int8_t style;        // wallpaper / flooring: the room's colourway
+  int8_t style;        // wallpaper / flooring: the room's colourway; paint: its colour (room.h)
 };
 
 int itemCount();
@@ -40,6 +41,8 @@ struct Inventory {
   uint8_t wallpaper, floor;      // item ids
   uint8_t spot[SPOT_COUNT];      // decor in each spot (item id, 0 = none)
   int8_t fit[3][4];              // head / eyes / neck: Ber's nudge (forward, down, size, tilt steps)
+  uint64_t room2;                // owned room items with ids 64..127 (bit = id - 64)
+  uint8_t paint[3];              // siding, roof, gate (item ids)
 };
 enum FitAxis : uint8_t { FIT_X, FIT_Y, FIT_SIZE, FIT_ROT, FIT_AXES };
 // The manual fit (Wardrobe, Adjust fit): pixels forward / down, size in 10% steps, tilt in

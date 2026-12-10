@@ -1040,11 +1040,14 @@ right as possible.** Score = correct answers. Coins = 3 each. Drawn as a candy a
 
 ### 18.1 Ownership model
 - **Creature items** (clothing, accessories, handheld): belong to the **current pet**. They're bought for it, render on it
-  during its adult days, are recorded in its CycleRecord, and **are wiped when a new pet hatches** (they must be bought again).
+  from the day it hatches (decision 87), are recorded in its CycleRecord, and **are wiped when a new pet hatches** (they must be bought again).
 - **Room items** (wallpaper, flooring, plants/decor, toys): **permanent**. They belong to the room and persist across all
   pets. A new pet moves into the current room.
-- **House colours** [LATER] (Ber, 2026-12-08): the Market also sells paint for the outside of the house on the floor
-  plan (siding, roof, trim, door), permanent like room items.
+- **House paint** **[CHANGED: decision 89]**: the Market's paint pot (its own shelf, "House paint") sells colours for the
+  cottage on the floor plan, permanent like room items: **siding** (Mint, the house's own; Butter 200; Lilac 200), **roof and
+  ledges** (Pink, its own; Blueberry 200; Cherry 200) and the **front gate** (Wooden, its own; Mint 100; Sunny 100). The house's
+  own colours are on the shelf too, already owned, to go back to. Clicking an owned tin paints it. The painted pixels are
+  marked when the art is built (`tools/art/make_house.py`) and recoloured channel by channel, so the shading stays.
 
 ### 18.2 Equipment slots (5)
 | Slot | Label | Region |

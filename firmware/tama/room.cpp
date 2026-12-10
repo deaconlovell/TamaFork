@@ -58,6 +58,38 @@ void roomDecor(int spot, int art) {
   spotArt[spot] = (int8_t)art;
   decorGen = (decorGen + 1) & 63;
 }
+// house paint: each part's colours (0 = as painted, HOUSE_PAINT_BASE)
+static const uint8_t PAINT_COL[PAINT_PARTS][PAINT_STYLES][3] = {
+  {{154, 234, 201}, {250, 228, 140}, {200, 176, 246}},   // siding: mint, butter, lilac
+  {{252, 129, 172}, {104, 170, 250}, {240, 76, 88}},     // roof: pink, blueberry, cherry
+  {{169, 91, 78}, {84, 186, 158}, {246, 188, 56}},       // gate: wood, mint, sunny
+};
+static uint8_t paintStyle[PAINT_PARTS];
+void roomHousePaint(int siding, int roof, int gate) {
+  int v[PAINT_PARTS] = {siding, roof, gate};
+  bool changed = false;
+  for (int k = 0; k < PAINT_PARTS; k++) {
+    int s = v[k] < 0 || v[k] >= PAINT_STYLES ? 0 : v[k];
+    if (paintStyle[k] != s) { paintStyle[k] = (uint8_t)s; changed = true; }
+  }
+  if (changed) decorGen = (decorGen + 1) & 63;   // the floor plan's key holds decorGen
+}
+uint16_t roomPaintColour(int part, int style) {
+  if (part < 0 || part >= PAINT_PARTS || style < 0 || style >= PAINT_STYLES) return 0;
+  const uint8_t *c = PAINT_COL[part][style];
+  return (uint16_t)(((c[0] >> 3) << 11) | ((c[1] >> 2) << 5) | (c[2] >> 3));
+}
+// a painted pixel in its new colour: each channel scaled by new / as-painted, so shading survives
+static uint16_t repaint(uint16_t c, int part) {
+  const uint8_t *from = HOUSE_PAINT_BASE[part], *to = PAINT_COL[part][paintStyle[part]];
+  int r = ((c >> 11) & 31) << 3, g = ((c >> 5) & 63) << 2, b = (c & 31) << 3;
+  r = r * to[0] / from[0];
+  g = g * to[1] / from[1];
+  b = b * to[2] / from[2];
+  r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
+  return (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+}
+
 void roomSwatch(Canvas &g, bool floor, int i, int x, int y, int w, int h) {
   uint16_t *fb = g.getFramebuffer();
   int W = g.width(), H = g.height(), floorH = ROOM_H - ROOM_FLOOR_Y;
@@ -374,6 +406,8 @@ static void buildHouse(Light l, int shift, int step) {
       int i = y * HOUSE_PIC_W + x;
       int m = (HOUSE_SKY[i >> 2] >> ((i & 3) * 2)) & 3;
       uint16_t c = HOUSE_PIX[i];
+      int pt = (HOUSE_PAINT[i >> 2] >> ((i & 3) * 2)) & 3;
+      if (pt && paintStyle[pt - 1]) c = repaint(c, pt - 1);
       fb[i] = m ? houseSky(l, x, y, m == 2, c) : shade(c, k, 256);
     }
 }

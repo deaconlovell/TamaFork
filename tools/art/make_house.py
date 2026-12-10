@@ -9,6 +9,7 @@
 #   python3 tools/art/make_house.py [--preview out.png]
 import sys
 from pathlib import Path
+import colorsys
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,6 +57,23 @@ for x0, y0, w, h in SLOTS:
                 if min(px[x, y]) > 200: break  # reached the frame
                 px[x, y] = EDGE
 
+# House paint (the Market's paint shelf): which pixels are siding (1), roof and ledges (2) and the
+# front gate (3). The device recolours them by each channel's ratio to the group's own colour.
+orig = Image.open(SRC).convert('RGB').load()
+def paint_group(x, y):
+    if mask[y][x] or px[x, y] != orig[x, y]: return 0          # sky, or a window's new dark edge
+    if any(x0 <= x < x0 + w and y0 <= y < y0 + h for x0, y0, w, h in SLOTS): return 0
+    r, g, b = px[x, y]
+    hh, ss, vv = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+    hh *= 360
+    if 103 <= x <= 137 and 210 <= y <= 243 and (hh <= 30 or hh >= 340) and ss > 0.2: return 3
+    if (hh >= 315 or hh <= 5) and ss > 0.25 and y < 220: return 2
+    if 140 <= hh <= 185 and ss > 0.12 and vv > 0.55 and 24 <= x <= 216 and y < 233 and not ((x < 50 or x > 190) and y > 212):
+        return 1
+    return 0
+paint = [[paint_group(x, y) for x in range(W)] for y in range(H)]
+PAINT_BASE = [(154, 234, 201), (252, 129, 172), (169, 91, 78)]   # siding, roof, gate as painted
+
 def rgb565(c):
     r, g, b = c
     return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
@@ -85,4 +103,15 @@ with open(OUT, 'w', newline='\n') as f:
     f.write('};\nstatic const uint8_t HOUSE_SKY[] = {\n')
     for i in range(0, len(sky), 30): f.write('  ' + ','.join(str(v) for v in sky[i:i + 30]) + ',\n')
     f.write('};\n')
+    f.write('// HOUSE_PAINT: 2 bits a pixel, 0 = not paintable, 1 = siding, 2 = roof and ledges, 3 = the gate\n')
+    f.write('static const uint8_t HOUSE_PAINT[] = {\n')
+    pb = []
+    for y in range(H):
+        for x in range(0, W, 4):
+            b = 0
+            for k in range(4): b |= paint[y][x + k] << (k * 2)
+            pb.append(b)
+    for i in range(0, len(pb), 30): f.write('  ' + ','.join(str(v) for v in pb[i:i + 30]) + ',\n')
+    f.write('};\n')
+    f.write('static const uint8_t HOUSE_PAINT_BASE[3][3] = {' + ', '.join('{%d, %d, %d}' % c for c in PAINT_BASE) + '};\n')
 print('wrote', OUT, len(pix) * 2 + len(sky), 'bytes')

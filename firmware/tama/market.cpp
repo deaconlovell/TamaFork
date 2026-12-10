@@ -40,7 +40,26 @@ static void backdrop(Canvas &g, const char *title) {
 }
 
 // An item's picture fitted in a box of size s centred on (cx, cy).
+static bool isPaint(const Item &it) { return it.kind >= IK_SIDING && it.kind <= IK_GATE; }
+// house paint: a tin of the colour with a picture of the part it's for on its label
+static void paintTin(Canvas &g, const Item &it, int cx, int cy, int s) {
+  uint16_t c = roomPaintColour(it.kind - IK_SIDING, it.style);
+  int w = s * 3 / 4, h = s * 4 / 5, x = cx - w / 2, y = cy - h / 2 + s / 10;
+  g.fillRoundRect(x - 1, y - 1, w + 2, h + 2, 4, INK);
+  g.fillRoundRect(x, y, w, h, 3, 0xC618);                     // the tin
+  g.fillRect(x, y, w, h / 4, c);                              // paint over the rim
+  g.fillCircle(x + w / 3, y + h / 4, s / 12 + 1, c);           // a drip
+  g.fillRect(x + w / 3 - s / 24, y + h / 4, s / 12 + 1, s / 8, c);
+  int lx = x + w / 6, ly = y + h / 2 - 2, lw = w * 2 / 3, lh = h / 2 - 2;
+  g.fillRect(lx, ly, lw, lh, col::WHITE);                     // the label
+  int mx = lx + lw / 2, my = ly + lh / 2;
+  if (it.kind == IK_SIDING) g.fillRect(mx - lw / 3, my - lh / 4, lw * 2 / 3, lh / 2 + 1, c);
+  else if (it.kind == IK_ROOF) g.fillTriangle(mx - lw / 3, my + lh / 4, mx + lw / 3, my + lh / 4, mx, my - lh / 3, c);
+  else g.fillRoundRect(mx - lw / 6, my - lh / 3, lw / 3 + 1, lh * 2 / 3 + 1, 2, c);
+}
+
 static void thumb(Canvas &g, const Item &it, int cx, int cy, int s) {
+  if (isPaint(it)) { paintTin(g, it, cx, cy, s); return; }
   if (it.kind == IK_WALLPAPER || it.kind == IK_FLOOR) {
     g.fillRect(cx - s / 2 - 1, cy - s / 2 - 1, s + 2, s + 2, INK);
     roomSwatch(g, it.kind == IK_FLOOR, it.style, cx - s / 2, cy - s / 2, s, s);
@@ -223,7 +242,7 @@ struct ShelfScreen : Screen {
   void open(ShopCat c) {
     cat = c; n = 0; sel = 0; toast.at = 0;
     for (int i = 0; i < itemCount() && n < 9; i++)
-      if (itemCat(itemAt(i)) == c && itemAt(i).price > 0) ids[n++] = itemAt(i).id;
+      if (itemCat(itemAt(i)) == c && (itemAt(i).price > 0 || c == SC_PAINT)) ids[n++] = itemAt(i).id;   // paint: the house's own colours too, to go back
   }
   bool event(Ev e) override;
   bool animate(uint32_t now) override {
@@ -237,7 +256,7 @@ struct ShelfScreen : Screen {
       const Item &it = *itemById(ids[i]);
       int cx = cubX(i), fl = cubFloor(i);
       if (i == sel) g.fillRoundRect(cx - 28, fl - 6, 56, 8, 4, GOLD_ROW);   // a pool of light on the shelf
-      if (it.kind == IK_WALLPAPER || it.kind == IK_FLOOR) thumb(g, it, cx, fl - 26, 40);
+      if (it.kind == IK_WALLPAPER || it.kind == IK_FLOOR || isPaint(it)) thumb(g, it, cx, fl - 26, 40);
       else if (it.art >= 0) {   // standing on the shelf, as big as the cubby allows
         const MarketArt &m = MARKET_ART[it.art];
         float sc = it.kind == IK_RUG ? 60.0f / m.w : 46.0f / (m.w > m.h ? m.w : m.h);   // rugs: as wide as the cubby
@@ -409,8 +428,8 @@ bool ShelfScreen::event(Ev e) {
     const Item *it = itemById(id);
     if (!itemOwned(id)) { tryScreen.id = id; app_push(&tryScreen); }
     else if (itemInUse(id) && it->kind <= IK_NECK) { itemTakeOff(it->kind); toast.show("Taken off"); }
-    else if (itemInUse(id)) toast.show("Already in your room");
-    else { itemUse(id); toast.show(it->kind <= IK_NECK ? "Wearing it now" : "In your room now"); }
+    else if (itemInUse(id)) toast.show(isPaint(*it) ? "Already painted" : "Already in your room");
+    else { itemUse(id); toast.show(it->kind <= IK_NECK ? "Wearing it now" : isPaint(*it) ? "Painted!" : "In your room now"); }
   }
   return true;
 }
@@ -418,7 +437,7 @@ bool ShelfScreen::event(Ev e) {
 // ---------------------------------------------------------------- the shop: walk up to a spot
 struct MarketScreen : Screen {
   int sel = 0;
-  static const int N = SC_COUNT + 1;    // the four shelves, then the till
+  static const int N = SC_COUNT + 1;    // the shelves, then the till
   MarketScreen() : Screen("Market") {}
   bool coversScreen() const override { return true; }
   void enter() override { sel = 0; }
@@ -442,9 +461,9 @@ struct MarketScreen : Screen {
   void draw(Canvas &g) override {
     drawStoreArt(g, STORE_SHOP, STORE_PAL_SHOP);
     // where each thing is in the picture (screen x, the y the arrow points at)
-    static const int16_t AT[N][2] = {{60, 74}, {125, 96}, {167, 114}, {70, 236}, {216, 132}};
+    static const int16_t AT[N][2] = {{60, 74}, {125, 96}, {167, 114}, {70, 236}, {24, 196}, {216, 132}};
     static const char *const WHAT[N] = {"Hats, glasses, neckwear", "For the Living Room", "For the Living Room",
-                                        "For the Living Room", "Pay for your basket"};
+                                        "For the Living Room", "For the house outside", "Pay for your basket"};
     marker(g, AT[sel][0], HUD_H + AT[sel][1] - 4);
     const char *name = sel < SC_COUNT ? shopCatName((ShopCat)sel) : "The till";
     int w = (textW(WHAT[sel], 1) > textW(name, 1) ? textW(WHAT[sel], 1) : textW(name, 1)) + 24;
