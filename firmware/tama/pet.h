@@ -63,6 +63,9 @@ const char *petSpeciesName();
 bool petNamed();
 void petSetName(const char *name);
 int petDay();                             // 1..30
+int32_t petBornDay();                     // tamaDay() of day 1
+int petFarewell();                        // a pet that moved out (its Bestiary id) waiting for its goodbye, else 0
+void petFarewellShown();
 uint8_t petStage();                       // 0 baby, 1 little guy, 2 adult
 bool petNeedsHatch();                     // a new pet whose hatch hasn't been shown yet
 void petHatchShown();

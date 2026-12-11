@@ -26,6 +26,8 @@
 #include "species_pool.h"
 #include "cycle_score.h"
 #include "bestiary.h"
+#include "overlay.h"
+#include "cycle_score.h"
 #include <vector>
 #include <cstdlib>
 #include <filesystem>
@@ -90,6 +92,8 @@ static void skipSetup() {
 static void onboard() {
   run(100);
   skipSetup();
+  for (int i = 0; i < 8 && app_top() == scrFarewell; i++) press(BTN_PUSH);   // a pet that moved out says goodbye first
+  run(100);
   CHECK(app_top() == scrHatch);
   press(BTN_PUSH);                 // skip to the burst
   run(2600);
@@ -522,11 +526,15 @@ static void testPet() {
   CHECK(bestiaryCount() == filed + 1 && bestiaryAt(filed, be) && be.species == first && be.days == 30);
   CHECK(be.born == dayNumber(2026, 12, 7));
   CHECK(petNeedsHatch() && !petNamed() && petMood() == MOOD_NONE);
+  CHECK(petFarewell() == be.id);   // its goodbye waits for the next screen-on (spec 11.6)
 
   // saved and loaded back
   int second = petSpecies();
   petBegin();
   petUpdate(t, true);
+  CHECK(petFarewell() == be.id);   // kept over a restart
+  petFarewellShown();
+  CHECK(!petFarewell());
   CHECK(petSpecies() == second && petDay() == 1 && petCycles() == 2 && petRaised(first));
   CHECK(petSchedule().n == 1);                  // waking hours carry over to the next pet
 
@@ -1420,6 +1428,196 @@ static void testBestiary() {
   checkinClearAll();
 }
 
+
+static DateTime dtFromDay(int32_t day, int h, int mi) {   // a tamaDay() at h:mi
+  char iso[16];
+  dayIso(day, iso, sizeof iso);
+  int y = 2026, mo = 1, d = 1;
+  sscanf(iso, "%d-%d-%d", &y, &mo, &d);
+  DateTime t = {(uint16_t)y, (uint8_t)mo, (uint8_t)d, (uint8_t)h, (uint8_t)mi, 0};
+  return t;
+}
+
+// A day's check-in: a feeling, a flow, and maybe cramps (with how strong)
+static void putCheckin(int32_t day, int feel, int flow, int cramps) {
+  CheckIn c = {};
+  CheckInMore m = {};
+  c.flow = (uint8_t)flow;
+  c.cats |= 1UL << CK_ITEMS[feel].cat;
+  ckSet(c, feel, true);
+  if (cramps) {
+    c.cats |= 1UL << CK_ITEMS[CK_CRAMPS].cat;
+    ckSet(c, CK_CRAMPS, true);
+    ckDetail(m, CK_CRAMPS, true)->sev = (uint8_t)cramps;
+    c.cats |= 1UL << CK_ITEMS[CK_BLOAT].cat;
+    ckSet(c, CK_BLOAT, true);
+  }
+  checkinPut(day, c, &m);
+}
+
+// Lives a pet's 30 days: each day noon, the habits `logDay` logs, and the check-ins.
+static void livePet(int32_t born, int which) {
+  for (int d = 0; d < 30; d++) {
+    DateTime t = dtFromDay(born + d, 12, 0);
+    hal_rtc_write(t);
+    run(1100);
+    for (int i = 0; i < 4 && app_top() == scrEvolve; i++) { press(BTN_PUSH); run(3000); }   // it grew
+    if (which == 0) {   // great with water and teeth; no coffee, showers or tidying
+      habitLog(HABIT_WATER, t, 9);
+      habitLog(HABIT_TEETH, t, 2);
+      habitLog(HABIT_FOOD, t, 2);
+      habitLog(HABIT_FOCUS, t, 20);
+      putCheckin(born + d, d >= 14 && d < 21 ? CK_CALM : CK_HAPPY, d >= 3 && d <= 7 ? (d == 4 || d == 5 ? 3 : 2) : 0,
+                 d >= 3 && d <= 5 ? 6 : 0);
+    } else {            // studious and tidy, thirsty
+      habitLog(HABIT_WATER, t, 3);
+      habitLog(HABIT_TEETH, t, 1);
+      habitLog(HABIT_FOOD, t, 2);
+      habitLog(HABIT_COFFEE, t, 2);
+      habitLog(HABIT_FOCUS, t, 40);
+      if (d % 3 == 0) habitLog(HABIT_TIDY, t, 1);
+      if (d % 2 == 0) habitLog(HABIT_SHOWER, t, 1);
+      if (d % 2) putCheckin(born + d, CK_CALM, 0, 0);
+    }
+  }
+}
+
+// The Bestiary's screens and the goodbye (spec 19, 11.6), with two pets raised the whole way.
+static void testBestiaryScreens() {
+  emu = EmuState();
+  emu.sdPath = "sdcard";   // the real creatures, when unpacked here
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emu.rtcFixedTime = 0;
+  emuClearStore();
+  checkinLoad();
+  checkinClearAll();
+  bestiaryClearAll();
+  int32_t born = dayNumber(2026, 11, 1);
+  hal_rtc_write(dtFromDay(born, 12, 0));
+  app_setup();
+  onboard();
+  run(500);
+  CHECK(petBornDay() == born);
+  livePet(born, 0);
+  // the pet so far, as the overview reads it
+  PetSummary ps;
+  CHECK(bestiarySummary(0, ps) && ps.live && ps.e.days == 30 && ps.daily[HABIT_WATER][4] == 9 && ps.goal[HABIT_WATER][4] == 9);
+  CHECK(ps.moodDay[0] == MOOD_HAPPY && ps.moodDay[15] == MOOD_CALM && ps.flow[4] == 3 && ps.flow[0] == 0);
+  CHECK(ps.nSymptoms == 2 && ps.symptom[0] == CK_CRAMPS && ps.symptomDays[0] == 3 && ps.pain[3] == 6);
+  CHECK(ps.focusMin == 600 && ps.bestWater == 9 && ps.bestWaterDay == 0 && ps.checkins == 30);
+
+  // day 31: it moves out; the goodbye plays when the screen is next on
+  hal_rtc_write(dtFromDay(born + 30, 12, 0));
+  run(1500);
+  CHECK(bestiaryCount() == 1 && petFarewell() == 1 && app_top() == scrFarewell);
+  BestiaryEntry e1;
+  CHECK(bestiaryAt(0, e1) && e1.nOverlays == 4 && e1.mood == MOOD_HAPPY);
+  CHECK(e1.overlay[0] == overlayId(HABIT_TEETH, false) && e1.overlay[1] == overlayId(HABIT_WATER, false));
+  CHECK(e1.overlay[2] == overlayId(HABIT_SHOWER, true) && e1.overlay[3] == overlayId(HABIT_COFFEE, true));
+  CHECK(bestiarySummary(1, ps) && ps.daily[HABIT_WATER][29] == 9 && ps.goal[HABIT_WATER][29] == 9);   // its last day too
+  CHECK(ps.focusMin == 600 && e1.score[HABIT_WATER] == 100);
+  shot("27a-farewell-grown");
+  run(1200 + 700 + 1100 * 4 + 900);
+  shot("27b-farewell-overlays");
+  run(500 + 1500);
+  shot("27c-farewell-card");
+  press(BTN_PUSH);                 // on to "time to move out"
+  run(1000);
+  shot("27d-farewell-move-out");
+  run(2800 + 1000);
+  shot("27e-farewell-walk");
+  run(2600 + 1000);
+  shot("27f-farewell-moved");
+  run(3000);
+  CHECK(app_top() != scrFarewell && !petFarewell());
+  onboard();                       // the new egg
+  CHECK(petNamed() && petBornDay() == born + 30);
+
+  // a second pet, the whole way, then a third just started
+  livePet(born + 30, 1);
+  hal_rtc_write(dtFromDay(born + 60, 12, 0));
+  run(1500);
+  CHECK(bestiaryCount() == 2 && petFarewell() == 2);
+  onboard();
+  run(500);
+  BestiaryEntry e2;
+  CHECK(bestiaryAt(1, e2) && e2.overlay[0] == overlayId(HABIT_FOCUS, false) && e2.overlay[1] == overlayId(HABIT_TIDY, false));
+  CHECK(e2.mood == MOOD_CALM);
+  CHECK(bestiarySummary(1, ps) && !ps.live && ps.e.id == 1 && ps.moodDay[20] == MOOD_CALM && ps.symptomDays[0] == 3);
+
+  // Library > Bestiary
+  openScreen(scrLibrary);
+  turn(-1);                        // the paw print
+  shot("27g-library-bestiary");
+  press(BTN_PUSH);
+  CHECK(app_top() == scrBestiary);
+  run(400);
+  shot("27h-bestiary-pets");
+  turn(1);
+  run(400);
+  shot("27i-bestiary-past");
+  press(BTN_B);
+  run(400);
+  shot("27j-bestiary-species");
+  int dex = e1.species;            // turn to the first pet's creature
+  for (int i = 0; i < dex - 1; i++) emu.clicks += 1;
+  run(400);
+  shot("27k-bestiary-species-raised");
+  press(BTN_B);                    // back to My Pets, the second pet still picked
+  turn(1);                         // the first pet
+  press(BTN_PUSH);
+  CHECK(app_top() != scrBestiary);
+  run(300);
+  shot("27l-overview-top");
+  turn(5);
+  shot("27m-overview-habits");
+  turn(5);
+  shot("27n-overview-moods");
+  press(BTN_B);
+  shot("27o-overview-checkins");
+  turn(8);
+  shot("27p-overview-moments");
+  turn(20);
+  shot("27q-overview-end");
+  press(BTN_PUSH);                 // compare with the next pet
+  run(200);
+  shot("27r-compare");
+  turn(1);
+  shot("27s-compare-live");
+  backHome();
+  CHECK(app_top() == scrHome);
+
+  // every overlay on the first pet's adult, for the art review
+  Sprite sp;
+  if (sp.load((int16_t)e1.species, 2)) {
+    Canvas &g = hal_canvas();
+    for (int page = 0; page < 2; page++) {
+      g.fillScreen(0xEF5F);
+      int k = 0;
+      for (int h = 0; h < HABIT_COUNT; h++) {
+        if (h == HABIT_ENTERTAIN || (h < 4) != (page == 0)) continue;
+        for (int bad = 0; bad < 2; bad++, k++) {
+          int cx = 60 + (k % 2) * 120, gy = 72 + (k / 2) * 80;
+          uint8_t a = ACT_IDLE;
+          bool fl = spriteFacesLeft(sp, a);
+          OverlayPlace pl = {&sp, a, 0, cx, gy, fl ? -0.55f : 0.55f};
+          uint8_t id = overlayId((HabitID)h, bad);
+          g.fillRect(cx - 60, gy + 1, 120, 14, 0xC5B1);
+          overlayBehind(g, pl, id, 400);
+          spriteDrawScaled(g, sp, a, 0, cx, gy, pl.scale, 0, 0, SCREEN_W, SCREEN_H);
+          overlayFront(g, pl, id, 400);
+          textMid(g, cx, gy + 7, 1, 0x3007, overlayName(id));
+        }
+      }
+      emuSavePng((shots + (page ? "/27u-overlays-2.png" : "/27t-overlays-1.png")).c_str());
+    }
+    sp.unload();
+  }
+  bestiaryClearAll();
+  checkinClearAll();
+}
+
 static void testCheckinLogic() {
   testCheckinLabels();
   emu = EmuState();
@@ -2256,6 +2454,7 @@ int main(int argc, char **argv) {
   testCheckinLogic();
   testCycleScore();
   testBestiary();
+  testBestiaryScreens();
   testCheckinScreens();
   testCarnival();
   testItems();

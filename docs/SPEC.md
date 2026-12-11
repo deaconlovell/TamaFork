@@ -579,6 +579,9 @@ Thresholds are inclusive. 40% < score < 80% is neutral.
 - The overlay art must be redrawn to fit Tamanimals sprites (56 px base). **[TBD]** art pass: overlays may need
   to be per-species, generic, or procedural (suggested: procedural effects drawn around the sprite
   bounds, since there are hundreds of species).
+- **BUILT (decision 91):** procedural, in `overlay.cpp`: each effect is worked out from the frame's own pixels (its outline,
+  the head, eyes and neck that the wardrobe finds), drawn behind the pet (glows) or over it, and fades in. Steps' "muscle
+  lines" became a sweatband and speed lines; its "softened shape" a weighed-down shade and a sweat drop.
 
 ### 11.4 Dominant mood
 - **[CHANGED: decision 90]** The moods are the check-ins' feelings (§12.3): each checked-in day counts once for its feeling.
@@ -613,6 +616,9 @@ Thresholds are inclusive. 40% < score < 80% is neutral.
 9. Reset: all `todayCount`, `cycleLog`, mood log, cycle-tracking log for this cycle, wardrobe (creature items),
    equipped slots, and the per-pet highscores. **Keep:** the wallet, device highscores, room items (wallpaper, flooring,
    decor), settings, habit config and the Bestiary.
+- **BUILT (decision 91):** the pet is filed at the 04:00 rollover and a "goodbye pending" mark is saved; the sequence plays
+  the next time Home is on screen, before the egg hatches. Clicks skip ahead a step. The last day's habit counts are
+  filed into the log before the record is written. The summary card always shows (it is skippable).
 
 ---
 
@@ -1023,6 +1029,9 @@ into stars.
 height. **Click = jump**, and clearing an obstacle collects its coin. A collision ends the game ("Cringe!"). Score = obstacles cleared.
 Coins = 1 each. Assets: background, run frames, jump, dead, small and large obstacles, coin. The runner is the pet at **half
 size**; the jump rises fast and falls faster, and a press up to 0.15 s before landing jumps again on landing **[CHANGED: Ber]**.
+**Art (Ber picked option B, 2026-12-10):** a PixelLab candy desert panorama (far scenery drifts slowly, the sand moves with
+the runner; it loops by alternating with its mirror image) and five PixelLab obstacles in two sizes: hurdle, cone, rock,
+cactus, gumdrop (`tools/art/make_run.py`).
 
 **9. Cube Count**: a 3D-ish pile of stacked cubes (count the hidden supporting ones too). **Rotate = adjust the number, click =
 submit.** Correct = flash, wrong = shake, then the next pile. 25 s **[CHANGED: Ber]**. Score = correct answers. Coins = 2 per correct answer. Piles can be
@@ -1168,6 +1177,9 @@ An on-device archive of every pet that has completed a cycle, plus a species com
   2. **Species**: the Tamanimals species list. Raised species show their sprite, name and the pet names raised; unraised ones show
      as **silhouettes** ("???"). Shows counts like "Raised 7 / 300".
 - Optional filter: by date range (from Doc 6's calendar search). **[TBD]**
+- **BUILT (decision 91):** a paw-print spot in the Library opens it. Instead of a thumbnail on every row, the picked pet stands
+  on a stage above the list (overlays and mood face included); rows show name, species, dates and overlay badges. On the
+  Species tab, click opens the newest pet of a raised species.
 
 ### 19.2 Pet overview (scrolls with the encoder)
 1. **Header:** name, species, cycle dates (e.g. "Dec 3 – Jan 1"), the final adult sprite **with overlays and
@@ -1184,11 +1196,15 @@ An on-device archive of every pet that has completed a cycle, plus a species com
 7. **Cycle tracking** (if any entries): a 30-day strip coloured by flow, the most common symptoms, average pain.
 8. **Room snapshot:** the wallpaper, flooring and decor at the time the pet moved out.
 9. **"Compare with another pet →"**
+- **BUILT (decision 91):** B flips the mood chart (click is for Compare). Mood colours: happy yellow, sad blue, angry red,
+  anxious orange, calm light blue, excited pink, tired lavender, bored grey, grateful green, stressed plum, loved rose,
+  meh beige. "Symptoms" leave out the feelings (they are moods). The room snapshot names the walls and floor.
 
 ### 19.3 Compare
 - Pet A = the one you came from; Pet B defaults to the next most recent (click to change via a picker).
 - Rows: each habit % (A vs B), dominant mood, best game score, coins earned, focus time. The higher numeric value is
   shown in bold or highlighted.
+- **BUILT:** turn (or click) changes Pet B; the better number sits on a gold highlight. The pet being raised can be either.
 
 ### 19.4 Data source
 - `/bestiary/index.json` (a list of `{id, name, species, start, end, dominantMood, overlays, thumbnail info}`) plus

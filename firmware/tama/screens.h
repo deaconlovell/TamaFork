@@ -16,7 +16,9 @@ extern Screen *scrHabitRoom;  // Kitchen, Bathroom, Living Room: log habits
 const char *habitRoomName();  // which of them is open
 extern Screen *scrBedroom, *scrSleepPick, *scrGoodnight;  // put the pet to bed
 extern Screen *scrSetup;                                  // the very first time (spec 8.1)
-extern Screen *scrLibrary, *scrFocus;                     // the focus timer
+extern Screen *scrLibrary, *scrFocus;
+extern Screen *scrBestiary;    // Library > Bestiary: every pet so far (spec 19)
+extern Screen *scrFarewell;    // a pet that moved out says goodbye (spec 11.6)                     // the focus timer
 
 // The fly-in/fly-out between the dollhouse (t = 0) and Home (t = 1).
 void homePetHead(int &x, int &y);         // where the pet's head is on Home (the dive into it)

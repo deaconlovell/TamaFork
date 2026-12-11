@@ -2,12 +2,16 @@
 // has a coin over it, collected by jumping it. Running into one ends the game.
 // Score = obstacles cleared, 1 coin each. The pet runs at half size; the jump rises quickly and
 // falls faster still, and a press just before landing jumps again as soon as it lands.
+// The look (Ber picked it, 2026-12-10): a PixelLab candy desert that loops (it alternates with its own
+// mirror image), the far scenery drifting slowly and the sand moving with the runner, and five
+// PixelLab obstacles (hurdle, cone, rock, cactus, gumdrop) in two sizes.
 #include "games.h"
 #include <stdio.h>
 #include "hal.h"
 #include "ui.h"
 #include "pet.h"
 #include "sprite.h"
+#include "run_art_data.h"
 
 struct DinoGame : Game {
   static const int GROUND = 250, RX = 56, RH = 30;   // the runner's feet are at x RX
@@ -21,7 +25,7 @@ struct DinoGame : Game {
   static constexpr float JUMP_V = -0.62f;       // px per ms, up
   static constexpr float GRAV_UP = 0.0024f;    // px per ms per ms, rising
   static constexpr float GRAV_DOWN = 0.0042f;  // and falling: a snappier landing
-  struct Obs { bool on; float x; uint8_t w, h; bool cleared; };
+  struct Obs { bool on; float x; uint8_t w, h; bool cleared; uint8_t kind, big; };
   Obs obs[MAXOBS];
   float y = 0, vy = 0;       // the runner's height above the ground (0 = on it; up is negative)
   uint32_t lastT = 0, nextAt = 0, deadAt = 0, wantAt = 0;
@@ -64,8 +68,9 @@ struct DinoGame : Game {
   void spawn(uint32_t t) {
     for (Obs &o : obs)
       if (!o.on) {
-        bool big = hal_random(3) == 0;
-        o = {true, (float)SCREEN_W + 10, (uint8_t)(big ? 22 : 14), (uint8_t)(big ? 34 : 22), false};
+        uint8_t big = hal_random(3) == 0, kind = (uint8_t)hal_random(RUN_OBS);
+        const RunOb &a = RUN_OB[kind][big];
+        o = {true, (float)SCREEN_W + 10, a.w, a.h, false, kind, big};
         break;
       }
     nextAt = t + 900 + hal_random(1300);
@@ -106,22 +111,38 @@ struct DinoGame : Game {
   }
 
   void draw(Canvas &g, uint32_t t) override {
-    // sky and far hills
-    g.fillRect(0, 0, SCREEN_W, GROUND, 0x9E9F);
-    for (int i = 0; i < 4; i++) g.fillCircle(i * 90 - 30, GROUND + 10, 50, 0x8EB4);   // far away: they stay put
-    for (int i = 0; i < 3; i++) {   // clouds
-      int cx = (int)(i * 100 + 40 - (int)(scroll * 0.15f) % 300 + 300) % 300 - 30;
-      g.fillRoundRect(cx, 50 + i * 30, 40, 12, 6, col::WHITE);
+    // the desert: the panorama's ground row on the game's; the sky above it carries on up, the track below repeats
+    uint16_t *fb = g.getFramebuffer();
+    const int top = GROUND - RUN_PAN_GROUND;
+    int far = (int)(scroll * 0.15f), near = (int)scroll;
+    for (int y = 0; y < SCREEN_H; y++) {
+      int py = y - top;
+      if (py < 0) py = 0;
+      if (py >= RUN_PAN_H) py = RUN_PAN_H - 15 + (py - RUN_PAN_H) % 15;
+      const uint8_t *row = RUN_PAN + py * RUN_PAN_W;
+      int off = py >= RUN_PAN_NEAR ? near : far;
+      uint16_t *out = fb + y * SCREEN_W;
+      int sx = off % (2 * RUN_PAN_W);
+      for (int x = 0; x < SCREEN_W; x++, sx++) {
+        if (sx >= 2 * RUN_PAN_W) sx = 0;
+        out[x] = RUN_PAN_PAL[row[sx < RUN_PAN_W ? sx : 2 * RUN_PAN_W - 1 - sx]];
+      }
     }
-    g.fillRect(0, GROUND, SCREEN_W, SCREEN_H - GROUND, 0xC4E9);
-    g.fillRect(0, GROUND, SCREEN_W, 4, 0x6B44);
-    for (int x = -(int)scroll % 24; x < SCREEN_W; x += 24) g.fillRect(x, GROUND + 14, 10, 2, 0x9367);
-    // hurdles and their coins
+    // the obstacles and their coins
     for (const Obs &o : obs) {
       if (!o.on) continue;
       int x = (int)o.x;
-      g.fillRoundRect(x, GROUND - o.h, o.w, o.h + 2, 3, 0x2C85);
-      g.fillRect(x + 3, GROUND - o.h + 4, 2, o.h - 6, 0x5E8A);
+      const RunOb &a = RUN_OB[o.kind][o.big];
+      int y0 = GROUND - a.h + 2;
+      for (int j = 0; j < a.h; j++) {
+        int yy = y0 + j;
+        if (yy < 0 || yy >= SCREEN_H) continue;
+        for (int i = 0; i < a.w; i++) {
+          int xx = x + i;
+          uint16_t c = a.px[j * a.w + i];
+          if (c != 0xF81F && xx >= 0 && xx < SCREEN_W) fb[yy * SCREEN_W + xx] = c;
+        }
+      }
       if (!o.cleared) drawCoin(g, x + o.w / 2, GROUND - o.h - 22, 6);
     }
     // the runner: the pet at half size, or a plain shape when its art isn't there
@@ -138,12 +159,12 @@ struct DinoGame : Game {
     }
     char buf[24];
     snprintf(buf, sizeof buf, "%d", score);
-    textAt(g, 12, 14, 2, 0x3007, buf);
+    textOutlined(g, 12, 14, 2, col::WHITE, 0x3007, buf);
     drawCoin(g, SCREEN_W - 50, 22, 6);
     snprintf(buf, sizeof buf, "%d", coins);
-    textAt(g, SCREEN_W - 40, 16, 1, 0x3007, buf);
+    textOutlined(g, SCREEN_W - 40, 16, 1, col::WHITE, 0x3007, buf);
     if (dead) textCentreOutlined(g, 120, 2, col::WHITE, 0x3007, "Cringe!");
-    textCentre(g, 300, 1, 0x6B44, "click: jump   A: pause");
+    textCentreOutlined(g, 300, 1, col::WHITE, 0x6008, "click: jump   A: pause");
   }
 };
 

@@ -42,5 +42,30 @@ bool bestiaryAt(int i, BestiaryEntry &out);   // 0 = the oldest
 char *bestiaryRecord(int id, size_t *len = nullptr);
 void bestiaryRecordPath(int id, char *buf, size_t n);
 void bestiaryClearAll();                      // tests (memory and files)
+// Everything the Bestiary's pet overview shows (spec 19.2), read back from a pet's record.
+#define SUMMARY_DAYS 30
+struct PetSummary {
+  BestiaryEntry e;                          // name, species, dates, scores, overlays, dominant mood
+  bool live;                                // the pet being raised: so far
+  uint16_t daily[HABIT_COUNT][SUMMARY_DAYS];  // each day's count
+  uint16_t goal[HABIT_COUNT][SUMMARY_DAYS];   // and goal (0 = off that day)
+  uint8_t moodDay[SUMMARY_DAYS];            // the day's feeling, MOOD_COUNT: no check-in
+  uint8_t flow[SUMMARY_DAYS];               // 0 none .. 5 flooding, 0xFF: no check-in
+  uint8_t pain[SUMMARY_DAYS];               // the worst pain dial, 0 none
+  uint8_t checkins;                         // days checked in
+  uint8_t nSymptoms;
+  uint8_t symptom[3], symptomDays[3];       // the most common (CK_ITEMS), most first
+  int8_t bestGame;                          // GameID, -1 none
+  int16_t bestScore;
+  int32_t coins;                            // earned this cycle
+  int32_t focusMin, steps, showers, tidies;
+  int16_t bestWater;                        // most water in a day, and which day (index, -1 none)
+  int8_t bestWaterDay;
+  int16_t head, eyes, neck;                 // items worn (0 none)
+  int16_t wallpaper, flooring;
+};
+// id 0: the pet being raised, as it stands. False if there's no such record (or no pet).
+bool bestiarySummary(int id, PetSummary &out);
+
 // "2026-12-08" for a tamaDay()
 void dayIso(int32_t day, char *buf, size_t n);

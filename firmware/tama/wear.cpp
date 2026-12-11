@@ -288,11 +288,15 @@ static bool steadySpots(const Sprite &s, uint8_t a, uint8_t f, bool mirrored, We
   return true;
 }
 
+static int shown[3] = {-1, -1, -1};   // a past pet's things (the Bestiary), else what is worn now
+void wearShowItems(int head, int eyes, int neck) { shown[0] = head; shown[1] = eyes; shown[2] = neck; }
+
 void wearDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, bool mirrored,
               int tr, int tg, int tb, float scale, int cx0, int cy0, int cw, int ch) {
   if (scale < 0.2f) return;   // too small to see
   int head = itemWorn(IK_HEAD), eyes = itemWorn(IK_EYES), neck = itemWorn(IK_NECK);
-  if (const Item *p = itemById(preview)) {
+  if (shown[0] >= 0) { head = shown[0]; eyes = shown[1]; neck = shown[2]; }
+  else if (const Item *p = itemById(preview)) {
     if (p->kind == IK_HEAD) head = preview;
     else if (p->kind == IK_EYES) eyes = preview;
     else if (p->kind == IK_NECK) neck = preview;

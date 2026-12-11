@@ -48,6 +48,9 @@ struct HabitState {
 };
 
 void habitsBegin(const DateTime &now, bool timeOk);
+// Files the days since the last update in the log, numbered for a pet on `petDay` today: the
+// pet moving out calls it first, so its last day is in its record.
+void habitsCatchUp(const DateTime &now, int petDay, uint16_t wakeMin, uint16_t sleepMin);
 void habitsNewCycle();                     // a new pet: its 30-day log starts empty
 // Call every second or so. petDay = the pet's day of its cycle (1..30), for the log.
 // Returns true if anything a screen shows changed (a need, a count, the day).

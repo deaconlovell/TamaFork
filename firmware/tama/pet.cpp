@@ -13,6 +13,8 @@ static const uint8_t PET_VERSION = 2;
 static const uint8_t SCHED_VERSION = 1;
 static const char *KEY = "pet";
 static const char *SCHED_KEY = "sched";
+static const char *BYE_KEY = "bye";   // the Bestiary id of a pet that moved out and hasn't said goodbye yet
+static uint16_t farewell = 0;
 
 const char *const MOOD_NAMES[] = {"happy", "sad", "angry", "anxious", "calm", "excited",
                                   "tired", "bored", "grateful", "stressed", "loved", "meh"};
@@ -64,11 +66,13 @@ static int pickSpecies() {
 void petNewCycle(const DateTime &now) {
   if (pet.alive) {   // it moves into the Bestiary, scored, before its logs are wiped (spec 11.5)
     int lived = (int)(tamaDay(now) - pet.bornDay) + 1;
+    habitsCatchUp(now, lived, petWakeMinute(), petSleepMinute());   // its last day's counts, into its log
     if (lived > CYCLE_DAYS) lived = CYCLE_DAYS;
     if (lived < 1) lived = 1;
     hal_log("[pet] %s moved out after %d days\n", petName(), lived);
     BestiaryPet b = {petName(), pet.species, pet.bornDay, lived};
-    bestiaryFile(b);
+    int id = bestiaryFile(b);
+    if (id) { farewell = (uint16_t)id; hal_save(BYE_KEY, &farewell, sizeof farewell); }   // spec 11.6, at the next screen-on
   }
   pet.species = pickSpecies();
   pet.bornDay = tamaDay(now);
@@ -122,6 +126,8 @@ void petBegin() {
   if (pet.alive) hal_log("[pet] %s (%s), pet #%d\n", petName(), SPECIES_NAME[pet.species], pet.cycles);
   else hal_log("[pet] no pet yet: one hatches once the clock is set\n");
 
+  farewell = 0;
+  if (hal_load(BYE_KEY, &farewell, sizeof farewell) != sizeof farewell) farewell = 0;
   memset(&sched, 0, sizeof sched);
   Schedule sc;
   if (hal_load(SCHED_KEY, &sc, sizeof sc) == sizeof sc && sc.version == SCHED_VERSION && sc.n <= 7) sched = sc;
@@ -159,6 +165,9 @@ void petSetName(const char *n) {
   hal_log("[pet] named %s\n", pet.name);
 }
 int petDay() { return day; }
+int32_t petBornDay() { return pet.bornDay; }
+int petFarewell() { return farewell; }
+void petFarewellShown() { farewell = 0; hal_save(BYE_KEY, &farewell, sizeof farewell); }
 uint8_t petStage() { return day <= 10 ? 0 : day <= 20 ? 1 : 2; }
 bool petNeedsHatch() { return pet.alive && !pet.hatched; }
 void petHatchShown() { pet.hatched = 1; save(); }

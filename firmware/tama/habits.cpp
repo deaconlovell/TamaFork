@@ -120,6 +120,11 @@ static void rollover(int32_t today, int petDay, int wakingMins) {
   saveState();
 }
 
+void habitsCatchUp(const DateTime &now, int petDay, uint16_t wakeMin, uint16_t sleepMin) {
+  int32_t today = tamaDay(now);
+  if (st.day && today > st.day) rollover(today, petDay, wakingMinutes(wakeMin, sleepMin));
+}
+
 bool habitsUpdate(const DateTime &now, bool timeOk, int petDay, uint16_t wakeMin, uint16_t sleepMin, bool asleep) {
   if (!timeOk) return false;
   bool changed = false;

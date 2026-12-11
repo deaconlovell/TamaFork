@@ -1,4 +1,5 @@
 #include "screens.h"
+#include "bestiary.h"
 #include "checkin_ui.h"
 #include "games.h"
 #include "settings.h"
@@ -256,6 +257,7 @@ struct HomeScreen : Screen {
     }
     // a new pet hatches and gets a name; a growing one shows its evolution (not while asleep)
     if (petAlive() && !app_asleep()) {
+      if (petFarewell()) { app_push(scrFarewell); return true; }   // the last pet's goodbye comes first
       if (petNeedsHatch()) { app_push(scrHatch); return true; }
       if (!petNamed()) { app_push(scrName); return true; }
       if (petNeedsEvolve() && !petAsleep()) { app_push(scrEvolve); return true; }
@@ -829,7 +831,7 @@ static void drawRoomPet(Canvas &g, Light light, int slot, float t, bool leaving)
 // ---------------------------------------------------------------- In-room menus (style G)
 // No list: a bubble floats over each thing in the room (the fridge, the bath...), turning hops
 // between them and the chosen one bobs; a caption box at the bottom tells about it.
-enum : uint8_t { IC_MOON = 100, IC_SHIRT, IC_BOOK, IC_CLOCK, IC_DECOR };
+enum : uint8_t { IC_MOON = 100, IC_SHIRT, IC_BOOK, IC_CLOCK, IC_DECOR, IC_PAW };
 static inline uint16_t rgb565(int r, int g, int b) { return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)); }
 static const uint16_t INK = 0x0000, BUBBLE_GOLD = 0xFEA9, CAPTION = 0x3A2F, CAPTION_HI = 0x5B37, TAG_PINK = 0xFBD2;
 
@@ -863,6 +865,15 @@ static void drawMenuIcon(Canvas &g, uint8_t ic, int cx, int cy) {
       g.fillRect(cx - 8, cy - 6, 16, 12, 0x7E7F);
       g.fillTriangle(cx - 8, cy + 5, cx - 1, cy - 2, cx + 6, cy + 5, 0x2E6A);
       g.fillCircle(cx + 4, cy - 2, 2, 0xFFE0);
+      break;
+    case IC_PAW:   // the Bestiary: a paw print
+      g.fillCircle(cx, cy + 4, 7, 0x3186);
+      g.fillCircle(cx, cy + 4, 6, 0xC3A9);
+      for (int i = 0; i < 4; i++) {
+        int tx = cx - 9 + i * 6, ty = cy - 5 - (i == 1 || i == 2 ? 4 : 0);
+        g.fillCircle(tx, ty, 3, 0x3186);
+        g.fillCircle(tx, ty, 2, 0xC3A9);
+      }
       break;
     case IC_CLOCK:
       g.fillCircle(cx, cy + 1, 11, 0x3186);
@@ -1516,9 +1527,10 @@ struct LibraryScreen : Screen {
       else if (e == EV_A) editing = false;
       return true;
     }
-    if (e == EV_CW || e == EV_CCW) { sel = (sel + 3 + (e == EV_CW ? 1 : -1)) % 3; return true; }
+    if (e == EV_CW || e == EV_CCW) { sel = (sel + 4 + (e == EV_CW ? 1 : -1)) % 4; return true; }
     if (e == EV_CLICK) {
       if (sel == 0) app_push(&focusScreen);
+      else if (sel == 3) app_push(scrBestiary);
       else if (sel == 1) { editing = true; editVal = habitToday(HABIT_FOCUS); }
       return true;
     }
@@ -1527,8 +1539,9 @@ struct LibraryScreen : Screen {
   void draw(Canvas &g) override {
     drawRoomTag(g, "Library");
     bool due = habitDue(HABIT_FOCUS);
-    Spot sp[3] = {{HABIT_FOCUS, 142, 177, due, false}, {IC_CLOCK, 198, 136, false, false}, {IC_BOOK, 65, 138, false, false}};
-    drawSpots(g, sp, 3, sel, view.pop(), view.now);
+    Spot sp[4] = {{HABIT_FOCUS, 142, 177, due, false}, {IC_CLOCK, 198, 136, false, false}, {IC_BOOK, 65, 138, false, false},
+                  {IC_PAW, 92, 200, false, false}};
+    drawSpots(g, sp, 4, sel, view.pop(), view.now);
     char v[32];
     if (sel == 0) drawCaption(g, "Focus timer", focusScreen.acc ? "Paused" : due ? "To do" : nullptr,
                               focusScreen.acc ? 0xCE7F : 0xFE68, "Stopwatch or countdown");
@@ -1536,7 +1549,12 @@ struct LibraryScreen : Screen {
       if (editing) snprintf(v, sizeof v, "< %d min >", editVal);
       else snprintf(v, sizeof v, "%d min so far", habitToday(HABIT_FOCUS));
       drawCaption(g, "Focus today", editing ? "Editing" : nullptr, col::GOLD, v);
-    } else drawCaption(g, "Books", "Later", 0xCE7F, "The e-reader comes last");
+    } else if (sel == 2) drawCaption(g, "Books", "Later", 0xCE7F, "The e-reader comes last");
+    else {
+      char n[32];
+      snprintf(n, sizeof n, "%d pet%s so far", bestiaryCount(), bestiaryCount() == 1 ? "" : "s");
+      drawCaption(g, "Bestiary", nullptr, 0, n);
+    }
     if (editing) drawKeys(g, "turn", "5 min", "click", "save", "A", "cancel");
     else drawKeys(g, "turn", "pick", "click", sel == 2 ? "-" : sel == 1 ? "edit" : "go", "A", "back");
   }
