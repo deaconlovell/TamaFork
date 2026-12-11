@@ -11,6 +11,7 @@
 #include "transition.h"
 #include "net.h"
 #include "music.h"
+#include "musicsync.h"
 
 static InputDecoder input;
 static Screen *stack[8];
@@ -249,6 +250,7 @@ void app_setup() {
   habitsBegin(now, false);
   checkinLoad();
   netBegin();
+  musicSyncBegin();
   zoomLevels[0] = scrFloorPlan;
   zoomLevels[1] = scrHome;
   zoomLevels[2] = scrCycle;
@@ -280,6 +282,9 @@ void app_loop() {
       bool clockSet = false;
       netSync(now, timeOk, clockSet);
       if (clockSet) { clockForce = true; readClock(hal_millis()); }
+    } else if (musicSyncDue(now, timeOk, t)) {   // the nightly music sync (spec 20.4): off until Ber turns it on
+      // any button stops it (so the device wakes at once); it carries on the next time the screen is off tonight
+      musicSyncRun(false, now, [](const char *, uint32_t, uint32_t) { return hal_buttons() == 0; });
     }
     Ev e = input.next();
     input.clear();

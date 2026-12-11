@@ -6,6 +6,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <vector>
@@ -172,6 +173,31 @@ void hal_fclose(HalFile *h) {
   delete h;
 }
 
+struct HalWFile { FILE *f; };
+HalWFile *hal_fcreate(const char *path, bool append) {
+  if (emu.sdPath.empty()) return nullptr;
+  std::filesystem::path p(emu.sdPath + path);
+  std::error_code ec;
+  std::filesystem::create_directories(p.parent_path(), ec);
+  FILE *f = fopen(p.string().c_str(), append ? "ab" : "wb");
+  return f ? new HalWFile{f} : nullptr;
+}
+bool hal_fwrite(HalWFile *h, const void *buf, int n) { return h && fwrite(buf, 1, n, h->f) == (size_t)n; }
+void hal_fwclose(HalWFile *h) { if (h) { fclose(h->f); delete h; } }
+bool hal_fremove(const char *path) {
+  if (emu.sdPath.empty()) return false;
+  std::error_code ec;
+  std::filesystem::remove(emu.sdPath + path, ec);
+  return !std::filesystem::exists(emu.sdPath + path);
+}
+bool hal_frename(const char *from, const char *to) {
+  if (emu.sdPath.empty()) return false;
+  std::error_code ec;
+  std::filesystem::remove(emu.sdPath + to, ec);
+  std::filesystem::rename(emu.sdPath + from, emu.sdPath + to, ec);
+  return !ec;
+}
+
 bool hal_file_exists(const char *path) {
   if (emu.sdPath.empty()) return false;
   FILE *f = fopen((emu.sdPath + path).c_str(), "rb");
@@ -323,11 +349,22 @@ bool hal_wifi_connect(const char *ssid, const char *pass, uint32_t) {
   return ok;
 }
 void hal_wifi_off() { emu.wifiOn = false; emu.wifiJoined.clear(); }
+static bool served(const char *url, std::string &path);
+static bool is404(const char *url);
 int hal_http_get(const char *url, char *buf, size_t cap, uint32_t) {
   if (!cap) return -1;
   buf[0] = 0;
   emu.httpLog.push_back(url);
   if (emu.wifiJoined.empty()) return -1;
+  std::string path;
+  if (served(url, path)) {   // the pretend music server
+    FILE *f = is404(url) ? nullptr : fopen(path.c_str(), "rb");
+    if (!f) return -1;
+    size_t n = fread(buf, 1, cap - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    return (int)n;
+  }
   const std::string *best = nullptr;
   size_t bestLen = 0;
   for (auto &kv : emu.http)
@@ -337,6 +374,55 @@ int hal_http_get(const char *url, char *buf, size_t cap, uint32_t) {
   memcpy(buf, best->data(), n);
   buf[n] = 0;
   return (int)n;
+}
+// ---- the pretend music server
+static bool served(const char *url, std::string &path) {
+  if (emu.serveUrl.empty() || strncmp(url, emu.serveUrl.c_str(), emu.serveUrl.size())) return false;
+  path = emu.serveDir + "/" + (url + emu.serveUrl.size());
+  return true;
+}
+static bool is404(const char *url) {
+  size_t n = strlen(url);
+  for (auto &e : emu.http404) if (n >= e.size() && !strcmp(url + n - e.size(), e.c_str())) return true;
+  return false;
+}
+static FILE *dlFile = nullptr;
+static long dlLeft = 0, dlCut = -1;
+bool hal_http_open(const char *url, uint32_t from, int &status, int32_t &length, uint32_t) {
+  hal_http_close();
+  status = 0;
+  length = -1;
+  emu.httpOpens.push_back({url, from});
+  if (emu.wifiJoined.empty()) return false;
+  std::string path;
+  if (!served(url, path)) return false;
+  FILE *f = is404(url) ? nullptr : fopen(path.c_str(), "rb");
+  if (!f) { status = 404; length = 0; return true; }
+  fseek(f, 0, SEEK_END);
+  long size = ftell(f);
+  if ((long)from > size) { fclose(f); status = 416; length = 0; return true; }
+  fseek(f, (long)from, SEEK_SET);
+  dlFile = f;
+  dlLeft = size - (long)from;
+  status = from ? 206 : 200;
+  length = (int32_t)dlLeft;
+  dlCut = -1;
+  size_t ul = strlen(url), cl = emu.httpCutUrl.size();
+  if (cl && ul >= cl && !strcmp(url + ul - cl, emu.httpCutUrl.c_str())) { dlCut = emu.httpCutAfter; emu.httpCutUrl.clear(); }
+  return true;
+}
+int hal_http_read(void *buf, int n, uint32_t) {
+  if (!dlFile) return -1;
+  if (dlCut == 0) return -1;   // it broke off
+  if (dlCut > 0 && n > dlCut) n = (int)dlCut;
+  int got = (int)fread(buf, 1, n, dlFile);
+  if (dlCut > 0) dlCut -= got;
+  dlLeft -= got;
+  return got;
+}
+void hal_http_close() {
+  if (dlFile) fclose(dlFile);
+  dlFile = nullptr;
 }
 bool hal_ntp_utc(int64_t &secs, uint32_t) {
   if (emu.wifiJoined.empty() || emu.ntpUtc == 0) return false;

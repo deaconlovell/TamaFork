@@ -33,6 +33,12 @@ struct EmuState {
        "{\"latitude\":45.52,\"current\":{\"time\":\"2026-12-10T12:00\",\"temperature_2m\":47.3,\"weather_code\":61,\"is_day\":1},"
        "\"daily\":{\"sunrise\":[\"2026-12-10T07:43\"],\"sunset\":[\"2026-12-10T16:28\"]}}"}};
   std::vector<std::string> httpLog;   // tests: every URL asked for
+  // A pretend music server: URLs under serveUrl are files under serveDir (downloads, spec 20.4)
+  std::string serveUrl, serveDir;
+  std::string httpCutUrl;             // tests: the next download whose URL ends like this breaks off...
+  long httpCutAfter = -1;             // ...after this many bytes (once)
+  std::vector<std::string> http404;   // tests: URLs ending like this answer 404
+  std::vector<std::pair<std::string, uint32_t>> httpOpens;   // tests: each download and the byte it asked from
   // sound: in tests (manual time) emuAdvance pulls the samples; the window plays them through SDL
   bool audioOn = false;
   bool audioRealtime = false;   // the window: SDL's thread pulls them

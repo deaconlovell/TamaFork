@@ -1,3 +1,6 @@
+# the music sync test's copy of the test card
+tools/emu/tama/msync_card/
+
 # build output, including the microSD files gen_sprites.py draws
 build/
 

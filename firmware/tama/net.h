@@ -41,6 +41,8 @@ const NetState &netState();
 // Join, locate, set the clock, fetch the weather, Wi-Fi off. Blocks for a few seconds.
 // clockSet: the clock was changed (the app should re-read it).
 SyncResult netSync(const DateTime &now, bool timeOk, bool &clockSet);
+// Join the saved network and leave Wi-Fi on (the music sync); the caller turns it off.
+bool netJoin();
 // Just try joining (Settings, after the password is typed); Wi-Fi goes off again.
 bool netTryJoin(const char *ssid, const char *pass);
 // Time for an automatic sync: a network is saved and 3 hours have passed since the last try

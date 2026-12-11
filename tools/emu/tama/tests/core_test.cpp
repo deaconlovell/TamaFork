@@ -30,6 +30,8 @@
 #include "overlay.h"
 #include "net.h"
 #include "music.h"
+#include "musicsync.h"
+#include <filesystem>
 #include "weather_fx.h"
 #include "json.h"
 #include "cycle_score.h"
@@ -1840,6 +1842,122 @@ static void testNet() {
 
 
 // The music player (spec 20.3): tests/sd/music is a small card made by tests/make_music.py.
+// The nightly music sync (spec 20.4), against a pretend server (tests/server) and a copy of the test card
+static int syncCalls = 0;
+static int32_t cardVersion() {
+  size_t n = 0;
+  uint8_t *m = hal_file_load("/music/manifest.json", &n, 64 * 1024);
+  if (!m) return -1;
+  std::string t((const char *)m, n);
+  hal_file_free(m);
+  return (int32_t)jsonNum(jsonKey(t.c_str(), "version"), -1);
+}
+static bool cardHas(const char *path, long size = -1) {
+  HalFile *f = hal_fopen(path);
+  if (!f) return false;
+  bool ok = size < 0 || (long)hal_fsize(f) == size;
+  hal_fclose(f);
+  return ok;
+}
+static void testMusicSync() {
+  CHECK(musicCrc32(0, "123456789", 9) == 0xCBF43926u);   // zlib's CRC-32, as the server writes it
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emuClearStore();
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  fs::remove_all("msync_card", ec);
+  fs::copy("tests/sd", "msync_card", fs::copy_options::recursive, ec);
+  fs::copy_file("msync_card/music/art/alb1.565", "msync_card/music/art/alb2.565", ec);   // art only the song to go uses
+  fs::create_directories("msync_card/animals", ec);   // the emulator calls it a card when it has a sprite
+  if (FILE *f = fopen("msync_card/animals/p001.bin", "wb")) fclose(f);
+  emu.sdPath = "msync_card";
+  emu.serveUrl = "http://192.168.4.64:8484/";
+  emu.serveDir = "tests/server";
+  netBegin();
+  musicSyncBegin();
+  DateTime night{2026, 12, 12, 0, 40, 0};
+  // off until Ber turns it on; the NAS by default
+  CHECK(!musicSyncCfg().nightly && !strcmp(musicSyncCfg().url, "http://192.168.4.64:8484/") && musicSyncCfg().minBattery == 50);
+  CHECK(musicSyncLast().result == MS_NEVER && !musicSyncDue(night, true, 0));
+  MusicSyncReport r = musicSyncRun(true, night, nullptr);
+  CHECK(r.result == MS_NO_WIFI);
+  netSetWifi("Ber's Wi-Fi", "tama1234");
+  // Check: what a sync would do, changing nothing
+  r = musicSyncRun(true, night, nullptr);
+  CHECK(r.result == MS_CHECKED && r.serverVersion == 8 && r.cardVersion == 7 && r.toGet == 3 && r.toDelete == 1);
+  CHECK(r.bytesToGet == 49138 + 33255 + 49138);
+  CHECK(cardHas("/music/tracks/2c/2cToneC0000000000000cc.mp3") && !cardHas("/music/tracks.tsv.new") && !emu.wifiOn);
+  // stopped part way through the first song (a button): the old song is gone, the new one half there
+  syncCalls = 0;
+  r = musicSyncRun(false, night, [](const char *w, uint32_t, uint32_t) { return strcmp(w, "Songs") || ++syncCalls < 2; });
+  CHECK(r.result == MS_STOPPED && !emu.wifiOn);
+  CHECK(cardHas("/music/tracks/4d/4dNewOne00000000000dd.mp3.part", 32768) && !cardHas("/music/tracks/4d/4dNewOne00000000000dd.mp3"));
+  CHECK(!cardHas("/music/tracks/2c/2cToneC0000000000000cc.mp3") && !cardHas("/music/art/alb2.565") && cardHas("/music/art/alb1.565"));
+  CHECK(cardVersion() == 7);
+  // on again: one song isn't on the server yet (404), one breaks off and carries on from where it was
+  emu.http404 = {"5eLate0000000000000ee.mp3"};
+  emu.httpCutUrl = "6fBig00000000000000ff.mp3";
+  emu.httpCutAfter = 20000;
+  emu.httpOpens.clear();
+  r = musicSyncRun(false, night, nullptr);
+  CHECK(r.result == MS_PARTLY && r.got == 2 && r.failed == 1 && r.art == 1 && r.playlists == 2);
+  bool resumed4d = false, resumed6f = false;
+  for (auto &o : emu.httpOpens) {
+    if (o.first.find("4dNewOne") != std::string::npos && o.second == 32768) resumed4d = true;
+    if (o.first.find("6fBig") != std::string::npos && o.second == 20000) resumed6f = true;
+  }
+  CHECK(resumed4d && resumed6f);
+  CHECK(cardHas("/music/tracks/4d/4dNewOne00000000000dd.mp3", 49138) && cardHas("/music/tracks/6f/6fBig00000000000000ff.mp3", 49138));
+  CHECK(!cardHas("/music/tracks/6f/6fBig00000000000000ff.mp3.part") && !cardHas("/music/tracks/5e/5eLate0000000000000ee.mp3"));
+  CHECK(cardHas("/music/art/alb3.565", 28800) && !cardHas("/music/art/alb4.565"));   // alb4 has no art on the server
+  CHECK(!cardHas("/music/playlists/zebra-songs.m3u") && cardHas("/music/playlists/new-list.m3u"));
+  {   // Tree Sap's snapshot didn't change: its file wasn't fetched again
+    size_t n = 0;
+    uint8_t *t = hal_file_load("/music/playlists/tree-sap.m3u", &n, 64 * 1024);
+    CHECK(t && std::string((const char *)t, n).find("Should Not Be Fetched") == std::string::npos);
+    if (t) hal_file_free(t);
+  }
+  // the card lists only what it has; the manifest stays old, so the next night tries the missing song again
+  CHECK(cardVersion() == 7);
+  CHECK(musicLoad() && musicPlaylistCount() == 4 && !strcmp(musicPlaylist(1).name, "All songs") && musicPlaylist(1).count == 4);
+  CHECK(!strcmp(musicPlaylist(2).name, "Brand New Things") && !strcmp(musicPlaylist(3).name, "Cafe Mix"));
+  CHECK(musicOpen(2) == 2 && musicArtistCount() == 4);
+  // the next night it's there: done, and the manifest last
+  emu.http404.clear();
+  r = musicSyncRun(false, night, nullptr);
+  CHECK(r.result == MS_DONE && r.toGet == 1 && r.got == 1 && cardVersion() == 8 && !cardHas("/music/tracks.tsv.new"));
+  CHECK(musicLoad() && musicPlaylist(1).count == 5);
+  r = musicSyncRun(false, night, nullptr);
+  CHECK(r.result == MS_UP_TO_DATE && r.got == 0);
+  CHECK(musicSyncTakeNews() == 3 && musicSyncTakeNews() == 0);   // "+3 new songs", once
+  // the server can't be reached
+  musicSyncSetUrl("http://10.0.0.9:8484");
+  CHECK(!strcmp(musicSyncCfg().url, "http://10.0.0.9:8484/"));
+  CHECK(musicSyncRun(true, night, nullptr).result == MS_NO_SERVER);
+  musicSyncSetUrl("http://192.168.4.64:8484/");
+  // nightly: only once switched on, 00:30 to 5 am, once a night, with enough battery (or charging)
+  musicSyncSetNightly(true);
+  DateTime next{2026, 12, 13, 0, 40, 0}, early{2026, 12, 13, 0, 20, 0}, day{2026, 12, 13, 14, 0, 0};
+  uint32_t later = hal_millis() + 3600000;
+  CHECK(!musicSyncDue(night, true, later) || musicSyncLast().result == MS_NO_SERVER);
+  CHECK(musicSyncDue(next, true, later) && !musicSyncDue(early, true, later) && !musicSyncDue(day, true, later));
+  CHECK(!musicSyncDue(next, false, later));   // not with the clock unset
+  emu.batteryPct = 30;
+  CHECK(!musicSyncDue(next, true, later));
+  emu.charging = true;
+  CHECK(musicSyncDue(next, true, later));
+  emu.charging = false;
+  emu.batteryPct = 87;
+  musicSyncSetNightly(false);
+  CHECK(!musicSyncDue(next, true, later) && musicSyncCfg().nightly == 0);
+  musicSyncBegin();   // kept
+  CHECK(musicSyncCfg().nightly == 0 && musicSyncLast().result == MS_NO_SERVER);
+  emu.sdPath = "";                 // (the copy's stand-in sprite is empty: don't let the app draw with it)
+  fs::remove_all("msync_card", ec);
+}
+
 static void testMusic() {
   char a[64];
   musicAscii(a, sizeof a, "Beyonc\xC3\xA9 \xE2\x80\x9CHalo\xE2\x80\x9D \xE2\x80\x93 Mot\xC3\xB6rhead \xE6\x97\xA5");
@@ -2182,6 +2300,11 @@ static void testMusic() {
   app_home();                      // leaving, any way at all, stops it
   run(400);
   CHECK(app_top() == scrHome && !playerActive());
+  app_push(scrMusicSync);          // Settings > Wi-Fi > Music sync (spec 20.4): off, never run
+  run(400);
+  shot("31a-music-sync");
+  app_pop();
+  run(200);
   // Ber's real music, if a copy is in the emulator's own card (sdcard/music, never committed):
   // every playlist reads, and the first song of Tree Sap plays with its art
   emu.sdPath = "sdcard";
@@ -3145,6 +3268,7 @@ int main(int argc, char **argv) {
   testLibraryDen();
   testNet();
   testMusic();
+  testMusicSync();
   testCheckinScreens();
   testCarnival();
   testItems();

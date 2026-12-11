@@ -1,0 +1,6 @@
+#id	path	size	crc32	duration	gain_db	album_id	title	artist	album
+0aToneA0000000000000aa	tracks/0a/0aToneA0000000000000aa.mp3	49138	15d43721	3	0.00	alb1	Low Tone	Test Band	Tones
+1bToneB0000000000000bb	tracks/1b/1bToneB0000000000000bb.mp3	33255	be4f0bb3	2	0.00	alb1	Middle Tone	Beyoncé	Tones
+4dNewOne00000000000dd	tracks/4d/4dNewOne00000000000dd.mp3	49138	15d43721	3	0.00	alb3	New One	Fresh Act	Brand New
+5eLate0000000000000ee	tracks/5e/5eLate0000000000000ee.mp3	33255	be4f0bb3	2	0.00	alb3	Late Arrival	Fresh Act	Brand New
+6fBig00000000000000ff	tracks/6f/6fBig00000000000000ff.mp3	49138	15d43721	3	0.00	alb4	Big Download	Slow Line	Wide Open

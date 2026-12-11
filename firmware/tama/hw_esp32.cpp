@@ -234,6 +234,28 @@ bool hal_data_write(const char *path, const void *buf, size_t len) {
 
 bool hal_file_exists(const char *path) { return sdOk && SD.exists(path); }
 
+// Writing (the music sync): the app's thread only, like the reads.
+struct HalWFile { File f; };
+HalWFile *hal_fcreate(const char *path, bool append) {
+  if (!sdOk) return nullptr;
+  String p(path);
+  for (int k = p.indexOf('/', 1); k > 0; k = p.indexOf('/', k + 1)) {   // its folders
+    String d = p.substring(0, k);
+    if (!SD.exists(d)) SD.mkdir(d);
+  }
+  File f = SD.open(path, append ? FILE_APPEND : FILE_WRITE);
+  if (!f) return nullptr;
+  return new HalWFile{f};
+}
+bool hal_fwrite(HalWFile *f, const void *buf, int n) { return f && f->f.write((const uint8_t *)buf, n) == (size_t)n; }
+void hal_fwclose(HalWFile *f) { if (f) { f->f.close(); delete f; } }
+bool hal_fremove(const char *path) { return !sdOk ? false : !SD.exists(path) || SD.remove(path); }
+bool hal_frename(const char *from, const char *to) {
+  if (!sdOk) return false;
+  if (SD.exists(to)) SD.remove(to);
+  return SD.rename(from, to);
+}
+
 // Streaming reads (the music). Only the app's own thread calls these, so the LCD and the card still take turns.
 struct HalFile { File f; };
 HalFile *hal_fopen(const char *path) {
@@ -463,6 +485,40 @@ int hal_http_get(const char *url, char *buf, size_t cap, uint32_t timeoutMs) {
   http.end();
   hal_log("[http] %d, %d bytes: %.60s\n", code, n, url);
   return n;
+}
+static HTTPClient *dl = nullptr;
+static WiFiClient *dlNet = nullptr;
+bool hal_http_open(const char *url, uint32_t from, int &status, int32_t &length, uint32_t timeoutMs) {
+  hal_http_close();
+  status = 0;
+  length = -1;
+  if (WiFi.status() != WL_CONNECTED) return false;
+  dlNet = new WiFiClient();   // the music server is on the home network: plain http
+  dl = new HTTPClient();
+  dl->setTimeout(timeoutMs);
+  dl->setConnectTimeout(timeoutMs);
+  if (!dl->begin(*dlNet, url)) { hal_http_close(); return false; }
+  if (from) { char r[32]; snprintf(r, sizeof r, "bytes=%u-", (unsigned)from); dl->addHeader("Range", r); }
+  status = dl->GET();
+  if (status <= 0) { hal_http_close(); return false; }
+  length = dl->getSize();
+  return true;
+}
+int hal_http_read(void *buf, int n, uint32_t timeoutMs) {
+  if (!dl) return -1;
+  WiFiClient *st = dl->getStreamPtr();
+  uint32_t t0 = millis();
+  while (millis() - t0 < timeoutMs) {
+    int a = st->available();
+    if (a > 0) return st->read((uint8_t *)buf, a < n ? a : n);
+    if (!st->connected()) return 0;   // all of it came
+    delay(2);
+  }
+  return -1;
+}
+void hal_http_close() {
+  if (dl) { dl->end(); delete dl; dl = nullptr; }
+  if (dlNet) { delete dlNet; dlNet = nullptr; }
 }
 bool hal_ntp_utc(int64_t &secs, uint32_t timeoutMs) {
   if (WiFi.status() != WL_CONNECTED) return false;

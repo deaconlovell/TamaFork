@@ -1361,6 +1361,23 @@ The device ignores `index.html`, `status.json` and `problems.json` (the dashboar
      then `manifest.json` last (so an interrupted night looks unfinished and continues the next night).
   5. Wi-Fi off. On the next screen-on, a toast: "+N new songs".
 - The player reads titles, artists and album ids from `tracks.tsv`, and the order from the `.m3u` files. It doesn't parse ID3.
+- **Built (decision 106), switched off:** `musicsync.cpp` does the steps above. Ber asked for it to be set up but
+  not to sync the library yet, so **Each night is off** until Ber turns it on (Settings → Wi-Fi → Music sync).
+  - Settings → Wi-Fi → **Music sync**: Each night (on/off), Battery at least (30/50/70/90%, default 50), **Check now**
+    (asks the server and compares the song lists: "N new (MB), M gone"; it downloads only `tracks.tsv` and changes
+    nothing on the card), **Sync now** (the whole thing, with progress on the screen; hold A to stop).
+  - Nightly: 00:30 to 5 am with the screen off, a network saved, the clock set, no music on; charging or the battery
+    at the threshold. Any button stops it (the device wakes at once) and it carries on the next time the screen is off
+    that night; after a failure it tries again 20 minutes later. It stops by itself if the battery falls 10% under
+    the threshold while not charging.
+  - Details: at most 2,048 songs a night (the rest the next). Each song is checked by size and CRC32 (zlib's) before
+    it's renamed from `.part`; a cut download carries on with a Range request (Caddy, the server's web container,
+    supports it). Playlists are fetched only when their `snapshot` changed. The card's `tracks.tsv` lists only songs
+    the card has, and `manifest.json` is written only when nothing was missed, so a song that failed (or a 404) is
+    tried again the next night. Art no song uses is deleted.
+  - "+N new songs" shows in the jukebox's readout on the next visit (the device has no toast on screen-on).
+  - Serial: `msync` (settings and the last result), `msync check`, `msync now` (typing anything stops it),
+    `msync on|off`, `msync url U`, `msync battery N`.
 
 ---
 

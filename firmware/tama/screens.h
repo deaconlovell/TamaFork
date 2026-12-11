@@ -18,6 +18,7 @@ extern Screen *scrBedroom, *scrSleepPick, *scrGoodnight;  // put the pet to bed
 extern Screen *scrSetup;                                  // the very first time (spec 8.1)
 extern Screen *scrLibrary, *scrFocus;
 extern Screen *scrMusic, *scrNowPlaying;   // Library > Music (spec 20.3)
+extern Screen *scrMusicSync;               // Settings > Wi-Fi > Music sync (spec 20.4)
 extern Screen *scrBestiary;    // Library > Bestiary: every pet so far (spec 19)
 extern Screen *scrFarewell;    // a pet that moved out says goodbye (spec 11.6)                     // the focus timer
 

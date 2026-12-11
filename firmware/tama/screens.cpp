@@ -2,6 +2,7 @@
 #include "bestiary.h"
 #include "net.h"
 #include "music.h"
+#include "musicsync.h"
 #include "checkin_ui.h"
 #include "games.h"
 #include "settings.h"
@@ -2237,8 +2238,90 @@ struct WifiListScreen : Screen {
   }
 } wifiListScreen;
 
+// ---------------------------------------------------------------- Settings > Wi-Fi > Music sync (spec 20.4)
+// Off until Ber turns it on. Check asks the server what a sync would do and changes nothing.
+struct MusicSyncScreen : Screen {
+  enum { NIGHTLY, BATTERY, CHECK, SYNC, COUNT };
+  int sel = 0;
+  int running = 0;          // 0, or CHECK / SYNC once "..." is on the screen
+  bool drawn = false;
+  char busy[48] = "";       // the progress line while it runs
+  WoodSign sign{COUNT, 34, 62};
+  MusicSyncScreen() : Screen("Music sync") {}
+  int houseRoom() const override { return R_ATTIC; }
+  int backdropDim() const override { return 90; }
+  void enter() override { sel = 0; running = 0; sign.reset(); }
+  static MusicSyncScreen *self;
+  static bool progress(const char *what, uint32_t done, uint32_t total) {   // the screen, every half second
+    static uint32_t lastAt = 0;
+    if (hal_millis() - lastAt > 500) {
+      lastAt = hal_millis();
+      if (total > 100000) snprintf(self->busy, sizeof self->busy, "%s: %u of %u MB", what, (unsigned)(done >> 20), (unsigned)(total >> 20));
+      else if (total) snprintf(self->busy, sizeof self->busy, "%s: %u of %u", what, (unsigned)done, (unsigned)total);
+      else snprintf(self->busy, sizeof self->busy, "%s...", what);
+      Canvas &g = hal_canvas();
+      self->draw(g);
+      hal_present();
+    }
+    return !(hal_buttons() & BTN_A);   // hold A to stop
+  }
+  bool event(Ev e) override {
+    if (running) return true;
+    if (e == EV_CW || e == EV_CCW) { sel = (sel + COUNT + (e == EV_CW ? 1 : -1)) % COUNT; return true; }
+    if (e == EV_CLICK) {
+      if (sel == NIGHTLY) musicSyncSetNightly(!musicSyncCfg().nightly);
+      else if (sel == BATTERY) { static const int B[4] = {30, 50, 70, 90}; int k = 0; while (k < 4 && B[k] <= musicSyncCfg().minBattery) k++; musicSyncSetMinBattery(B[k % 4]); }
+      else if (netHasWifi() && !playerActive()) { running = sel; drawn = false; snprintf(busy, sizeof busy, "Joining Wi-Fi..."); }
+      return true;
+    }
+    if (e == EV_A) { app_pop(); return true; }
+    return false;
+  }
+  bool animate(uint32_t now) override {
+    if (running && drawn) {
+      self = this;
+      musicSyncRun(running == CHECK, app_now(), progress);
+      running = 0;
+      return true;
+    }
+    return sign.animate(now, sel);
+  }
+  void draw(Canvas &g) override {
+    if (!app_backdrop()) drawBackdrop(g, R_ATTIC, backdropDim());
+    const MusicSyncCfg &c = musicSyncCfg();
+    int y = sign.begin(g, "Music sync", "From the music server");
+    const int R = sign.rowH;
+    char b[12];
+    snprintf(b, sizeof b, "%d%%", c.minBattery);
+    bool can = netHasWifi() && !running;
+    sign.row(g, y, NIGHTLY, sel == NIGHTLY, false, "Each night", c.nightly ? "on" : "off");
+    sign.row(g, y += R, BATTERY, sel == BATTERY, false, "Battery at least", b);
+    sign.row(g, y += R, CHECK, sel == CHECK, false, "Check now", running == CHECK ? "..." : ">", -1, !can);
+    sign.row(g, y += R, SYNC, sel == SYNC, false, "Sync now", running == SYNC ? "..." : ">", -1, !can);
+    char l1[48], l2[48];
+    const MusicSyncReport &r = musicSyncLast();
+    l2[0] = 0;
+    if (running) { snprintf(l1, sizeof l1, "%s", busy); snprintf(l2, sizeof l2, "Hold A to stop"); drawn = true; }
+    else if (!netHasWifi()) snprintf(l1, sizeof l1, "Pick a Wi-Fi network first");
+    else if (playerActive()) snprintf(l1, sizeof l1, "Not while music plays");
+    else {
+      snprintf(l1, sizeof l1, "%s", musicSyncResultText(r.result));
+      if (r.result == MS_CHECKED)
+        snprintf(l2, sizeof l2, "%d new (%u MB), %d gone", (int)r.toGet, (unsigned)(r.bytesToGet >> 20), (int)r.toDelete);
+      else if (r.result == MS_DONE || r.result == MS_PARTLY || r.result == MS_STOPPED)
+        snprintf(l2, sizeof l2, "+%d songs, -%d%s", (int)r.got, (int)r.deleted, r.failed ? ", some missed" : "");
+      else if (r.result == MS_NEVER) snprintf(l2, sizeof l2, "%s", c.url + (strncmp(c.url, "http://", 7) ? 0 : 7));
+    }
+    sign.foot(g, y + R, l1, l2[0] ? l2 : nullptr);
+    if (running) drawKeys(g, "A", "hold: stop");
+    else drawKeys(g, "turn", "move", "click", "pick", "A", "back");
+  }
+} musicSyncScreen;
+MusicSyncScreen *MusicSyncScreen::self = nullptr;
+Screen *scrMusicSync = &musicSyncScreen;
+
 struct WifiScreen : Screen {
-  enum { NETWORK, SYNC, FORGET, COUNT };
+  enum { NETWORK, SYNC, MUSIC, FORGET, COUNT };
   int sel = 0;
   bool syncing = false, drawn = false;
   WoodSign sign{COUNT, 34, 62};
@@ -2254,7 +2337,8 @@ struct WifiScreen : Screen {
       else if (sel == SYNC) {
         if (netHasWifi()) { syncing = true; drawn = false; }
         else snprintf(wifiNote, sizeof wifiNote, "Pick a network first");
-      } else if (sel == FORGET && netHasWifi()) { netForget(); snprintf(wifiNote, sizeof wifiNote, "Forgotten"); }
+      } else if (sel == MUSIC) app_push(&musicSyncScreen);
+      else if (sel == FORGET && netHasWifi()) { netForget(); snprintf(wifiNote, sizeof wifiNote, "Forgotten"); }
       return true;
     }
     if (e == EV_A) { app_pop(); return true; }
@@ -2270,6 +2354,7 @@ struct WifiScreen : Screen {
     const int R = sign.rowH;
     sign.row(g, y, NETWORK, sel == NETWORK, false, "Network", netHasWifi() ? netSsid() : "none >");
     sign.row(g, y += R, SYNC, sel == SYNC, false, "Sync now", syncing ? "..." : ">", -1, !netHasWifi());
+    sign.row(g, y += R, MUSIC, sel == MUSIC, false, "Music sync", musicSyncCfg().nightly ? "on >" : "off >");
     sign.row(g, y += R, FORGET, sel == FORGET, false, "Forget network", nullptr, -1, !netHasWifi());
     // what it knows: the last sync, where, and the weather
     const NetState &ns = netState();
@@ -2528,6 +2613,12 @@ struct JukeboxScreen : Screen {
     nHits = 0;
     menuOn = false;
     toastAt = 0;
+    if (int news = musicSyncTakeNews()) {   // the nightly sync brought songs: say so (spec 20.4)
+      char t[40];
+      snprintf(t, sizeof t, "+%d new song%s", news, news == 1 ? "" : "s");
+      say(t);
+      toastAt = (hal_millis() + 2500) | 1;   // shown a little longer than the usual
+    }
   }
   // The music plays only in here (decision 102): leaving the jukebox stops it, so it can't be
   // forgotten and run the battery down. The screen going dark doesn't leave it.
@@ -2846,7 +2937,7 @@ struct JukeboxScreen : Screen {
     if (slideAt && now - slideAt > (uint32_t)SLIDE_MS) { slideAt = 0; r = true; }
     if (volShownAt && now - volShownAt > 1500) { volShownAt = 0; r = true; }
     if (letterAt && now - letterAt > (uint32_t)LETTER_MS) { letterAt = 0; r = true; }
-    if (toastAt && now - toastAt > 1500) { toastAt = 0; r = true; }
+    if (toastAt && (int32_t)(now - toastAt) > 1500) { toastAt = 0; r = true; }
     if (level == L_QUEUE && sel >= count() && sel) { sel = count() ? count() - 1 : 0; r = true; }
     static uint32_t lastFrame;
     if (playerPlaying()) {   // 33 1/3 turns a minute; drawn about 12 times a second up top

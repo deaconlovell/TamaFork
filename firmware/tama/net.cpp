@@ -100,6 +100,8 @@ bool netDue(const DateTime &now, bool timeOk, uint32_t ms) {
   return !st.lastTry || t < st.lastTry || t - st.lastTry >= EVERY_S;
 }
 
+bool netJoin() { return netHasWifi() && hal_wifi_connect(cr.ssid, cr.pass, 12000); }
+
 bool netTryJoin(const char *ssid, const char *pass) {
   bool ok = hal_wifi_connect(ssid, pass, 12000);
   hal_wifi_off();

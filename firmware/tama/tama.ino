@@ -18,6 +18,7 @@
 #include "net.h"
 #include "weather_fx.h"
 #include "music.h"
+#include "musicsync.h"
 
 static String cmd;
 
@@ -43,6 +44,7 @@ static void help() {
       "  wifi | sync                             the network and weather; sync now\n"
       "  weather KIND | weather real             show clear partly cloudy fog drizzle rain snow storm\n"
       "  music | listen N | pause | next | prev | stop | vol N   music (N: playlist number)\n"
+      "  msync | msync check | msync now | msync on|off | msync url U | msync battery N   the music sync\n"
       "  LS                                      list the sprites on the card\n"
       "  state                                   what is on screen, settings, battery\n"
       "  SHOT                                    send the screen as raw pixels (tools/remote/screen.py)");
@@ -185,6 +187,27 @@ static void handle(String s) {
                   abs(n.tempF10) % 10, n.wxCode, n.sunriseMin / 60, n.sunriseMin % 60, n.sunsetMin / 60, n.sunsetMin % 60,
                   (long)(n.tzOffset / 3600));
     Serial.printf("[net] showing: %s\n", weatherName(weatherNow()));
+  } else if (s == "msync" || s.startsWith("msync ")) {
+    String a = s.length() > 6 ? s.substring(6) : String("");
+    auto progress = [](const char *what, uint32_t done, uint32_t total) {
+      static uint32_t lastAt = 0;
+      if (millis() - lastAt > 2000) {
+        lastAt = millis();
+        Serial.printf("[msync] %s %u / %u\n", what, (unsigned)done, (unsigned)total);
+      }
+      return Serial.available() == 0;   // typing anything stops it
+    };
+    if (a == "check") musicSyncRun(true, app_now(), progress);
+    else if (a == "now") musicSyncRun(false, app_now(), progress);
+    else if (a == "on" || a == "off") musicSyncSetNightly(a == "on");
+    else if (a.startsWith("url ")) musicSyncSetUrl(a.substring(4).c_str());
+    else if (a.startsWith("battery ")) musicSyncSetMinBattery(a.substring(8).toInt());
+    const MusicSyncCfg &c = musicSyncCfg();
+    const MusicSyncReport &r = musicSyncLast();
+    Serial.printf("[msync] nightly %s, %s, battery >= %d%% unless charging\n", c.nightly ? "on" : "off", c.url, c.minBattery);
+    Serial.printf("[msync] last: %s; server v%d, card v%d; %d to get (%u MB), %d to delete; got %d, %d failed\n",
+                  musicSyncResultText(r.result), (int)r.serverVersion, (int)r.cardVersion, (int)r.toGet,
+                  (unsigned)(r.bytesToGet >> 20), (int)r.toDelete, (int)r.got, (int)r.failed);
   } else if (s == "sync") {
     bool set = false;
     SyncResult r = netSync(app_now(), app_time_ok(), set);

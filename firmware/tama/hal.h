@@ -62,6 +62,12 @@ void hal_wifi_off();
 // A GET over the connection (http:// or https://): the body, cut to cap-1 bytes and ended with 0.
 // Returns its length, or -1 on any failure (no connection, not 200, timeout).
 int hal_http_get(const char *url, char *buf, size_t cap, uint32_t timeoutMs = 8000);
+// A download, read a piece at a time (the music sync, spec 20.4). One at a time. from > 0 asks for the
+// rest of the file from that byte (an HTTP Range request). status: the HTTP code (200, 206, 404...),
+// length: the bytes still to come (-1 if not told). False if it couldn't connect.
+bool hal_http_open(const char *url, uint32_t from, int &status, int32_t &length, uint32_t timeoutMs = 10000);
+int hal_http_read(void *buf, int n, uint32_t timeoutMs = 10000);   // bytes; 0 = the end, -1 = it broke off
+void hal_http_close();
 // The time from the internet (SNTP), as seconds since 2000-01-01 00:00 UTC; false if none came.
 bool hal_ntp_utc(int64_t &secs2000, uint32_t timeoutMs = 6000);
 
@@ -72,6 +78,13 @@ int hal_fread(HalFile *f, void *buf, int n);   // bytes read; 0 at the end
 bool hal_fseek(HalFile *f, uint32_t pos);
 uint32_t hal_fsize(HalFile *f);
 void hal_fclose(HalFile *f);
+// Writing to the SD card (the music sync). create makes the folders it's in; append carries on at the end.
+struct HalWFile;
+HalWFile *hal_fcreate(const char *path, bool append);
+bool hal_fwrite(HalWFile *f, const void *buf, int n);
+void hal_fwclose(HalWFile *f);
+bool hal_fremove(const char *path);                    // true if it's gone (or wasn't there)
+bool hal_frename(const char *from, const char *to);    // replaces `to`
 
 // Sound to the headphones (the PCM5102): 16-bit stereo, 44.1 kHz. Once begun, fill is called
 // from the audio thread (its own task on the board) for up to n frames (left, right, left...);
