@@ -12,7 +12,7 @@ assert im.size == (240, 276), im.size
 W, H = im.size
 # where the lights are: (x0, y0, x1, y1) and how bright a pixel must be there to glow
 GLOW_BOXES = [(14, 0, 56, 50, 150),     # the ceiling lamp's bulb and its cone of light
-              (4, 46, 68, 146, 170),    # the neon record and the star
+              (20, 98, 62, 144, 170),   # the neon note (the cassette poster above it is only paper)
               (171, 115, 232, 218, 170)]  # the jukebox
 NOT_GLOW = [(164, 110, 179, 133), (164, 200, 175, 218)]   # books beside its arch, a floor tile by its foot
 px = im.load()

@@ -793,7 +793,7 @@ Two options: **▶ Open Wardrobe** / **Put to sleep**. Rotate toggles, click sel
 / Music (§20.3, **[TBD]** whether it lives here).
 
 **Look (decision 97):** the Library is one painted room, the **retro music den** Ber picked from six (PixelLab,
-`tools/art/library/`): bookshelves, a jukebox, a pink armchair, neon signs (pictures only, no lettering) and a
+`tools/art/library/`): bookshelves, a jukebox, a pink armchair, a cassette poster and a neon music note (no lettering) and a
 checkered floor. It is not built from the shared walls and floor, so wallpaper and flooring don't change it. It takes the
 time of day's light, but the neon, the jukebox and the ceiling lamp stay lit and glow at night. It has no window,
 so no weather shows. Bubbles: focus timer on the armchair, focus today and books on the shelves, the Bestiary on

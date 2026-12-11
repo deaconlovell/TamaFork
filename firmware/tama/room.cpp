@@ -214,8 +214,7 @@ static_assert(LIB_W == ROOM_W && LIB_H == ROOM_H, "the Library painting is a roo
 static void composeLibrary(Light l, int y0, int y1, uint16_t *dst, int dstY0) {
   const LightLook &k = LOOK[l];
   struct Glow { int x, y, R, r, g, b; };
-  static const Glow GLOWS[] = {{38, 78, 64, 255, 70, 210},     // the neon record: pink
-                               {40, 116, 40, 60, 230, 220},    // the star: teal
+  static const Glow GLOWS[] = {{40, 120, 60, 255, 70, 210},    // the neon note: pink
                                {200, 160, 78, 255, 110, 190},  // the jukebox: pink and gold
                                {36, 44, 56, 120, 190, 255}};   // the lamp: cool blue
   const int strength = l == LIGHT_NIGHT ? 150 : l == LIGHT_GOLDEN ? 40 : 0;
