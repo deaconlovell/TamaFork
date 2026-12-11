@@ -303,6 +303,32 @@ def action_signin(cfg: Config, st: State, text: str) -> dict:
     return {"ok": True, "retrying": n}
 
 
+def action_books(cfg: Config, what: str, body: dict) -> dict:
+    from . import fable
+    if what == "seen":
+        ids = body.get("ids")
+        if ids is not None and (not isinstance(ids, list) or not all(isinstance(i, str) for i in ids)):
+            raise BadRequest("ids must be a list")
+        return {"ok": True, "marked": fable.mark_seen(cfg, ids)}
+    if what == "check":
+        fable.check_soon()
+        return {"ok": True}
+    if what in ("add_list", "remove_list"):
+        lid = fable.parse_list_id(str(body.get("url", "")))
+        if not lid:
+            raise BadRequest("That doesn't look like a Fable list link")
+        ids = fable.list_ids(cfg)
+        if what == "add_list" and lid not in ids:
+            ids.append(lid)
+        if what == "remove_list":
+            ids = [i for i in ids if i != lid]
+        fable.set_lists(cfg, ids)
+        fable.write_public(cfg)
+        fable.check_soon()
+        return {"ok": True, "lists": ids}
+    raise BadRequest("unknown books action")
+
+
 # ---------- HTTP ----------
 
 MAX_BODY = 1 << 20
@@ -330,7 +356,7 @@ def make_handler(cfg: Config):
             self.wfile.write(body)
 
         def do_GET(self):
-            if self.path.rstrip("/") == "/api/health":
+            if self.path.split("?")[0].rstrip("/") == "/api/health":
                 return self._send(200, {"ok": True, "queued": _jobs.qsize()})
             self._send(404, {"error": "not found"})
 
@@ -354,6 +380,8 @@ def make_handler(cfg: Config):
                     return self._send(200, action_retry(cfg, st, body.get("id")))
                 if path == "/api/skip":
                     return self._send(200, action_skip(cfg, st, body.get("id")))
+                if path.startswith("/api/books/"):
+                    return self._send(200, action_books(cfg, path[len("/api/books/"):], body))
                 self._send(404, {"error": "not found"})
             except BadRequest as e:
                 self._send(400, {"error": str(e)})

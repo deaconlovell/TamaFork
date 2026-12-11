@@ -6,6 +6,7 @@
   python -m tama_music status          show counts and recent failures
   python -m tama_music failures        list every failed track (with Spotify ids for overrides.json)
   python -m tama_music retry [id ...]  make failed tracks try again (all, or the given ids)
+  python -m tama_music books           check the Fable book lists now
 """
 from __future__ import annotations
 
@@ -77,6 +78,8 @@ def cmd_serve(cfg: Config):
     try:
         from . import fixes
         fixes.start(cfg)   # dashboard actions: paste a link, retry, skip, upload YouTube sign-in
+        from . import fable
+        fable.start(cfg)   # watch Fable book lists (every FABLE_INTERVAL_HOURS, default 6)
     except Exception:
         log.exception("dashboard API failed to start; syncing continues without it")
     while True:
@@ -124,6 +127,9 @@ def main(argv: list[str]) -> int:
         cmd_failures(cfg)
     elif cmd == "retry":
         cmd_retry(cfg, argv[1:])
+    elif cmd == "books":
+        from . import fable
+        print(fable.check(cfg))
     else:
         print(__doc__)
         return 2
