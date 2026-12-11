@@ -1289,18 +1289,29 @@ An on-device archive of every pet that has completed a cycle, plus a species com
     turntable. The record turns with the album art on its label (a pink label with no art). The needle moves from the
     outer groove toward the middle as the song goes on. A new song slides the old record out to the left and the
     next one in from the right. Under it, the time (or the volume as a row of lamps while it's turned).
-    Click = play/pause, turn = volume, B = next song, B twice quickly = back a song (or to the start after 3 s),
-    A or hold = down to the cards.
+    Click = play/pause, turn = volume, B = next song, A = back a song (or to the start after 3 s), hold the knob =
+    down to the cards (Ber's controls, decision 102).
   - **Lower down, the cards:** two columns of jukebox title cards (cream, pink stripes, a red edge) behind a second
     window, the level's name on a plate above them and the picked card in full in an amber readout below. Levels:
-    the main menu (Playlists, All songs, Exit), the playlists, a playlist's songs (Play all, Shuffle, then the songs).
-    Turn = move, click = open or play, A = back a level; at the main menu A goes up to the record (or out to the
-    Library if nothing's playing). Picking something to play slides up to the record by itself. Exit (a card)
-    leaves for the Library and the music goes on. The card of the song or playlist playing has orange stripes.
+    the main menu (Playlists, Artists, Albums, All songs, Search, Exit); the playlists, artists (by name, "The"
+    ignored) or albums (by name, with their artist); then songs: Play all, Shuffle, then the songs (an artist's by
+    album, with the album on the card). Turn = move, click = open or play, A = back a level; at the main menu A goes
+    up to the record (or out to the Library if nothing's playing). **Hold A + turn** jumps to the next (or last)
+    letter, shown big for a moment. Picking something to play slides up to the record by itself. Exit (a card)
+    leaves for the Library. The card of the song, artist, album or playlist playing has orange stripes.
+  - **Search:** a wheel of letters (A-Z, space, 0-9, ' & - . !) as the first row: turn = letter, click = type it,
+    A = rub one out (with none: the main menu), B = over to the results (then A = back to spelling). Results fill
+    in with every letter, case ignored, anywhere in the name: up to 20 artists, 20 albums, 10 playlists, then 100
+    songs by title. A song plays the songs found from it ("Search" is the queue's name). Each visit starts afresh.
+  - **The music only plays in the jukebox (decision 102):** leaving it, by Exit or any other way, stops it, so
+    it's never left on by mistake to run the battery down. The screen going dark doesn't stop it, and waking the
+    device with music on stays in the jukebox (not Home). The device doesn't sleep while it plays.
+  - **The index (decision 101):** `tracks.tsv` is read into PSRAM once (again only when it changes) with every
+    song's title, artist and album, sorted by artist and by album, so the big library (about 4,700 songs, 2,300
+    artists, 3,400 albums) browses and searches without going back to the card.
   - Bubbles rise in the side tubes while music plays.
-  - **Still to come (Ber's list):** hold A + turn = jump by letter; Artists and Albums; a global typed search that
-    fills in as you type (songs, artists, albums, playlists); the queue (play next, add to the end, see and edit it);
-    shuffle and repeat (all, one); hold B = a menu of more options on the record; B on a card = its options.
+  - **Still to come (stage 3):** the queue (play next, add to the end, see and edit it); shuffle and repeat (all,
+    one); a menu of more options on the record; B on a card = its options.
   - How it works: minimp3 (CC0) decodes. The app's thread reads the song ahead into a 256 KB PSRAM buffer, so the
     SD card and the screen still take turns on the bus; the audio task (core 0) only decodes from the buffer and writes
     to the I2S DAC. Volume and shuffle are saved (NVS key "music").

@@ -166,6 +166,8 @@ static void handle(String s) {
     Serial.printf("[music] %s%s, %u ms in, volume %d, %u underruns %s\n", so ? so->title : "nothing",
                   so ? (playerPlaying() ? " playing" : " paused") : "", (unsigned)playerPosMs(), playerVolume(),
                   (unsigned)playerUnderruns(), playerError());
+    Serial.printf("[music] %d artists, %d albums; %u KB of PSRAM free\n", musicArtistCount(), musicAlbumCount(),
+                  (unsigned)(ESP.getFreePsram() / 1024));
   } else if (s.startsWith("listen ")) {
     if (!musicPlaylistCount()) musicLoad();
     playerStart(s.substring(7).toInt(), 0, false);

@@ -32,6 +32,22 @@ int musicOpen(int playlist);      // reads its .m3u for browsing; returns how ma
 int musicSongCount();             // in the playlist being browsed
 const Song &musicSong(int k);
 int musicOpenIndex();             // the playlist being browsed, -1 = none
+// The index (decision 101): artists ("The" ignored when sorting) and albums, from tracks.tsv
+int musicArtistCount();
+const char *musicArtistName(int a);
+int musicArtistSongs(int a);
+int musicAlbumCount();
+const char *musicAlbumName(int b);
+const char *musicAlbumArtist(int b);
+int musicAlbumSongs(int b);
+int musicOpenArtist(int a);       // browse an artist's songs (by album, then title)
+int musicOpenAlbum(int b);        // browse an album's songs
+const char *musicSongAlbum(int k);   // a browsed song's album, "" if not known
+// Search (case ignored, anywhere in the name): up to 20 artists, 20 albums, 10 playlists, then up to
+// 100 songs by title. The songs found become the browsed list (HIT_SONG's idx is a place in it).
+enum MusicHitKind : uint8_t { HIT_ARTIST, HIT_ALBUM, HIT_LIST, HIT_SONG };
+struct MusicHit { uint8_t kind; uint16_t idx; };
+int musicSearch(const char *q, MusicHit *out, int cap);
 // The album art for a song: 120x120 RGB565 into out; false if there's none
 bool musicArt(const char *id, uint16_t *out);
 // Turns UTF-8 into what the fonts can draw: accents dropped, curly quotes straightened, emoji left out,
@@ -39,7 +55,8 @@ bool musicArt(const char *id, uint16_t *out);
 void musicAscii(char *out, int cap, const char *in, int len = -1);
 
 // ---- playing (the queue is a copy, so browsing another playlist doesn't change it)
-void playerStart(int playlist, int from, bool shuffle);   // the browsed playlist, from song `from` (-1: any)
+void playerStart(int playlist, int from, bool shuffle);   // a playlist, from song `from` (-1: any)
+void playerStartBrowse(int from, bool shuffle);          // whatever is browsed (an artist, an album, search)
 void playerToggle();              // pause / carry on
 void playerNext();
 void playerPrev();                // back to the start, or the song before if it's only just begun

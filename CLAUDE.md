@@ -43,9 +43,10 @@ sprite loader with mood faces, gbsynth, the emulator and test harness). Battles 
 Avoid strapping pins 0, 3, 45, 46, the USB pins 19/20, and 33–37 (PSRAM).
 
 ## Controls
-Rotate = move/adjust. Click = select. Long click (hold ≥ 600 ms, no turning) exists but is unused. Naming: B confirms.
+Rotate = move/adjust. Click = select. Long click (hold ≥ 600 ms, no turning): the jukebox's record ⇄ cards. Naming: B confirms.
 Hold click + rotate 4 clicks = zoom (floor plan ⇄ home ⇄ mood/cycle forms; disabled in games and text entry).
-A = back. B = shortcut, decided per room/function as we build them. Any input wakes the device and returns to Home.
+A = back (sent on release); hold A + rotate = jump a letter in long lists. B = shortcut, decided per room/function.
+Any input wakes the device and returns to Home, except with music on (it plays only in the jukebox, and stops on leaving).
 
 ## Way of working
 - Build and test in the desktop emulator first: the keyboard stands in for the encoder and buttons.

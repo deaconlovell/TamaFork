@@ -15,6 +15,8 @@ const char *evName(Ev e) {
     case EV_ZOOM_STEP_OUT: return "zoom-step-out";
     case EV_ZOOM_END: return "zoom-end";
     case EV_PRESS: return "press";
+    case EV_A_CW: return "a-cw";
+    case EV_A_CCW: return "a-ccw";
     default: return "none";
   }
 }
@@ -38,7 +40,8 @@ void InputDecoder::update(uint32_t now, int clicks, uint8_t raw) {
     uint8_t pressed = raw & ~stable, released = stable & ~raw;
     stable = raw;
     if (pressed & BTN_PUSH) { pushUsed = false; pushedAt = now; push(EV_PRESS); }
-    if (pressed & BTN_A) push(EV_A);
+    if (pressed & BTN_A) aUsed = false;
+    if ((released & BTN_A) && !aUsed) push(EV_A);
     if (pressed & BTN_B) push(EV_B);
     if ((released & BTN_PUSH) && !pushUsed) push(now - pushedAt >= LONG_MS ? EV_LONG_CLICK : EV_CLICK);
     if ((released & BTN_PUSH) && pushUsed) push(EV_ZOOM_END);
@@ -48,6 +51,12 @@ void InputDecoder::update(uint32_t now, int clicks, uint8_t raw) {
     if (clicks) pushUsed = true;
     for (; clicks > 0; clicks--) push(EV_ZOOM_STEP_IN);
     for (; clicks < 0; clicks++) push(EV_ZOOM_STEP_OUT);
+    return;
+  }
+  if (stable & BTN_A) {   // hold A + turn
+    if (clicks) aUsed = true;
+    for (; clicks > 0; clicks--) push(EV_A_CW);
+    for (; clicks < 0; clicks++) push(EV_A_CCW);
     return;
   }
   for (; clicks > 0; clicks--) push(EV_CW);

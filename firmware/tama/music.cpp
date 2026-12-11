@@ -82,6 +82,98 @@ static Song *browse = nullptr, *queue = nullptr;
 static int nBrowse = 0, browseIdx = -1;
 
 static const char *ALL = "*all";   // the slug of "All songs", made from tracks.tsv
+
+// ---- The library index (decision 101): every song in tracks.tsv, read once into PSRAM (again only if
+// the file changes), grouped by artist and by album, so big libraries browse and search quickly.
+struct LibSong { Song s; char album[40]; char albumId[24]; };
+struct Group { uint16_t first, count; };   // a run in byArtist / byAlbum
+static LibSong *lib = nullptr;             // in tracks.tsv's order: by id
+static int nLib = 0;
+static uint32_t libSize = 0xFFFFFFFF;      // tracks.tsv's size when it was read
+static uint16_t *byArtist = nullptr, *byAlbum = nullptr;   // places in lib, in each order
+static Group *artists = nullptr, *albums = nullptr;
+static int nArtists = 0, nAlbums = 0;
+static int16_t *browseLib = nullptr;       // each browsed song's place in lib (-1: not in it)
+static char browseName[40] = "";           // what's browsed, for the player ("Tree Sap", an artist...)
+static const char *sortKey(const char *s) { return !strncasecmp(s, "the ", 4) && s[4] ? s + 4 : s; }   // The Killers: under K
+static int cmpByArtist(const void *a, const void *b) {
+  const LibSong &x = lib[*(const uint16_t *)a], &y = lib[*(const uint16_t *)b];
+  int c = strcasecmp(sortKey(x.s.artist), sortKey(y.s.artist));
+  if (!c) c = strcasecmp(x.s.artist, y.s.artist);
+  if (!c) c = strcasecmp(sortKey(x.album), sortKey(y.album));
+  return c ? c : strcasecmp(x.s.title, y.s.title);
+}
+static int cmpByAlbum(const void *a, const void *b) {
+  const LibSong &x = lib[*(const uint16_t *)a], &y = lib[*(const uint16_t *)b];
+  int c = strcasecmp(sortKey(x.album), sortKey(y.album));
+  if (!c) c = strcmp(x.albumId, y.albumId);
+  return c ? c : strcasecmp(x.s.title, y.s.title);
+}
+static bool libLoad() {
+  HalFile *f = hal_fopen("/music/tracks.tsv");
+  if (!f) { nLib = nArtists = nAlbums = 0; libSize = 0xFFFFFFFF; return false; }
+  uint32_t size = hal_fsize(f);
+  if (size == libSize && nLib) { hal_fclose(f); return true; }
+  if (!lib) lib = (LibSong *)hal_big_alloc(sizeof(LibSong) * MAX_SONGS);
+  if (!byArtist) byArtist = (uint16_t *)hal_big_alloc(sizeof(uint16_t) * MAX_SONGS);
+  if (!byAlbum) byAlbum = (uint16_t *)hal_big_alloc(sizeof(uint16_t) * MAX_SONGS);
+  if (!artists) artists = (Group *)hal_big_alloc(sizeof(Group) * MAX_SONGS);
+  if (!albums) albums = (Group *)hal_big_alloc(sizeof(Group) * MAX_SONGS);
+  if (!lib || !byArtist || !byAlbum || !artists || !albums) { hal_fclose(f); return false; }
+  uint32_t t0 = hal_millis();
+  nLib = 0;
+  int ll = 0, got;
+  static char chunk[4096];
+  char line[600];
+  auto take = [&](char *l) {
+    if (l[0] == '#' || !l[0] || nLib >= MAX_SONGS) return;
+    const char *col[10];
+    int c = 0;
+    col[c++] = l;
+    for (char *p = l; *p && c < 10; p++)
+      if (*p == '\t') { *p = 0; col[c++] = p + 1; }
+    if (c < 9 || strlen(col[0]) > 23) return;
+    LibSong &t = lib[nLib++];
+    memset(&t, 0, sizeof t);
+    snprintf(t.s.id, sizeof t.s.id, "%s", col[0]);
+    t.s.secs = (uint16_t)atoi(col[4]);
+    snprintf(t.albumId, sizeof t.albumId, "%s", col[6]);
+    musicAscii(t.s.title, sizeof t.s.title, col[7]);
+    musicAscii(t.s.artist, sizeof t.s.artist, col[8]);
+    if (c > 9) musicAscii(t.album, sizeof t.album, col[9]);
+  };
+  while ((got = hal_fread(f, chunk, sizeof chunk)) > 0)
+    for (int i = 0; i < got; i++) {
+      if (chunk[i] == '\n') { line[ll] = 0; take(line); ll = 0; }
+      else if (ll < (int)sizeof line - 1) line[ll++] = chunk[i];
+    }
+  if (ll) { line[ll] = 0; take(line); }
+  hal_fclose(f);
+  libSize = size;
+  for (int i = 0; i < nLib; i++) byArtist[i] = byAlbum[i] = (uint16_t)i;
+  qsort(byArtist, nLib, sizeof(uint16_t), cmpByArtist);
+  qsort(byAlbum, nLib, sizeof(uint16_t), cmpByAlbum);
+  nArtists = nAlbums = 0;
+  for (int i = 0; i < nLib; i++) {
+    if (!i || strcasecmp(lib[byArtist[i]].s.artist, lib[byArtist[i - 1]].s.artist)) artists[nArtists++] = {(uint16_t)i, 0};
+    artists[nArtists - 1].count++;
+    const LibSong &a = lib[byAlbum[i]];
+    if (!i || strcmp(a.albumId, lib[byAlbum[i - 1]].albumId) || (!a.albumId[0] && strcasecmp(a.album, lib[byAlbum[i - 1]].album)))
+      albums[nAlbums++] = {(uint16_t)i, 0};
+    albums[nAlbums - 1].count++;
+  }
+  hal_log("[music] index: %d songs, %d artists, %d albums in %u ms\n", nLib, nArtists, nAlbums, (unsigned)(hal_millis() - t0));
+  return nLib > 0;
+}
+static int libFind(const char *id) {   // a song's place in lib (sorted by id), or -1
+  int lo = 0, hi = nLib - 1;
+  while (lo <= hi) {
+    int m = (lo + hi) / 2, c = strcmp(lib[m].s.id, id);
+    if (!c) return m;
+    if (c < 0) lo = m + 1; else hi = m - 1;
+  }
+  return -1;
+}
 static bool isMaster(const Playlist &p) { return !strcmp(p.slug, "tree-sap"); }   // Ber's master playlist
 static int rank(const Playlist &p) { return isMaster(p) ? 0 : !strcmp(p.slug, ALL) ? 1 : 2; }
 static int cmpName(const Playlist &a, const Playlist &b) {
@@ -127,7 +219,8 @@ bool musicLoad() {
     p.count = (uint16_t)(c < 0 ? 0 : c > 65535 ? 65535 : c);
     if (p.count) nLists++;   // an empty playlist has nothing to play
   }
-  // every song on the card, from the manifest's count (the list itself is read when it's opened)
+  // every song on the card: the index (or, if it can't be read, the manifest's count)
+  libLoad();
   if (nLists < MAX_PLAYLISTS) {
     uint8_t *m = hal_file_load("/music/manifest.json", &n, 16 * 1024);
     long count = 0;
@@ -139,6 +232,7 @@ bool musicLoad() {
       count = jsonNum(jsonKey(jsonKey(mb, "tracks"), "count"));
       hal_file_free(m);
     }
+    if (nLib) count = nLib;
     if (count > 0) {
       Playlist &p = lists[nLists++];
       snprintf(p.name, sizeof p.name, "All songs");
@@ -214,52 +308,77 @@ static int readM3u(const char *slug, Song *out) {
   return n;
 }
 
-// Every song in tracks.tsv, by artist and then title.
-static int cmpSong(const void *a, const void *b) {
-  const Song &x = *(const Song *)a, &y = *(const Song *)b;
-  int c = strcasecmp(x.artist, y.artist);
-  return c ? c : strcasecmp(x.title, y.title);
-}
-static int readAll(Song *out) {
-  HalFile *f = hal_fopen("/music/tracks.tsv");
-  if (!f) return 0;
-  int n = 0, ll = 0, got;
-  static char chunk[4096];
-  char line[600];
-  auto take = [&](char *l) {
-    if (l[0] == '#' || !l[0] || n >= MAX_SONGS) return;
-    const char *col[10];
-    int c = 0;
-    col[c++] = l;
-    for (char *p = l; *p && c < 10; p++)
-      if (*p == '\t') { *p = 0; col[c++] = p + 1; }
-    if (c < 9 || strlen(col[0]) > 23) return;
-    Song &s = out[n++];
-    memset(&s, 0, sizeof s);
-    snprintf(s.id, sizeof s.id, "%s", col[0]);
-    s.secs = (uint16_t)atoi(col[4]);
-    musicAscii(s.title, sizeof s.title, col[7]);
-    musicAscii(s.artist, sizeof s.artist, col[8]);
-  };
-  while ((got = hal_fread(f, chunk, sizeof chunk)) > 0)
-    for (int i = 0; i < got; i++) {
-      if (chunk[i] == '\n') { line[ll] = 0; take(line); ll = 0; }
-      else if (ll < (int)sizeof line - 1) line[ll++] = chunk[i];
-    }
-  if (ll) { line[ll] = 0; take(line); }
-  hal_fclose(f);
-  qsort(out, n, sizeof(Song), cmpSong);
-  return n;
-}
-
-int musicOpen(int i) {
-  if (i < 0 || i >= nLists) return 0;
+static bool browseAlloc() {
   if (!browse) browse = (Song *)hal_big_alloc(sizeof(Song) * MAX_SONGS);
-  if (!browse) return 0;
-  nBrowse = !strcmp(lists[i].slug, ALL) ? readAll(browse) : readM3u(lists[i].slug, browse);
+  if (!browseLib) browseLib = (int16_t *)hal_big_alloc(sizeof(int16_t) * MAX_SONGS);
+  return browse && browseLib;
+}
+static void browseAdd(int li) {   // a song from the index onto the browsed list
+  browse[nBrowse] = lib[li].s;
+  browseLib[nBrowse++] = (int16_t)li;
+}
+int musicOpen(int i) {
+  if (i < 0 || i >= nLists || !browseAlloc()) return 0;
+  nBrowse = 0;
+  if (!strcmp(lists[i].slug, ALL)) for (int k = 0; k < nLib; k++) browseAdd(byArtist[k]);   // by artist, album, title
+  else {
+    nBrowse = readM3u(lists[i].slug, browse);
+    for (int k = 0; k < nBrowse; k++) browseLib[k] = (int16_t)libFind(browse[k].id);
+  }
   if (nBrowse) lists[i].count = (uint16_t)nBrowse;
   browseIdx = i;
+  snprintf(browseName, sizeof browseName, "%s", lists[i].name);
   return nBrowse;
+}
+int musicArtistCount() { return nArtists; }
+const char *musicArtistName(int a) { return a >= 0 && a < nArtists ? lib[byArtist[artists[a].first]].s.artist : ""; }
+int musicArtistSongs(int a) { return a >= 0 && a < nArtists ? artists[a].count : 0; }
+int musicAlbumCount() { return nAlbums; }
+const char *musicAlbumName(int b) { return b >= 0 && b < nAlbums ? lib[byAlbum[albums[b].first]].album : ""; }
+const char *musicAlbumArtist(int b) { return b >= 0 && b < nAlbums ? lib[byAlbum[albums[b].first]].s.artist : ""; }
+int musicAlbumSongs(int b) { return b >= 0 && b < nAlbums ? albums[b].count : 0; }
+int musicOpenArtist(int a) {
+  if (a < 0 || a >= nArtists || !browseAlloc()) return 0;
+  nBrowse = 0;
+  for (int k = 0; k < artists[a].count; k++) browseAdd(byArtist[artists[a].first + k]);   // by album, then title
+  browseIdx = -1;
+  snprintf(browseName, sizeof browseName, "%s", musicArtistName(a));
+  return nBrowse;
+}
+int musicOpenAlbum(int b) {
+  if (b < 0 || b >= nAlbums || !browseAlloc()) return 0;
+  nBrowse = 0;
+  for (int k = 0; k < albums[b].count; k++) browseAdd(byAlbum[albums[b].first + k]);
+  browseIdx = -1;
+  snprintf(browseName, sizeof browseName, "%s", musicAlbumName(b));
+  return nBrowse;
+}
+const char *musicSongAlbum(int k) { return k >= 0 && k < nBrowse && browseLib && browseLib[k] >= 0 ? lib[browseLib[k]].album : ""; }
+// Does hay hold q, ignoring case?
+static bool holds(const char *hay, const char *q) {
+  if (!*q) return false;
+  for (; *hay; hay++) {
+    int i = 0;
+    while (q[i] && tolower((unsigned char)hay[i]) == tolower((unsigned char)q[i])) i++;
+    if (!q[i]) return true;
+  }
+  return false;
+}
+int musicSearch(const char *q, MusicHit *out, int cap) {
+  int n = 0, k;
+  if (!q[0] || !browseAlloc()) return 0;
+  for (int a = 0, c = 0; a < nArtists && c < 20 && n < cap; a++)
+    if (holds(musicArtistName(a), q)) { out[n++] = {HIT_ARTIST, (uint16_t)a}; c++; }
+  for (int b = 0, c = 0; b < nAlbums && c < 20 && n < cap; b++)
+    if (holds(musicAlbumName(b), q)) { out[n++] = {HIT_ALBUM, (uint16_t)b}; c++; }
+  for (int i = 0, c = 0; i < nLists && c < 10 && n < cap; i++)
+    if (strcmp(lists[i].slug, ALL) && holds(lists[i].name, q)) { out[n++] = {HIT_LIST, (uint16_t)i}; c++; }
+  nBrowse = 0;   // the songs found become the browsed list, so one can be played from them
+  for (k = 0; k < nLib && nBrowse < 100 && n < cap; k++)
+    if (holds(lib[byArtist[k]].s.title, q)) { browseAdd(byArtist[k]); out[n++] = {HIT_SONG, (uint16_t)(nBrowse - 1)}; }
+  browseIdx = -1;
+  snprintf(browseName, sizeof browseName, "Search");
+  return n;
 }
 
 static void trackPath(const char *id, char *out, int cap) {
@@ -476,6 +595,9 @@ static void goTo(int to, int dir = 1) {
 
 void playerStart(int playlist, int from, bool shuffle) {
   if (playlist != browseIdx) musicOpen(playlist);
+  playerStartBrowse(from, shuffle);
+}
+void playerStartBrowse(int from, bool shuffle) {
   if (!nBrowse) return;
   loadVolume();
   if (!buf) buf = (uint8_t *)hal_big_alloc(CAP);
@@ -488,7 +610,7 @@ void playerStart(int playlist, int from, bool shuffle) {
   }
   memcpy(queue, browse, sizeof(Song) * nBrowse);
   nQueue = nBrowse;
-  snprintf(listName, sizeof listName, "%s", lists[playlist].name);
+  snprintf(listName, sizeof listName, "%s", browseName);
   shuffled = shuffle;
   for (int i = 0; i < nQueue; i++) order[i] = (uint16_t)i;
   int first = from >= 0 && from < nQueue ? from : 0;

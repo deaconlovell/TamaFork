@@ -83,6 +83,8 @@ static void testCalendar() {
 
 
 static void longPress() { emu.buttons |= BTN_PUSH; run(700); emu.buttons &= ~BTN_PUSH; run(60); }
+static void turnBy(int n) { while (n) { int k = n > 8 ? 8 : n < -8 ? -8 : n; turn(k); n -= k; } }   // a long turn, as hands do it (the queue holds 16)
+static void aTurn(int n) { emu.buttons |= BTN_A; run(60); emu.clicks += n; run(20); emu.buttons &= ~BTN_A; run(60); }   // hold A + turn
 
 // A new pet: watch it hatch (a click skips ahead), then name it and confirm with B.
 static void skipSetup() {
@@ -139,6 +141,15 @@ static void testDecoder() {
   uint32_t t = 0;
   in.update(t, 0, BTN_A);  t += 5;  in.update(t, 0, 0);     // a 5 ms blip: bounce, ignored
   t += 100; in.update(t, 0, 0);
+  CHECK(in.next() == EV_NONE);
+  // A is sent when it's let go; turning while it's held is A + turn instead (and then no A)
+  in.update(t, 0, BTN_A); t += 25; in.update(t, 0, BTN_A);
+  CHECK(in.next() == EV_NONE);
+  t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
+  CHECK(in.next() == EV_A && in.next() == EV_NONE);
+  in.update(t, 0, BTN_A); t += 25; in.update(t, 2, BTN_A); in.update(t, -1, BTN_A);
+  CHECK(in.next() == EV_A_CW && in.next() == EV_A_CW && in.next() == EV_A_CCW && in.next() == EV_NONE);
+  t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
   CHECK(in.next() == EV_NONE);
   in.update(t, 0, BTN_PUSH); t += 25; in.update(t, 0, BTN_PUSH);   // held...
   CHECK(in.next() == EV_PRESS && in.next() == EV_NONE);           // the press (games), no click yet
@@ -1828,6 +1839,21 @@ static void testMusic() {
   CHECK(musicArt("1bToneB0000000000000bb", art));            // the same album
   CHECK(!musicArt("2cToneC0000000000000cc", art));           // its album has no art
   CHECK(!musicArt("3dNotYet000000000000dd", art) && !musicArt("zzz", art) && !musicArt("0", art));
+  // the index (decision 101): artists and albums (two called Tones, told apart by their ids)
+  CHECK(musicArtistCount() == 2 && !strcmp(musicArtistName(0), "Beyonce") && musicArtistSongs(1) == 2);
+  CHECK(musicAlbumCount() == 2 && !strcmp(musicAlbumName(0), "Tones") && musicAlbumSongs(0) == 2 && musicAlbumSongs(1) == 1);
+  CHECK(!strcmp(musicAlbumArtist(1), "Test Band"));
+  CHECK(musicOpenArtist(1) == 2 && !strcmp(musicSong(0).title, "High Tone \"Live\"") && !strcmp(musicSongAlbum(0), "Tones"));
+  CHECK(musicOpenAlbum(0) == 2 && !strcmp(musicSong(0).title, "Low Tone") && !strcmp(musicSong(1).title, "Middle Tone"));
+  CHECK(musicOpenArtist(5) == 0 && musicOpenAlbum(-1) == 0);
+  // search: case ignored, anywhere in the name; the songs found become the browsed list
+  static MusicHit hits[150];
+  CHECK(musicSearch("to", hits, 150) == 5 && hits[0].kind == HIT_ALBUM && hits[1].kind == HIT_ALBUM);
+  CHECK(hits[2].kind == HIT_SONG && musicSongCount() == 3 && !strcmp(musicSong(hits[2].idx).title, "Middle Tone"));
+  CHECK(musicSearch("BEY", hits, 150) == 1 && hits[0].kind == HIT_ARTIST && hits[0].idx == 0);
+  CHECK(musicSearch("cafe", hits, 150) == 1 && hits[0].kind == HIT_LIST && !strcmp(musicPlaylist(hits[0].idx).name, "Cafe Mix"));
+  CHECK(musicSearch("zzz", hits, 150) == 0 && musicSearch("", hits, 150) == 0);
+  CHECK(musicSearch("o", hits, 2) == 2);   // no more than it has room for
 
   // playing: the samples come out, about in real time, and it moves on by itself
   app_setup();
@@ -1900,7 +1926,7 @@ static void testMusic() {
   press(BTN_PUSH);
   run(800);
   CHECK(app_top() == scrMusic);
-  shot("29b-picker");              // nothing playing: the cards, Playlists / All songs / Exit
+  shot("29b-picker");              // nothing playing: the cards (Playlists, Artists, Albums, All songs, Search, Exit)
   press(BTN_PUSH);                 // Playlists
   run(500);
   shot("29c-playlists");
@@ -1923,18 +1949,14 @@ static void testMusic() {
   run(200);
   CHECK(playerVolume() == 14);
   shot("29f-volume");
-  press(BTN_B);                    // B once: the next song, after a moment (it might have been a double press)
-  run(200);
-  CHECK(!strcmp(playerSong()->title, "Middle Tone"));
-  for (int f = 0; f < 10; f++) { run(110); char fn[32]; snprintf(fn, sizeof fn, "mock-slide-%02d", f); shot(fn); }
+  press(BTN_B);                    // B: the next song, at once
   CHECK(!strcmp(playerSong()->title, "High Tone \"Live\""));
+  for (int f = 0; f < 10; f++) { run(110); char fn[32]; snprintf(fn, sizeof fn, "mock-slide-%02d", f); shot(fn); }   // MOCK: GIF frames
   run(150);
   shot("29g-no-art");
-  press(BTN_B);                    // B twice: back a song (it's not 3 seconds in)
-  run(100);
-  press(BTN_B);
+  press(BTN_A);                    // A: back a song (it's not 3 seconds in), and still on the record
   run(300);
-  CHECK(!strcmp(playerSong()->title, "Middle Tone"));
+  CHECK(!strcmp(playerSong()->title, "Middle Tone") && app_top() == scrMusic);
   run(1000);
   longPress();                     // hold: down to the cards, where we left them
   run(800);
@@ -1944,31 +1966,86 @@ static void testMusic() {
   run(300);
   press(BTN_A);
   run(400);
-  press(BTN_A);                    // A at the top, while it plays: up to the record
-  run(800);
-  press(BTN_PUSH);                 // so a click pauses
+  // Artists (stage 2): Test Band's songs show their album
+  turn(1);
   run(200);
-  CHECK(!playerPlaying());
+  press(BTN_PUSH);
+  run(400);
+  shot("29n-artists");
+  aTurn(1);                        // hold A + turn: on to the next letter (B to T), and letting go of A isn't "back"
+  run(100);
+  shot("29o-letter");
+  press(BTN_PUSH);                 // Test Band
+  run(400);
+  shot("29p-artist-songs");
+  press(BTN_A);
+  run(300);
+  press(BTN_A);
+  run(300);
+  CHECK(app_top() == scrMusic && playerPlaying());
+  turn(1);                         // Albums
+  run(200);
+  press(BTN_PUSH);
+  run(400);
+  shot("29q-albums");
+  press(BTN_A);
+  run(300);
+  // Search: spell T, O on the wheel (it starts on A); the results fill in as it's spelt
+  turn(2);
+  run(200);
+  press(BTN_PUSH);
+  run(400);
+  turnBy(19);
+  run(100);
   press(BTN_PUSH);
   run(200);
-  longPress();                     // down again, and Exit
+  turnBy(-5);
+  run(100);
+  press(BTN_PUSH);
+  run(400);
+  shot("29r-search-typing");
+  press(BTN_B);                    // B: over to the results
+  run(300);
+  shot("29s-search-results");
+  turn(4);                         // two albums, then the songs: the last is Low Tone
+  run(200);
+  press(BTN_PUSH);                 // plays it (from the songs found), up to the record
+  run(900);
+  CHECK(!strcmp(playerSong()->title, "Low Tone") && !strcmp(playerPlaylistName(), "Search"));
+  longPress();
   run(800);
-  turn(2);
+  press(BTN_A);                    // the results: back to spelling,
+  run(200);
+  press(BTN_A);                    // rub out O, T
+  press(BTN_A);
+  press(BTN_A);                    // and with nothing spelt: the top
+  run(400);
+  turn(1);                         // Exit: the music stops (decision 102)
   run(300);
   press(BTN_PUSH);
   run(500);
-  CHECK(app_top() == scrLibrary && playerPlaying());
-  backHome();
+  CHECK(app_top() == scrLibrary && !playerActive() && !emu.audioOn);
+  // the screen going off doesn't stop it, and waking comes back to the jukebox, still playing
+  press(BTN_PUSH);                 // Music, then Playlists > Tree Sap > Play all
+  run(800);
+  CHECK(app_top() == scrMusic);
+  press(BTN_PUSH);
   run(400);
-  shot("29i-home-note");
-  // the screen off doesn't stop it
+  press(BTN_PUSH);
+  run(400);
+  press(BTN_PUSH);
+  run(800);
+  CHECK(playerPlaying() && !strcmp(playerSong()->title, "Low Tone"));
   f = emu.audioFrames;
   app_sleep_now();
   run(2000);
   CHECK(emu.audioFrames > f + 44100 && playerPlaying());
-  press(BTN_A);
+  press(BTN_A);                    // wakes it (the press does nothing else)
   run(400);
-  playerStop();
+  CHECK(!app_asleep() && app_top() == scrMusic && playerPlaying());
+  app_home();                      // leaving, any way at all, stops it
+  run(400);
+  CHECK(app_top() == scrHome && !playerActive());
   // Ber's real music, if a copy is in the emulator's own card (sdcard/music, never committed):
   // every playlist reads, and the first song of Tree Sap plays with its art
   emu.sdPath = "sdcard";
@@ -1997,15 +2074,8 @@ static void testMusic() {
            (unsigned)playerPosMs(), emu.audioPeak);
     CHECK(playerPosMs() > 2800 && emu.audioPeak > 1000);
     openScreen(scrLibrary);
-    run(800);
-    turn(-1);
-    press(BTN_PUSH);
     run(400);
-    press(BTN_PUSH);
-    run(400);
-    press(BTN_A);
-    run(400);
-    app_push(scrNowPlaying);
+    app_push(scrNowPlaying);         // it's playing: the jukebox opens on the record
     run(1200);
     shot("29k-real-song");
   for (int f = 0; f < 14; f++) { run(85); char fn[32]; snprintf(fn, sizeof fn, "mock-np-%02d", f); shot(fn); }   // MOCK: frames for a GIF
@@ -2021,8 +2091,42 @@ static void testMusic() {
     turn(5);
     run(600);
     shot("29m-real-songs");
-    playerStop();
-    backHome();
+    printf("  real card: %d artists, %d albums\n", musicArtistCount(), musicAlbumCount());
+    CHECK(musicArtistCount() > 10 && musicAlbumCount() > 10);
+    press(BTN_A);                    // the playlists, the top, then Artists
+    run(300);
+    press(BTN_A);
+    run(300);
+    turn(1);
+    run(200);
+    press(BTN_PUSH);
+    run(400);
+    aTurn(3);                        // three letters on
+    run(100);
+    shot("29t-real-artists");
+    press(BTN_A);
+    run(300);
+    turn(3);                         // Search: spell L, O, V, E
+    run(200);
+    press(BTN_PUSH);
+    run(300);
+    const int steps[4] = {11, 3, 7, -17};
+    for (int k = 0; k < 4; k++) {
+      turnBy(steps[k]);
+      run(60);
+      uint32_t t0 = clock();
+      press(BTN_PUSH);
+      printf("  real search, letter %d: %ld ms on the PC\n", k + 1, (long)((clock() - t0) * 1000 / CLOCKS_PER_SEC));
+    }
+    run(300);
+    shot("29u-real-search");
+    press(BTN_B);
+    run(300);
+    turn(3);
+    run(300);
+    shot("29v-real-results");
+    app_home();
+    run(400);
   }
   // no music on the card
   emu.sdPath = "";
