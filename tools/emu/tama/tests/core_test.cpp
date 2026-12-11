@@ -84,6 +84,7 @@ static void testCalendar() {
 
 static void longPress() { emu.buttons |= BTN_PUSH; run(700); emu.buttons &= ~BTN_PUSH; run(60); }
 static void turnBy(int n) { while (n) { int k = n > 8 ? 8 : n < -8 ? -8 : n; turn(k); n -= k; } }   // a long turn, as hands do it (the queue holds 16)
+static void holdA() { emu.buttons |= BTN_A; run(700); emu.buttons &= ~BTN_A; run(60); }
 static void holdB() { emu.buttons |= BTN_B; run(700); emu.buttons &= ~BTN_B; run(60); }
 static void aTurn(int n) { emu.buttons |= BTN_A; run(60); emu.clicks += n; run(20); emu.buttons &= ~BTN_A; run(60); }   // hold A + turn
 
@@ -167,6 +168,11 @@ static void testDecoder() {
   CHECK(in.next() == EV_B && in.next() == EV_NONE);
   in.update(t, 0, BTN_B); t += 25; in.update(t, 0, BTN_B); t += 700; in.update(t, 0, BTN_B);
   CHECK(in.next() == EV_B_LONG && in.next() == EV_NONE);
+  t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
+  CHECK(in.next() == EV_NONE);
+  // A held long without turning: A-long at once, and nothing on release
+  in.update(t, 0, BTN_A); t += 25; in.update(t, 0, BTN_A); t += 700; in.update(t, 0, BTN_A);
+  CHECK(in.next() == EV_A_LONG && in.next() == EV_NONE);
   t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
   CHECK(in.next() == EV_NONE);
   // pressed while it was off and let go once on: nothing extra
@@ -2022,13 +2028,15 @@ static void testMusic() {
   run(200);
   CHECK(playerVolume() == 14);
   shot("29f-volume");
-  press(BTN_B);                    // B: the next song, at once
+  press(BTN_PUSH);                 // (paused: the test's songs are only 2-3 seconds long)
+  holdB();                         // hold B: the next song
   CHECK(!strcmp(playerSong()->title, "High Tone \"Live\""));
   for (int f = 0; f < 10; f++) { run(110); char fn[32]; snprintf(fn, sizeof fn, "mock-slide-%02d", f); shot(fn); }   // MOCK: GIF frames
   run(150);
   shot("29g-no-art");
-  press(BTN_A);                    // A: back a song (it's not 3 seconds in), and still on the record
+  holdA();                         // hold A: back a song (it's not 3 seconds in), and still on the record
   run(300);
+  press(BTN_PUSH);
   CHECK(!strcmp(playerSong()->title, "Middle Tone") && app_top() == scrMusic);
   run(1000);
   longPress();                     // hold: down to the cards, where we left them
@@ -2103,9 +2111,9 @@ static void testMusic() {
   run(200);
   shot("29y-added");
   CHECK(playerUpCount() == 1 && !strcmp(playerUpSong(0).title, "Middle Tone"));
-  longPress();                     // up to the record; hold B: shuffle, repeat, the queue
+  longPress();                     // up to the record; A or B: shuffle, repeat, the queue, go to...
   run(800);
-  holdB();
+  press(BTN_A);
   run(200);
   shot("29x-record-menu");
   turn(1);
@@ -2118,7 +2126,7 @@ static void testMusic() {
   press(BTN_A);                    // close it to see them on the record
   run(200);
   shot("29x2-shuffle-repeat");
-  holdB();
+  press(BTN_B);
   run(200);
   press(BTN_PUSH);                 // shuffle off again
   turn(1);
@@ -2135,9 +2143,18 @@ static void testMusic() {
   press(BTN_PUSH);
   run(900);
   CHECK(!strcmp(playerSong()->title, "Middle Tone") && playerUpCount() == 0);
-  longPress();
-  run(800);
-  press(BTN_A);                    // the queue: back to the top
+  press(BTN_B);                    // the menu: Go to the artist (Beyonce), down in the cards
+  run(200);
+  turn(3);
+  press(BTN_PUSH);
+  run(900);
+  shot("29za-go-artist");
+  press(BTN_A);                    // A: the Artists list, at Beyonce, then the top
+  run(300);
+  shot("29zb-back-to-artists");
+  press(BTN_A);
+  run(300);
+  turn(4);                         // Artists, to Queue
   run(300);
   turn(1);                         // Exit: the music stops (decision 102)
   run(300);

@@ -42,7 +42,9 @@ const char *musicAlbumArtist(int b);
 int musicAlbumSongs(int b);
 int musicOpenArtist(int a);       // browse an artist's songs (by album, then title)
 int musicOpenAlbum(int b);        // browse an album's songs
-const char *musicSongAlbum(int k);   // a browsed song's album, "" if not known
+const char *musicSongAlbum(int k);
+int musicArtistOf(const char *id);   // a song's artist in the Artists list, -1 if it's not in the index
+int musicAlbumOf(const char *id);    // and its album in the Albums list   // a browsed song's album, "" if not known
 // Search (case ignored, anywhere in the name): up to 20 artists, 20 albums, 10 playlists, then up to
 // 100 songs by title. The songs found become the browsed list (HIT_SONG's idx is a place in it).
 enum MusicHitKind : uint8_t { HIT_ARTIST, HIT_ALBUM, HIT_LIST, HIT_SONG };

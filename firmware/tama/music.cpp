@@ -354,6 +354,21 @@ int musicOpenAlbum(int b) {
   return nBrowse;
 }
 const char *musicSongAlbum(int k) { return k >= 0 && k < nBrowse && browseLib && browseLib[k] >= 0 ? lib[browseLib[k]].album : ""; }
+int musicArtistOf(const char *id) {
+  int li = libFind(id);
+  if (li < 0) return -1;
+  for (int a = 0; a < nArtists; a++)
+    if (!strcasecmp(lib[byArtist[artists[a].first]].s.artist, lib[li].s.artist)) return a;
+  return -1;
+}
+int musicAlbumOf(const char *id) {
+  int li = libFind(id);
+  if (li < 0) return -1;
+  for (int b = 0; b < nAlbums; b++)
+    for (int k = 0; k < albums[b].count; k++)
+      if (byAlbum[albums[b].first + k] == li) return b;
+  return -1;
+}
 // Does hay hold q, ignoring case?
 static bool holds(const char *hay, const char *q) {
   if (!*q) return false;
