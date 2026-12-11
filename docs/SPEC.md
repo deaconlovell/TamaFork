@@ -725,6 +725,11 @@ summary of the check-ins during each pet's life.
 Every screen except games and full-screen sequences has the HUD (20 px) above a 240×300 content area.
 "A: back" and "B: shortcut" apply unless a screen overrides them.
 
+**Choices in a room (decision 98):** turning the knob moves between the room's choices. The picked one is a full
+bubble (gold rim, bobbing, its icon). Each of the others is a small **gold twinkle** on its thing, glinting now and then
+(orange if it's due, green if done), so the room's art shows. A row of dots under the room's name has one dot per
+choice: gold for the picked one, orange if due, green if done.
+
 ### 14.1 Home (zoom level: Normal)
 **Entry:** the default after boot and after any wake; B (default); zooming from either side.
 - Room background (current wallpaper and flooring, plus placed decor).

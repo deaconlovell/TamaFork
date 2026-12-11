@@ -903,7 +903,7 @@ struct Spot {
   bool due, done;
 };
 
-// One bubble; sel bobs and is bigger. pop (0..1) grows them in after the zoom lands.
+// One bubble (the picked one bobs and is bigger). pop (0..1) grows it in after the zoom lands.
 static void drawSpot(Canvas &g, const Spot &s, bool sel, float pop, uint32_t now) {
   int r = (int)((sel ? 24 : 19) * pop);
   if (r < 3) return;
@@ -926,8 +926,33 @@ static void drawSpot(Canvas &g, const Spot &s, bool sel, float pop, uint32_t now
     else textAt(g, dx - 2, dy - 3, 1, col::WHITE, "!");
   }
 }
+// The bubbles that are not picked (decision 98): a gold twinkle on each thing, a four-point star
+// that glints now and then, each at its own moment, so the art shows. Orange if it's due, green if done.
+static void drawTwinkle(Canvas &g, const Spot &s, int idx, float pop, uint32_t now) {
+  if (pop < 0.3f) return;
+  int x = s.x, cy = s.y + HUD_H - 6;
+  int k = (int)((now / 70 + idx * 9) % 30);
+  int L = k < 6 ? 3 + k : k < 12 ? 14 - k : 3;
+  uint16_t c = s.done ? 0x5F0D : s.due ? 0xFBC7 : BUBBLE_GOLD;
+  g.fillRect(x - L - 1, cy - 1, 2 * L + 3, 3, INK);
+  g.fillRect(x - 1, cy - L - 1, 3, 2 * L + 3, INK);
+  g.drawFastHLine(x - L, cy, 2 * L + 1, c);
+  g.drawFastVLine(x, cy - L, 2 * L + 1, c);
+  g.fillRect(x - 1, cy - 1, 3, 3, c);
+  g.drawPixel(x, cy, col::WHITE);   // a bright heart
+}
+// The picked one is a full bubble; the rest twinkle. Under the room's name, a dot for each choice
+// (gold: the picked one; orange: due; green: done) says how many there are and where you are.
 static void drawSpots(Canvas &g, const Spot *s, int n, int sel, float pop, uint32_t now) {
-  for (int i = 0; i < n; i++) if (i != sel) drawSpot(g, s[i], false, pop, now);
+  for (int i = 0; i < n; i++) if (i != sel) drawTwinkle(g, s[i], i, pop, now);
+  if (n > 1) {
+    int gap = 12, x0 = SCREEN_W / 2 - (n - 1) * gap / 2, y = HUD_H + 40;
+    for (int i = 0; i < n; i++) {
+      int r = i == sel ? 4 : 3;
+      g.fillCircle(x0 + i * gap, y, r + 1, INK);
+      g.fillCircle(x0 + i * gap, y, r, i == sel ? BUBBLE_GOLD : s[i].done ? 0x5F0D : s[i].due ? 0xFBC7 : col::WHITE);
+    }
+  }
   if (sel >= 0 && sel < n) drawSpot(g, s[sel], true, pop, now);
 }
 
