@@ -269,6 +269,7 @@ void app_loop() {
   uint32_t t = hal_millis();
   int clicks = hal_enc_take();
   uint8_t raw = hal_buttons();
+  input.rich = !asleep && app_top() && app_top()->richButtons();
   input.update(t, clicks, raw);
   bool activity = clicks != 0 || raw != 0;
   musicService();   // the music reads ahead from the card, screen on or off

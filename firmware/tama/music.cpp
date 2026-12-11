@@ -473,20 +473,31 @@ static int gain = 0;                   // 0..256, from the volume
 static HalFile *file = nullptr;
 
 static int nQueue = 0, qAt = 0, volume = 12;
-static uint16_t *order = nullptr;      // the order to play the queue in
+static uint16_t *order = nullptr;      // the order to play the queue in (songs taken out are taken out of this)
 static bool shuffled = false;
+// Up next (decision 104): songs picked to play next or added to the queue. They play before the list
+// carries on, in the order they're in here, and shuffle leaves them be.
+static const int MAX_UP = 512;
+static Song *upNext = nullptr;
+static int nUp = 0;
+static Song cur;                       // the Up next song playing (onUp)
+static bool onUp = false;
+static uint8_t repeatMode = REPEAT_ALL;
 static char listName[40] = "", error[48] = "";
 static bool volLoaded = false;
 
-struct MusicSaved { uint8_t version, volume, shuffle, pad; };
+struct MusicSaved { uint8_t version, volume, shuffle, repeat; };
 static void loadVolume() {
   if (volLoaded) return;
   volLoaded = true;
   MusicSaved m;
-  if (hal_load("music", &m, sizeof m) == sizeof m && m.version == 1) volume = m.volume > VOLUME_MAX ? VOLUME_MAX : m.volume;
+  if (hal_load("music", &m, sizeof m) == sizeof m && m.version == 1) {
+    volume = m.volume > VOLUME_MAX ? VOLUME_MAX : m.volume;
+    repeatMode = m.repeat <= REPEAT_OFF ? m.repeat : REPEAT_ALL;
+  }
 }
 static void saveVolume() {
-  MusicSaved m = {1, (uint8_t)volume, (uint8_t)shuffled, 0};
+  MusicSaved m = {1, (uint8_t)volume, (uint8_t)shuffled, repeatMode};
   hal_save("music", &m, sizeof m);
 }
 static void setGain() {   // a gentle curve: the low steps are quiet enough for bed
@@ -545,7 +556,7 @@ static void readAhead() {
   if (got < (int)CHUNK) eof = true;
 }
 
-static bool openSong() {   // the song at qAt, from its start
+static bool openSong(const Song &song) {   // from its start
   if (file) { hal_fclose(file); file = nullptr; }
   {
     std::lock_guard<std::mutex> g(lock);
@@ -558,7 +569,7 @@ static bool openSong() {   // the song at qAt, from its start
     mp3dec_init(&dec);
   }
   char path[80];
-  trackPath(queue[order[qAt]].id, path, sizeof path);
+  trackPath(song.id, path, sizeof path);
   file = hal_fopen(path);
   if (!file) {
     hal_log("[music] missing %s\n", path);
@@ -578,7 +589,7 @@ static bool openSong() {   // the song at qAt, from its start
     std::lock_guard<std::mutex> g(lock);
     loading = false;
   }
-  hal_log("[music] %d/%d %s - %s\n", qAt + 1, nQueue, queue[order[qAt]].artist, queue[order[qAt]].title);
+  hal_log("[music] %s%d/%d %s - %s\n", onUp ? "up next, " : "", qAt + 1, nQueue, song.artist, song.title);
   return true;
 }
 
@@ -587,7 +598,8 @@ static bool openSong() {   // the song at qAt, from its start
 static void goTo(int to, int dir = 1) {
   for (int tries = 0; tries < nQueue; tries++) {
     qAt = ((to + tries * dir) % nQueue + nQueue) % nQueue;
-    if (openSong()) { error[0] = 0; return; }
+    onUp = false;
+    if (openSong(queue[order[qAt]])) { error[0] = 0; return; }
   }
   snprintf(error, sizeof error, "None of these songs are on the card yet");
   playerStop();
@@ -647,11 +659,103 @@ void playerToggle() {
   }
   if (now) hal_audio_begin(audioFill);
 }
-void playerNext() { if (nQueue) goTo(qAt + 1); }
+// The first of Up next that's on the card, taken off the list; false if none.
+static bool playUp() {
+  while (nUp > 0) {
+    cur = upNext[0];
+    memmove(upNext, upNext + 1, sizeof(Song) * --nUp);
+    onUp = true;
+    if (openSong(cur)) { error[0] = 0; return true; }
+  }
+  onUp = false;
+  return false;
+}
+// On from the song playing: repeat one (only when it ends by itself), Up next, then the list.
+static void advance(bool byHand) {
+  if (!byHand && repeatMode == REPEAT_ONE) { Song s = *playerSong(); openSong(s); return; }
+  if (playUp()) return;
+  if (!byHand && repeatMode == REPEAT_OFF && qAt + 1 >= nQueue) { playerStop(); return; }   // the end
+  goTo(qAt + 1);
+}
+void playerNext() { if (nQueue) advance(true); }
 void playerPrev() {
   if (!nQueue) return;
-  if (playerPosMs() > 3000) goTo(qAt);
+  if (playerPosMs() > 3000) { Song s = *playerSong(); openSong(s); }   // to its start
+  else if (onUp) goTo(qAt);   // from Up next: back to the list's song before it
   else goTo(qAt - 1, -1);
+}
+static bool upAlloc() {
+  if (!upNext) upNext = (Song *)hal_big_alloc(sizeof(Song) * MAX_UP);
+  return upNext != nullptr;
+}
+int playerQueueBrowse(int from, int n, bool next) {
+  if (!nQueue || !upAlloc() || from < 0) return 0;
+  if (from + n > nBrowse) n = nBrowse - from;
+  if (n > MAX_UP - nUp) n = MAX_UP - nUp;
+  if (n <= 0) return 0;
+  if (next) {   // in front of the rest, in their own order
+    memmove(upNext + n, upNext, sizeof(Song) * nUp);
+    memcpy(upNext, browse + from, sizeof(Song) * n);
+  } else memcpy(upNext + nUp, browse + from, sizeof(Song) * n);
+  nUp += n;
+  return n;
+}
+int playerUpCount() { return nUp; }
+const Song &playerUpSong(int i) { return upNext[i < 0 ? 0 : i >= nUp ? nUp - 1 : i]; }
+int playerLaterCount() { return nQueue ? nQueue - qAt - 1 : 0; }
+const Song &playerLaterSong(int k) { int at = qAt + 1 + k; return queue[order[at < nQueue ? at : nQueue - 1]]; }
+void playerQueueRemove(int i) {   // a place in the queue as seen: Up next first, then Later
+  if (i < 0) return;
+  if (i < nUp) { memmove(upNext + i, upNext + i + 1, sizeof(Song) * (nUp - i - 1)); nUp--; return; }
+  int at = qAt + 1 + (i - nUp);
+  if (at >= nQueue) return;
+  memmove(order + at, order + at + 1, sizeof(uint16_t) * (nQueue - at - 1));
+  nQueue--;
+}
+bool playerQueueMove(int i, int dir) {   // within Up next, or within Later
+  int j = i + dir;
+  if (i < 0 || j < 0) return false;
+  if (i < nUp) {
+    if (j >= nUp) return false;
+    Song t = upNext[i]; upNext[i] = upNext[j]; upNext[j] = t;
+    return true;
+  }
+  if (j < nUp) return false;
+  int a = qAt + 1 + (i - nUp), b = qAt + 1 + (j - nUp);
+  if (a >= nQueue || b >= nQueue) return false;
+  uint16_t t = order[a]; order[a] = order[b]; order[b] = t;
+  return true;
+}
+void playerQueueJump(int i) {   // play it now: an Up next song comes off the list; Later skips to it
+  if (i < 0) return;
+  if (i < nUp) {
+    Song s = upNext[i];
+    playerQueueRemove(i);
+    cur = s;
+    onUp = true;
+    if (openSong(cur)) error[0] = 0; else advance(true);
+    return;
+  }
+  int at = qAt + 1 + (i - nUp);
+  if (at < nQueue) goTo(at);
+}
+static int cmpU16(const void *a, const void *b) { return (int)*(const uint16_t *)a - (int)*(const uint16_t *)b; }
+void playerSetShuffle(bool on) {
+  if (!nQueue || on == shuffled) { shuffled = on; return; }
+  shuffled = on;
+  int from = qAt + 1, n = nQueue - from;
+  if (n < 2) return;
+  if (on) for (int i = n - 1; i > 0; i--) {   // the rest in a random order
+    int j = (int)hal_random(i + 1);
+    uint16_t t = order[from + i]; order[from + i] = order[from + j]; order[from + j] = t;
+  }
+  else qsort(order + from, n, sizeof(uint16_t), cmpU16);   // the rest back in the list's order
+}
+int playerRepeat() { loadVolume(); return repeatMode; }
+void playerSetRepeat(int r) {
+  loadVolume();
+  repeatMode = (uint8_t)(r < 0 || r > REPEAT_OFF ? REPEAT_ALL : r);
+  saveVolume();
 }
 void playerStop() {
   {
@@ -662,6 +766,8 @@ void playerStop() {
   }
   if (file) { hal_fclose(file); file = nullptr; }
   nQueue = 0;
+  nUp = 0;
+  onUp = false;
   hal_audio_end();
 }
 bool playerActive() { return nQueue > 0; }
@@ -670,7 +776,7 @@ bool playerPlaying() {
   return playing && nQueue > 0;
 }
 bool playerShuffle() { return shuffled; }
-const Song *playerSong() { return nQueue ? &queue[order[qAt]] : nullptr; }
+const Song *playerSong() { return !nQueue ? nullptr : onUp ? &cur : &queue[order[qAt]]; }
 const char *playerPlaylistName() { return listName; }
 int playerIndex() { return qAt; }
 int playerCount() { return nQueue; }
@@ -696,7 +802,7 @@ void musicService() {
     end = ended && playing;
   }
   if (end) {
-    goTo(qAt + 1);   // after the last song, round to the first again
+    advance(false);   // after the last song: round to the first again, unless repeat is off
     return;
   }
   readAhead();

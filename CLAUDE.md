@@ -45,7 +45,8 @@ Avoid strapping pins 0, 3, 45, 46, the USB pins 19/20, and 33–37 (PSRAM).
 ## Controls
 Rotate = move/adjust. Click = select. Long click (hold ≥ 600 ms, no turning): the jukebox's record ⇄ cards. Naming: B confirms.
 Hold click + rotate 4 clicks = zoom (floor plan ⇄ home ⇄ mood/cycle forms; disabled in games and text entry).
-A = back (sent on release); hold A + rotate = jump a letter in long lists. B = shortcut, decided per room/function.
+A = back. B = shortcut, decided per room/function. Both act on the press, except in the jukebox (decision 103),
+where A is sent on release (hold A + rotate = jump a letter) and B on release (held = its menu).
 Any input wakes the device and returns to Home, except with music on (it plays only in the jukebox, and stops on leaving).
 
 ## Way of working

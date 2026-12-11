@@ -84,6 +84,7 @@ static void testCalendar() {
 
 static void longPress() { emu.buttons |= BTN_PUSH; run(700); emu.buttons &= ~BTN_PUSH; run(60); }
 static void turnBy(int n) { while (n) { int k = n > 8 ? 8 : n < -8 ? -8 : n; turn(k); n -= k; } }   // a long turn, as hands do it (the queue holds 16)
+static void holdB() { emu.buttons |= BTN_B; run(700); emu.buttons &= ~BTN_B; run(60); }
 static void aTurn(int n) { emu.buttons |= BTN_A; run(60); emu.clicks += n; run(20); emu.buttons &= ~BTN_A; run(60); }   // hold A + turn
 
 // A new pet: watch it hatch (a click skips ahead), then name it and confirm with B.
@@ -142,7 +143,15 @@ static void testDecoder() {
   in.update(t, 0, BTN_A);  t += 5;  in.update(t, 0, 0);     // a 5 ms blip: bounce, ignored
   t += 100; in.update(t, 0, 0);
   CHECK(in.next() == EV_NONE);
-  // A is sent when it's let go; turning while it's held is A + turn instead (and then no A)
+  // A and B on press, and turning with A held is an ordinary turn...
+  in.update(t, 0, BTN_A); t += 25; in.update(t, 1, BTN_A);
+  CHECK(in.next() == EV_A && in.next() == EV_CW && in.next() == EV_NONE);
+  t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, BTN_B); t += 25; in.update(t, 0, BTN_B);
+  CHECK(in.next() == EV_B && in.next() == EV_NONE);
+  t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
+  CHECK(in.next() == EV_NONE);
+  // ...but with rich on (the jukebox): A is sent when it's let go, and turning while it's held is A + turn
+  in.rich = true;
   in.update(t, 0, BTN_A); t += 25; in.update(t, 0, BTN_A);
   CHECK(in.next() == EV_NONE);
   t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
@@ -151,6 +160,23 @@ static void testDecoder() {
   CHECK(in.next() == EV_A_CW && in.next() == EV_A_CW && in.next() == EV_A_CCW && in.next() == EV_NONE);
   t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
   CHECK(in.next() == EV_NONE);
+  // B on release; held long, B-long at once and nothing on release
+  in.update(t, 0, BTN_B); t += 25; in.update(t, 0, BTN_B);
+  CHECK(in.next() == EV_NONE);
+  t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
+  CHECK(in.next() == EV_B && in.next() == EV_NONE);
+  in.update(t, 0, BTN_B); t += 25; in.update(t, 0, BTN_B); t += 700; in.update(t, 0, BTN_B);
+  CHECK(in.next() == EV_B_LONG && in.next() == EV_NONE);
+  t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
+  CHECK(in.next() == EV_NONE);
+  // pressed while it was off and let go once on: nothing extra
+  in.rich = false;
+  in.update(t, 0, BTN_A); t += 25; in.update(t, 0, BTN_A);
+  CHECK(in.next() == EV_A);
+  in.rich = true;
+  t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
+  CHECK(in.next() == EV_NONE);
+  in.rich = false;
   in.update(t, 0, BTN_PUSH); t += 25; in.update(t, 0, BTN_PUSH);   // held...
   CHECK(in.next() == EV_PRESS && in.next() == EV_NONE);           // the press (games), no click yet
   t += 25; in.update(t, 0, 0); t += 25; in.update(t, 0, 0);
@@ -1900,6 +1926,53 @@ static void testMusic() {
   run(400);
   CHECK(emu.audioPeak > 11000);
   playerSetVolume(12);
+  // the queue (decision 104): Up next plays first, in order, then the list carries on
+  playerStart(0, 0, false);                    // Tree Sap: Low Tone, Middle, High, (not on the card)
+  musicOpenArtist(0);                          // Beyonce: Middle Tone, added to the end
+  CHECK(playerQueueBrowse(0, 1, false) == 1);
+  musicOpenAlbum(1);                           // High Tone, to play next
+  CHECK(playerQueueBrowse(0, 1, true) == 1 && playerUpCount() == 2 && !strcmp(playerUpSong(0).title, "High Tone \"Live\""));
+  CHECK(playerLaterCount() == 3);
+  playerNext();
+  CHECK(!strcmp(playerSong()->title, "High Tone \"Live\"") && playerUpCount() == 1);
+  playerPrev();                                // back from Up next: the list's song before it
+  CHECK(!strcmp(playerSong()->title, "Low Tone"));
+  playerNext();
+  CHECK(!strcmp(playerSong()->title, "Middle Tone") && playerUpCount() == 0 && playerIndex() == 0);
+  playerNext();                                // and on with the list
+  CHECK(!strcmp(playerSong()->title, "Middle Tone") && playerIndex() == 1);
+  // editing it: places count Up next first, then Later
+  musicOpen(0);
+  CHECK(playerQueueBrowse(0, 2, false) == 2 && playerUpCount() == 2 && playerLaterCount() == 2);
+  CHECK(playerQueueMove(0, 1) && !strcmp(playerUpSong(0).title, "Middle Tone"));
+  CHECK(!playerQueueMove(1, 1) && !playerQueueMove(0, -1));   // not over into Later, nor off the top
+  CHECK(playerQueueMove(2, 1) && !strcmp(playerLaterSong(0).id, "3dNotYet000000000000dd"));
+  playerQueueRemove(3);
+  CHECK(playerLaterCount() == 1 && !strcmp(playerLaterSong(0).id, "3dNotYet000000000000dd"));
+  playerQueueJump(1);                          // Low Tone, from Up next, now
+  CHECK(!strcmp(playerSong()->title, "Low Tone") && playerUpCount() == 1);
+  playerQueueRemove(0);
+  CHECK(playerUpCount() == 0);
+  // repeat one: the same song again; off: it stops after the last; all: round again
+  playerSetRepeat(REPEAT_ONE);
+  run(3500);
+  CHECK(!strcmp(playerSong()->title, "Low Tone") && playerPosMs() < 1000);
+  playerSetRepeat(REPEAT_OFF);
+  musicOpenAlbum(1);
+  playerStartBrowse(0, false);
+  run(2600);
+  CHECK(!playerActive());
+  playerSetRepeat(REPEAT_ALL);
+  playerStartBrowse(0, false);
+  run(2600);
+  CHECK(playerActive() && playerRepeat() == REPEAT_ALL);
+  // shuffle on and off part way: the songs still to come, mixed or back in order
+  musicOpen(1);
+  playerStartBrowse(0, false);
+  playerSetShuffle(true);
+  CHECK(playerShuffle() && playerLaterCount() == 2);
+  playerSetShuffle(false);
+  CHECK(!playerShuffle() && !strcmp(playerLaterSong(0).id, musicSong(1).id) && !strcmp(playerLaterSong(1).id, musicSong(2).id));
   // shuffle: every song once before any comes round again
   playerStart(3, -1, true);
   CHECK(playerShuffle() && playerCount() == 3);
@@ -2009,17 +2082,63 @@ static void testMusic() {
   shot("29s-search-results");
   turn(4);                         // two albums, then the songs: the last is Low Tone
   run(200);
-  press(BTN_PUSH);                 // plays it (from the songs found), up to the record
+  press(BTN_PUSH);                 // music's on: a pop-up asks how
+  run(200);
+  shot("29w-popup");
+  press(BTN_PUSH);                 // Play now: the songs found, from it; up to the record
   run(900);
   CHECK(!strcmp(playerSong()->title, "Low Tone") && !strcmp(playerPlaylistName(), "Search"));
+  press(BTN_PUSH);                 // paused, so the test's 3-second songs don't run the queue down
+  run(200);
+  CHECK(!playerPlaying());
   longPress();
   run(800);
-  press(BTN_A);                    // the results: back to spelling,
+  turn(-2);                        // Middle Tone: B for its choices, then Add to the queue
   run(200);
-  press(BTN_A);                    // rub out O, T
-  press(BTN_A);
-  press(BTN_A);                    // and with nothing spelt: the top
-  run(400);
+  press(BTN_B);
+  run(200);
+  turn(2);
+  run(100);
+  press(BTN_PUSH);
+  run(200);
+  shot("29y-added");
+  CHECK(playerUpCount() == 1 && !strcmp(playerUpSong(0).title, "Middle Tone"));
+  longPress();                     // up to the record; hold B: shuffle, repeat, the queue
+  run(800);
+  holdB();
+  run(200);
+  shot("29x-record-menu");
+  turn(1);
+  turn(-1);
+  press(BTN_PUSH);                 // Shuffle on, and on to Repeat: all, to one song
+  turn(1);
+  press(BTN_PUSH);
+  run(200);
+  CHECK(playerRepeat() == REPEAT_ONE && playerShuffle());
+  press(BTN_A);                    // close it to see them on the record
+  run(200);
+  shot("29x2-shuffle-repeat");
+  holdB();
+  run(200);
+  press(BTN_PUSH);                 // shuffle off again
+  turn(1);
+  press(BTN_PUSH);
+  press(BTN_PUSH);                 // off, then all again
+  CHECK(playerRepeat() == REPEAT_ALL);
+  turn(1);
+  press(BTN_PUSH);                 // The queue: down to it
+  run(900);
+  shot("29z-queue");
+  turn(1);                         // Middle Tone, up next: play it now
+  press(BTN_PUSH);
+  run(200);
+  press(BTN_PUSH);
+  run(900);
+  CHECK(!strcmp(playerSong()->title, "Middle Tone") && playerUpCount() == 0);
+  longPress();
+  run(800);
+  press(BTN_A);                    // the queue: back to the top
+  run(300);
   turn(1);                         // Exit: the music stops (decision 102)
   run(300);
   press(BTN_PUSH);

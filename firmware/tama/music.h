@@ -61,6 +61,20 @@ void playerToggle();              // pause / carry on
 void playerNext();
 void playerPrev();                // back to the start, or the song before if it's only just begun
 void playerStop();                // the queue is dropped and the DAC turned off
+// The queue (decision 104): Up next (picked songs, played first, in order, never shuffled), then Later
+// (the rest of the list). Places in it count Up next first: 0..playerUpCount()-1, then Later.
+int playerQueueBrowse(int from, int n, bool next);   // browsed songs from..from+n onto Up next: at its front, or end
+int playerUpCount();
+const Song &playerUpSong(int i);
+int playerLaterCount();
+const Song &playerLaterSong(int k);
+void playerQueueRemove(int i);
+bool playerQueueMove(int i, int dir);   // a step up (-1) or down (+1), within Up next or within Later
+void playerQueueJump(int i);            // play it now
+void playerSetShuffle(bool on);         // the songs still to come in the list: shuffled, or back in order
+enum Repeat : uint8_t { REPEAT_ALL, REPEAT_ONE, REPEAT_OFF };   // REPEAT_ALL: round again after the last (kept)
+int playerRepeat();
+void playerSetRepeat(int r);
 bool playerActive();              // a queue (playing or paused)
 bool playerPlaying();
 bool playerShuffle();

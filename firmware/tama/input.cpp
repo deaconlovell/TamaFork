@@ -17,6 +17,7 @@ const char *evName(Ev e) {
     case EV_PRESS: return "press";
     case EV_A_CW: return "a-cw";
     case EV_A_CCW: return "a-ccw";
+    case EV_B_LONG: return "b-long";
     default: return "none";
   }
 }
@@ -40,12 +41,14 @@ void InputDecoder::update(uint32_t now, int clicks, uint8_t raw) {
     uint8_t pressed = raw & ~stable, released = stable & ~raw;
     stable = raw;
     if (pressed & BTN_PUSH) { pushUsed = false; pushedAt = now; push(EV_PRESS); }
-    if (pressed & BTN_A) aUsed = false;
-    if ((released & BTN_A) && !aUsed) push(EV_A);
-    if (pressed & BTN_B) push(EV_B);
+    if (pressed & BTN_A) { if (rich) aArmed = true; else push(EV_A); }
+    if ((released & BTN_A) && aArmed) { aArmed = false; push(EV_A); }
+    if (pressed & BTN_B) { if (rich) { bArmed = true; bAt = now; } else push(EV_B); }
+    if ((released & BTN_B) && bArmed) { bArmed = false; push(EV_B); }
     if ((released & BTN_PUSH) && !pushUsed) push(now - pushedAt >= LONG_MS ? EV_LONG_CLICK : EV_CLICK);
     if ((released & BTN_PUSH) && pushUsed) push(EV_ZOOM_END);
   }
+  if (bArmed && (stable & BTN_B) && now - bAt >= LONG_MS) { bArmed = false; push(EV_B_LONG); }   // held: at once
   // Knob: while the push is held, every click is a zoom step (the app moves the picture with it)
   if (stable & BTN_PUSH) {
     if (clicks) pushUsed = true;
@@ -53,8 +56,8 @@ void InputDecoder::update(uint32_t now, int clicks, uint8_t raw) {
     for (; clicks < 0; clicks++) push(EV_ZOOM_STEP_OUT);
     return;
   }
-  if (stable & BTN_A) {   // hold A + turn
-    if (clicks) aUsed = true;
+  if (rich && (stable & BTN_A)) {   // hold A + turn
+    if (clicks) aArmed = false;
     for (; clicks > 0; clicks--) push(EV_A_CW);
     for (; clicks < 0; clicks++) push(EV_A_CCW);
     return;

@@ -1293,7 +1293,7 @@ An on-device archive of every pet that has completed a cycle, plus a species com
     down to the cards (Ber's controls, decision 102).
   - **Lower down, the cards:** two columns of jukebox title cards (cream, pink stripes, a red edge) behind a second
     window, the level's name on a plate above them and the picked card in full in an amber readout below. Levels:
-    the main menu (Playlists, Artists, Albums, All songs, Search, Exit); the playlists, artists (by name, "The"
+    the main menu (Playlists, Artists, Albums, All songs, Search, Queue, Exit); the playlists, artists (by name, "The"
     ignored) or albums (by name, with their artist); then songs: Play all, Shuffle, then the songs (an artist's by
     album, with the album on the card). Turn = move, click = open or play, A = back a level; at the main menu A goes
     up to the record (or out to the Library if nothing's playing). **Hold A + turn** jumps to the next (or last)
@@ -1310,8 +1310,18 @@ An on-device archive of every pet that has completed a cycle, plus a species com
     song's title, artist and album, sorted by artist and by album, so the big library (about 4,700 songs, 2,300
     artists, 3,400 albums) browses and searches without going back to the card.
   - Bubbles rise in the side tubes while music plays.
-  - **Still to come (stage 3):** the queue (play next, add to the end, see and edit it); shuffle and repeat (all,
-    one); a menu of more options on the record; B on a card = its options.
+  - **Picking a song while music is on (Ber, decision 104):** a pop-up over the jukebox asks how: Play now (the
+    list from that song), Play next, Add to the queue, Cancel. With nothing on, a click just plays, as before.
+  - **B on a card = its choices** in the same pop-up: a song as above; a playlist, artist, album, or Play all:
+    Play, Shuffle, Play next, Add to the queue (all its songs). The readout says what was done for a moment.
+  - **Hold B on the record = a menu:** Shuffle on/off, Repeat (all, one song, off; kept), The queue. Shuffle and
+    a repeat other than "all" show at the top left of the record's glass.
+  - **The queue:** Up next (songs picked to play next or added, played first and in order, never shuffled), then
+    Later (the rest of the list). Its level shows what's playing, Up next, then Later. A click on a song: Play now,
+    Move up, Move down, Take it out (Up next and Later each move within themselves). Back a song from an Up next one
+    goes back to the list's song before it. Shuffle switched part way mixes (or puts back in order) only the list's
+    songs still to come. Repeat off stops after the last song.
+  - In the jukebox only, A and B act on release (decision 103): hold A + turn = a letter jump, hold B = the menu.
   - How it works: minimp3 (CC0) decodes. The app's thread reads the song ahead into a 256 KB PSRAM buffer, so the
     SD card and the screen still take turns on the bus; the audio task (core 0) only decodes from the buffer and writes
     to the I2S DAC. Volume and shuffle are saved (NVS key "music").

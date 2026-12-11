@@ -2451,8 +2451,17 @@ static void over(Canvas &g, int cam) {
 // The search's letter wheel (a space shows as _)
 static const char JB_WHEEL[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789'&-.!";
 struct JukeboxScreen : Screen {
-  enum Level : uint8_t { L_MAIN, L_LISTS, L_ARTISTS, L_ALBUMS, L_SONGS, L_SEARCH, L_COUNT };
-  enum MainItem : uint8_t { M_LISTS, M_ARTISTS, M_ALBUMS, M_SONGS, M_SEARCH, M_EXIT, M_COUNT };
+  enum Level : uint8_t { L_MAIN, L_LISTS, L_ARTISTS, L_ALBUMS, L_SONGS, L_SEARCH, L_QUEUE, L_COUNT };
+  enum MainItem : uint8_t { M_LISTS, M_ARTISTS, M_ALBUMS, M_SONGS, M_SEARCH, M_QUEUE, M_EXIT, M_COUNT };
+  // The pop-up (decision 104): a little card of choices over the jukebox
+  enum Act : uint8_t { X_PLAY_NOW, X_PLAY_NEXT, X_ADD, X_PLAY, X_SHUFFLE, X_JUMP, X_UP, X_DOWN, X_REMOVE,
+                       X_SHUFFLE_TOGGLE, X_REPEAT, X_SEE_QUEUE, X_CANCEL };
+  bool menuOn = false;
+  uint8_t mAct[8];
+  int mN = 0, mSel = 0, mCard = 0;   // mCard: the card it's for
+  char mTitle[48] = "";
+  char toast[40] = "";               // "Added to the queue", in the readout for a moment
+  uint32_t toastAt = 0;
   Level level = L_MAIN;
   Level songsFrom = L_MAIN;      // where the open songs were opened from (A goes back there)
   Level songsOf = L_MAIN;        // what they are: a playlist (L_LISTS / L_MAIN for All songs), an artist, an album
@@ -2488,6 +2497,7 @@ struct JukeboxScreen : Screen {
   int houseRoom() const override { return R_LIBRARY; }
   int backdropDim() const override { return 120; }
   bool zoomable() const override { return false; }
+  bool richButtons() const override { return true; }   // A on release, hold A + turn, hold B (decision 103)
   bool picking() const { return camTo > 0; }
 
   int count() const {
@@ -2497,6 +2507,7 @@ struct JukeboxScreen : Screen {
       case L_ARTISTS: return musicArtistCount();
       case L_ALBUMS: return musicAlbumCount();
       case L_SONGS: return musicSongCount() + 2;   // Play all, Shuffle, then the songs
+      case L_QUEUE: return playerActive() ? 1 + playerUpCount() + playerLaterCount() : 0;   // now, Up next, Later
       default: return nHits;
     }
   }
@@ -2515,6 +2526,8 @@ struct JukeboxScreen : Screen {
     query[0] = 0;   // a fresh search each visit
     wheel = 0;
     nHits = 0;
+    menuOn = false;
+    toastAt = 0;
   }
   // The music plays only in here (decision 102): leaving the jukebox stops it, so it can't be
   // forgotten and run the battery down. The screen going dark doesn't leave it.
@@ -2544,18 +2557,27 @@ struct JukeboxScreen : Screen {
         else if (sel == M_ALBUMS) go(L_ALBUMS, selAt[L_ALBUMS]);
         else if (sel == M_SONGS && allList >= 0) openSongs(L_MAIN, allList);
         else if (sel == M_SEARCH) { typing = true; level = L_SEARCH; runSearch(); go(L_SEARCH, 0); }
+        else if (sel == M_QUEUE) go(L_QUEUE, 0);
         else if (sel == M_EXIT) app_pop();
         return;
       case L_LISTS: openSongs(L_LISTS, listAt(sel)); return;
       case L_ARTISTS: openSongs(L_ARTISTS, sel); return;
       case L_ALBUMS: openSongs(L_ALBUMS, sel); return;
+      case L_QUEUE:
+        if (sel == 0) slideTo(false);   // what's playing: up to the record
+        else menuFor(sel);
+        return;
       case L_SEARCH: {
         const MusicHit h = hits[sel];
-        if (h.kind == HIT_SONG) { playerStartBrowse(h.idx, false); slideTo(false); return; }   // the songs found, from this one
+        if (h.kind == HIT_SONG) {   // the songs found, from this one (playing already: ask how)
+          if (playerActive()) menuFor(sel); else { playerStartBrowse(h.idx, false); slideTo(false); }
+          return;
+        }
         openSongs(h.kind == HIT_ARTIST ? L_ARTISTS : h.kind == HIT_ALBUM ? L_ALBUMS : L_LISTS, h.idx);
         return;
       }
       default:
+        if (sel >= 2 && playerActive()) { menuFor(sel); return; }   // a song, with music on: now, next or later?
         if (sel == 0) playerStartBrowse(0, false);
         else if (sel == 1) playerStartBrowse(-1, true);
         else playerStartBrowse(sel - 2, false);
@@ -2569,6 +2591,128 @@ struct JukeboxScreen : Screen {
     } else if (level != L_MAIN) go(L_MAIN, selAt[L_MAIN]);
     else if (playerActive()) slideTo(false);   // the top of the cards: up to the record,
     else app_pop();                             // or, with nothing to go back to, out to the Library
+  }
+  // ---- the pop-up
+  bool songCard(int i) const {
+    return (level == L_SONGS && i >= 2) || (level == L_SEARCH && i < nHits && hits[i].kind == HIT_SONG);
+  }
+  void menuOpen(const char *title) { snprintf(mTitle, sizeof mTitle, "%s", title); mSel = 0; menuOn = true; letterAt = 0; }
+  void menuFor(int i) {   // a card's choices
+    char l1[64], l2[64];
+    bool lit;
+    mN = 0;
+    mCard = i;
+    bool on = playerActive();
+    if (level == L_QUEUE) {
+      if (i == 0) return;
+      mAct[mN++] = X_JUMP; mAct[mN++] = X_UP; mAct[mN++] = X_DOWN; mAct[mN++] = X_REMOVE;
+    } else if (songCard(i)) {
+      mAct[mN++] = X_PLAY_NOW;
+      if (on) { mAct[mN++] = X_PLAY_NEXT; mAct[mN++] = X_ADD; }
+    } else if (level == L_LISTS || level == L_ARTISTS || level == L_ALBUMS || level == L_SEARCH || level == L_SONGS) {
+      mAct[mN++] = X_PLAY;
+      mAct[mN++] = X_SHUFFLE;
+      if (on) { mAct[mN++] = X_PLAY_NEXT; mAct[mN++] = X_ADD; }
+    } else return;
+    mAct[mN++] = X_CANCEL;
+    cardText(i, l1, sizeof l1, l2, sizeof l2, lit);
+    if (level == L_SONGS && i < 2) snprintf(l1, sizeof l1, "%s", songsName);   // Play all / Shuffle: the whole list
+    menuOpen(l1);
+  }
+  void recordMenu() {   // hold B on the record
+    mN = 0;
+    mCard = -1;
+    mAct[mN++] = X_SHUFFLE_TOGGLE;
+    mAct[mN++] = X_REPEAT;
+    mAct[mN++] = X_SEE_QUEUE;
+    mAct[mN++] = X_CANCEL;
+    menuOpen("Playing");
+  }
+  void label(uint8_t a, char *t, int n) const {
+    static const char *const R[3] = {"all", "one song", "off"};
+    switch (a) {
+      case X_PLAY_NOW: snprintf(t, n, "Play now"); break;
+      case X_PLAY_NEXT: snprintf(t, n, "Play next"); break;
+      case X_ADD: snprintf(t, n, "Add to the queue"); break;
+      case X_PLAY: snprintf(t, n, "Play"); break;
+      case X_SHUFFLE: snprintf(t, n, "Shuffle"); break;
+      case X_JUMP: snprintf(t, n, "Play now"); break;
+      case X_UP: snprintf(t, n, "Move up"); break;
+      case X_DOWN: snprintf(t, n, "Move down"); break;
+      case X_REMOVE: snprintf(t, n, "Take it out"); break;
+      case X_SHUFFLE_TOGGLE: snprintf(t, n, "Shuffle: %s", playerShuffle() ? "on" : "off"); break;
+      case X_REPEAT: snprintf(t, n, "Repeat: %s", R[playerRepeat() % 3]); break;
+      case X_SEE_QUEUE: snprintf(t, n, "The queue (%d next)", playerUpCount()); break;
+      default: snprintf(t, n, "Cancel"); break;
+    }
+  }
+  void say(const char *t) { snprintf(toast, sizeof toast, "%s", t); toastAt = hal_millis() | 1; }
+  // The songs a card stands for, as the browsed list's from..from+n (a group is read into it)
+  bool loadCard(int i, int &from, int &n) {
+    from = 0;
+    if (level == L_SONGS) { if (i >= 2) { from = i - 2; n = 1; } else n = musicSongCount(); return n > 0; }
+    if (level == L_SEARCH) {
+      const MusicHit h = hits[i];
+      if (h.kind == HIT_SONG) { from = h.idx; n = 1; return true; }
+      n = h.kind == HIT_ARTIST ? musicOpenArtist(h.idx) : h.kind == HIT_ALBUM ? musicOpenAlbum(h.idx) : musicOpen(h.idx);
+      return n > 0;
+    }
+    n = level == L_LISTS ? musicOpen(listAt(i)) : level == L_ARTISTS ? musicOpenArtist(i) : level == L_ALBUMS ? musicOpenAlbum(i) : 0;
+    return n > 0;
+  }
+  void menuDo(uint8_t a) {
+    menuOn = false;
+    int i = mCard, from, n;
+    switch (a) {
+      case X_SHUFFLE_TOGGLE: playerSetShuffle(!playerShuffle()); menuOn = true; return;   // stays open: see it change
+      case X_REPEAT: playerSetRepeat((playerRepeat() + 1) % 3); menuOn = true; return;
+      case X_SEE_QUEUE: selAt[L_MAIN] = M_QUEUE; go(L_QUEUE, 0); slideTo(true); return;
+      case X_JUMP: playerQueueJump(i - 1); go(L_QUEUE, 0); slideTo(false); return;
+      case X_UP: case X_DOWN:
+        if (playerQueueMove(i - 1, a == X_UP ? -1 : 1)) sel = i + (a == X_UP ? -1 : 1);
+        return;
+      case X_REMOVE: playerQueueRemove(i - 1); if (sel >= count()) sel = count() - 1; return;
+      case X_CANCEL: return;
+      default: break;
+    }
+    if (!loadCard(i, from, n)) return;
+    if (a == X_PLAY_NOW || a == X_PLAY) { playerStartBrowse(from, false); slideTo(false); }
+    else if (a == X_SHUFFLE) { playerStartBrowse(n == 1 ? from : -1, true); slideTo(false); }
+    else {
+      int k = playerQueueBrowse(from, n, a == X_PLAY_NEXT);
+      char t[40];
+      if (!k) snprintf(t, sizeof t, "The queue is full");
+      else if (a == X_PLAY_NEXT) snprintf(t, sizeof t, k == 1 ? "Playing next" : "%d songs next", k);
+      else snprintf(t, sizeof t, k == 1 ? "Added to the queue" : "%d songs added", k);
+      say(t);
+    }
+    if (level == L_SEARCH) runSearch();   // a group was read over the songs found: find them again
+  }
+  bool menuEvent(Ev e) {
+    if (e == EV_CW || e == EV_CCW) { mSel = (mSel + (e == EV_CW ? 1 : -1) + mN) % mN; return true; }
+    if (e == EV_CLICK) { menuDo(mAct[mSel]); return true; }
+    if (e == EV_A || e == EV_B || e == EV_B_LONG || e == EV_LONG_CLICK) { menuOn = false; return true; }
+    return true;
+  }
+  void drawMenu(Canvas &g) {
+    char t[48];
+    int w = 176, rowH = 18, h = 30 + mN * rowH, x = (SCREEN_W - w) / 2, y = jb::TOP + (jb::VIEW - h) / 2;
+    g.fillRoundRect(x - 2, y - 2, w + 4, h + 4, 7, INK);
+    g.fillRoundRect(x, y, w, h, 6, rgb565(255, 246, 226));
+    g.fillRect(x + 4, y + 3, w - 8, 3, rgb565(240, 90, 150));
+    g.fillRect(x + 4, y + h - 6, w - 8, 3, rgb565(240, 90, 150));
+    g.fillRect(x + 3, y + 7, 4, h - 14, rgb565(190, 30, 50));
+    fitText(t, sizeof t, mTitle, w - 20, 1);
+    textAt(g, x + 12, y + 10, 1, rgb565(150, 40, 70), t);
+    for (int k = 0; k < mN; k++) {
+      int ry = y + 24 + k * rowH;
+      if (k == mSel) {
+        g.fillRoundRect(x + 9, ry - 2, w - 16, rowH - 2, 4, INK);
+        g.fillRoundRect(x + 10, ry - 1, w - 18, rowH - 4, 3, rgb565(255, 210, 80));
+      }
+      label(mAct[k], t, sizeof t);
+      textAt(g, x + 16, ry + 3, 1, INK, t);
+    }
   }
   // The letter a card is filed under ("The" skipped), for hold A + turn; 0 = none, '#' = not a letter.
   char keyOf(int i) const {
@@ -2626,12 +2770,14 @@ struct JukeboxScreen : Screen {
     return true;
   }
   bool event(Ev e) override {
+    if (menuOn) return menuEvent(e);
     if (e == EV_LONG_CLICK) { if (picking() || playerActive()) slideTo(!picking()); return true; }
     if (!picking()) {   // the record (Ber's controls): A = back a song, B = on a song
       if (e == EV_CW || e == EV_CCW) { playerSetVolume(playerVolume() + (e == EV_CW ? 1 : -1)); volShownAt = hal_millis() | 1; }
       else if (e == EV_CLICK) playerToggle();
       else if (e == EV_A) playerPrev();   // to the start, or the song before in its first 3 s
       else if (e == EV_B) playerNext();
+      else if (e == EV_B_LONG && playerActive()) recordMenu();   // shuffle, repeat, the queue
       return true;
     }
     if (level == L_SEARCH && typing) return typeEvent(e);
@@ -2643,6 +2789,7 @@ struct JukeboxScreen : Screen {
       return true;
     }
     if (e == EV_CLICK && n) { open(); return true; }
+    if ((e == EV_B || e == EV_B_LONG) && n) { menuFor(sel); return true; }   // the card's choices
     if (e == EV_A) { if (level == L_SEARCH) typing = true; else back(); return true; }
     return true;
   }
@@ -2683,6 +2830,8 @@ struct JukeboxScreen : Screen {
     if (slideAt && now - slideAt > (uint32_t)SLIDE_MS) { slideAt = 0; r = true; }
     if (volShownAt && now - volShownAt > 1500) { volShownAt = 0; r = true; }
     if (letterAt && now - letterAt > (uint32_t)LETTER_MS) { letterAt = 0; r = true; }
+    if (toastAt && now - toastAt > 1500) { toastAt = 0; r = true; }
+    if (level == L_QUEUE && sel >= count() && sel) { sel = count() ? count() - 1 : 0; r = true; }
     static uint32_t lastFrame;
     if (playerPlaying()) {   // 33 1/3 turns a minute; drawn about 12 times a second up top
       spin += dt * (2 * 3.14159f * 33.3f / 60000.0f);
@@ -2798,7 +2947,12 @@ struct JukeboxScreen : Screen {
       g.fillRoundRect(x0, by + 1, w, 5, 2, rgb565(70, 40, 70));
       int fw = len ? (int)((uint64_t)w * (pos < len ? pos : len) / len) : 0;
       if (fw > 0) g.fillRoundRect(x0, by + 1, fw < 5 ? 5 : fw, 5, 2, rgb565(255, 90, 180));
-      if (!playerPlaying()) textCentreOutlined(g, jb::GY0 + 6 + oy, 1, col::CREAM, INK, "Paused");
+      if (!playerPlaying()) textOutlined(g, jb::GX1 - 46 - textW("Paused", 1), jb::GY0 + 6 + oy, 1, col::CREAM, INK, "Paused");
+      // shuffle and repeat, when they're not the usual, at the glass's top left (the arm is on the right)
+      int ly = jb::GY0 + 6 + oy;
+      if (playerShuffle()) { textOutlined(g, jb::GX0 + 6, ly, 1, rgb565(255, 210, 80), INK, "shuffle"); ly += 12; }
+      const char *rp = playerRepeat() == REPEAT_ONE ? "repeat 1" : playerRepeat() == REPEAT_OFF ? "no repeat" : nullptr;
+      if (rp) textOutlined(g, jb::GX0 + 6, ly, 1, rgb565(255, 210, 80), INK, rp);
     }
   }
 
@@ -2825,13 +2979,17 @@ struct JukeboxScreen : Screen {
     const Song *now = playerSong();
     switch (level) {
       case L_MAIN: {
-        static const char *const T[M_COUNT] = {"Playlists", "Artists", "Albums", "All songs", "Search", "Exit"};
+        static const char *const T[M_COUNT] = {"Playlists", "Artists", "Albums", "All songs", "Search", "Queue", "Exit"};
         snprintf(l1, n1, "%s", T[i]);
         int c = i == M_LISTS ? musicPlaylistCount() - (allList >= 0 ? 1 : 0) : i == M_ARTISTS ? musicArtistCount()
               : i == M_ALBUMS ? musicAlbumCount() : i == M_SONGS && allList >= 0 ? musicPlaylist(allList).count : 0;
-        static const char *const U[M_COUNT] = {"list", "artist", "album", "song", "", ""};
+        static const char *const U[M_COUNT] = {"list", "artist", "album", "song", "", "", ""};
         if (i <= M_SONGS) snprintf(l2, n2, "%d %s%s", c, U[i], plural(c));
         else if (i == M_SEARCH) snprintf(l2, n2, "%s", query[0] ? query : "any name");
+        else if (i == M_QUEUE) {
+          if (!playerActive()) snprintf(l2, n2, "nothing on");
+          else snprintf(l2, n2, "%d up next", playerUpCount());
+        }
         else snprintf(l2, n2, "music off");
         return;
       }
@@ -2852,6 +3010,15 @@ struct JukeboxScreen : Screen {
         snprintf(l2, n2, "%s", musicAlbumArtist(i));
         lit = playerActive() && !strcmp(playerPlaylistName(), musicAlbumName(i));
         return;
+      case L_QUEUE: {
+        const Song &s = i == 0 ? *playerSong() : i <= playerUpCount() ? playerUpSong(i - 1) : playerLaterSong(i - 1 - playerUpCount());
+        snprintf(l1, n1, "%s", s.title);
+        if (i == 0) snprintf(l2, n2, "now: %s", s.artist);
+        else if (i <= playerUpCount()) snprintf(l2, n2, "next: %s", s.artist);
+        else snprintf(l2, n2, "%s", s.artist);
+        lit = i == 0;
+        return;
+      }
       case L_SEARCH: {
         const MusicHit &h = hits[i];
         if (h.kind == HIT_ARTIST) { snprintf(l1, n1, "%s", musicArtistName(h.idx)); snprintf(l2, n2, "artist, %d", musicArtistSongs(h.idx)); }
@@ -2880,6 +3047,7 @@ struct JukeboxScreen : Screen {
       case L_LISTS: return "Playlists";
       case L_ARTISTS: return "Artists";
       case L_ALBUMS: return "Albums";
+      case L_QUEUE: return "Queue";
       case L_SEARCH: snprintf(plate, sizeof plate, "Search: %s%s", query, typing ? "_" : ""); return plate;
       default: return songsName;
     }
@@ -2966,24 +3134,28 @@ struct JukeboxScreen : Screen {
     if (ry < HINT_Y) {   // the readout: the picked card in full, in amber
       char l1[64], l2[64], t[130] = "";
       bool lit;
-      if (level == L_SEARCH && typing) {
+      if (toastAt) snprintf(t, sizeof t, "%s", toast);
+      else if (level == L_SEARCH && typing) {
         if (!query[0]) snprintf(t, sizeof t, "Turn and click to spell");
         else if (nHits) snprintf(t, sizeof t, "%d found%s", nHits, nHits >= MAX_HITS ? " (the first)" : "");
       } else if (count()) {
         cardText(sel, l1, sizeof l1, l2, sizeof l2, lit);
-        bool join = l2[0] && ((level == L_SONGS && sel >= 2) || level == L_ALBUMS || (level == L_SEARCH && hits[sel].kind >= HIT_ALBUM));
+        bool join = l2[0] && ((level == L_SONGS && sel >= 2) || level == L_ALBUMS || level == L_QUEUE || (level == L_SEARCH && hits[sel].kind >= HIT_ALBUM));
         if (join) snprintf(t, sizeof t, "%s - %s", l1, l2); else snprintf(t, sizeof t, "%s", l1);
       }
       char f[64];
       fitText(f, sizeof f, t, jb::SX1 - jb::SX0 - 10, 1);
       textAt(g, CX_() - textW(f, 1) / 2, ry + 4, 1, rgb565(255, 190, 60), f);
     }
+    if (menuOn) { drawMenu(g); drawKeys(g, "turn", "move", "click", "pick", "A", "close"); return; }
     if (!picking()) drawKeys(g, "click", playerPlaying() ? "pause" : "play", "A", "prev", "B", "next", "hold", "pick");
     else if (level == L_SEARCH && typing) drawKeys(g, "click", "type", "A", query[0] ? "rub out" : "back", "B", "results");
     else {
       const char *act = level == L_SONGS || (level == L_SEARCH && nHits && hits[sel].kind == HIT_SONG) ? "play" : "open";
       const char *a = level == L_SEARCH ? "spell" : "back";
-      if (playerActive()) drawKeys(g, "turn", "move", "click", act, "A", a, "hold", "record");
+      if (level == L_QUEUE) drawKeys(g, "turn", "move", "click", sel ? "change" : "record", "A", "back");
+      else if (level != L_MAIN) drawKeys(g, "turn", "move", "click", act, "A", a, "B", "more");
+      else if (playerActive()) drawKeys(g, "turn", "move", "click", act, "A", a, "hold", "record");
       else drawKeys(g, "turn", "move", "click", act, "A", a);
     }
   }
