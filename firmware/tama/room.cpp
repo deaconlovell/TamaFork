@@ -1,6 +1,7 @@
 #include "room.h"
 #include "hal.h"
 #include "room_data.h"
+#include "library_data.h"
 #include "house_data.h"
 #include "market_data.h"
 #include "weather_fx.h"
@@ -206,10 +207,46 @@ static uint16_t decorAt(RoomKind kind, int x, int y, bool &glowing) {
   return ROOM_WIN_KEY;
 }
 
+// The Library is one painting, the retro music den (library_data.h), not walls and furniture.
+// It takes the room's light like the others, but its neon signs, jukebox and ceiling lamp keep
+// their own colours, and at dusk and night they cast a coloured glow round them.
+static_assert(LIB_W == ROOM_W && LIB_H == ROOM_H, "the Library painting is a room's size");
+static void composeLibrary(Light l, int y0, int y1, uint16_t *dst, int dstY0) {
+  const LightLook &k = LOOK[l];
+  struct Glow { int x, y, R, r, g, b; };
+  static const Glow GLOWS[] = {{38, 78, 64, 255, 70, 210},     // the neon record: pink
+                               {40, 116, 40, 60, 230, 220},    // the star: teal
+                               {200, 160, 78, 255, 110, 190},  // the jukebox: pink and gold
+                               {36, 44, 56, 120, 190, 255}};   // the lamp: cool blue
+  const int strength = l == LIGHT_NIGHT ? 150 : l == LIGHT_GOLDEN ? 40 : 0;
+  for (int y = y0; y < y1; y++) {
+    int sy = y < LIB_H ? y : LIB_H - EXTRA + (y - LIB_H) % EXTRA;  // more floor below: its last rows again
+    for (int x = 0; x < ROOM_W; x++) {
+      int i = sy * LIB_W + x;
+      uint16_t c = LIB_PAL[LIB_PX[i]];
+      if (l != LIGHT_DAY && !((LIB_GLOW[i >> 3] >> (i & 7)) & 1)) {
+        int r, g, b;
+        unpack(c, r, g, b);
+        r = r * k.mr / 256 + k.ar; g = g * k.mg / 256 + k.ag; b = b * k.mb / 256 + k.ab;
+        for (const Glow &o : GLOWS) {
+          int dx = x - o.x, dy = (y - o.y) * 5 / 4, dd = dx * dx + dy * dy;
+          if (dd >= o.R * o.R) continue;
+          int f = 256 - dd * 256 / (o.R * o.R);  // 256 at the light, 0 at the edge
+          int a = f * f / 256 * strength / 256;
+          r += o.r * a / 256; g += o.g * a / 256; b += o.b * a / 256;
+        }
+        c = pack(r, g, b);
+      }
+      dst[(y - dstY0) * ROOM_W + x] = c;
+    }
+  }
+}
+
 // Rows y0..y1-1 of the room into the room buffer (a miniature needs only its band).
 // Into dst, whose first row is room row dstY0 (Home and the zoom: the room buffer, from row 0).
 static void compose(Light l, RoomKind kind, int y0, int y1, uint16_t *dst, int dstY0) {
   skyNow = skyClassNow();
+  if (kind == RK_LIBRARY) { composeLibrary(l, y0, y1, dst, dstY0); return; }
   const LightLook &k = LOOK[l];
   const RoomLook &look = ROOM_LOOKS[kind];
   int wi = look.wall < 0 ? wallpaper : look.wall, fi = look.floor < 0 ? flooring : look.floor;
@@ -326,7 +363,7 @@ static void drawRows(Canvas &g, int y0, Light l, RoomKind kind, int rows) {
     int sy = y0 + y;
     if (sy >= 0 && sy < H) memcpy(fb + sy * g.width(), cache + y * ROOM_W, ROOM_W * sizeof(uint16_t));
   }
-  WeatherKind wk = weatherNow();
+  WeatherKind wk = kind == RK_LIBRARY ? WX_NONE : weatherNow();   // the Library has no window
   if (wk != WX_NONE && wk != WX_CLEAR && wk != WX_PARTLY && wk != WX_CLOUDY) {
     fxY0 = y0;
     fxKind = kind < ROOM_KINDS ? kind : RK_HOME;

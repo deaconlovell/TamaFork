@@ -797,7 +797,7 @@ static void drawHomePet(Canvas &g, Light light, float t) {
 
 // Where the pet stands in each room (room coordinates: x, feet), by dollhouse opening. The
 // Living Room is Home, where it wanders.
-static const int16_t PET_SPOT[6][2] = {{40, 228}, {206, 228}, {200, 228}, {204, 228}, {0, 0}, {208, 228}};
+static const int16_t PET_SPOT[6][2] = {{40, 228}, {206, 228}, {200, 228}, {204, 228}, {0, 0}, {128, 236}};
 
 // The pet in a room at zoom t (1 = the room fills the screen). It walks in from the stairs in the
 // middle of the house as the camera arrives, and walks back out when `leaving`.
@@ -1552,8 +1552,9 @@ struct LibraryScreen : Screen {
   void draw(Canvas &g) override {
     drawRoomTag(g, "Library");
     bool due = habitDue(HABIT_FOCUS);
-    Spot sp[5] = {{HABIT_FOCUS, 142, 177, due, false}, {IC_CLOCK, 198, 136, false, false}, {IC_BOOK, 65, 138, false, false},
-                  {IC_PAW, 92, 200, false, false}, {IC_NOTE, 140, 98, false, false}};
+    // on the den's things: the armchair, the shelves (twice), the records up top, the jukebox
+    Spot sp[5] = {{HABIT_FOCUS, 46, 188, due, false}, {IC_CLOCK, 104, 98, false, false}, {IC_BOOK, 148, 146, false, false},
+                  {IC_PAW, 208, 80, false, false}, {IC_NOTE, 198, 136, false, false}};
     drawSpots(g, sp, 5, sel, view.pop(), view.now);
     char v[32];
     if (sel == 0) drawCaption(g, "Focus timer", focusScreen.acc ? "Paused" : due ? "To do" : nullptr,

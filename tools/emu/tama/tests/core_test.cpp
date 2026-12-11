@@ -1995,6 +1995,36 @@ static void testMusic() {
   backHome();
 }
 
+
+// The Library is the painted music den: its bubbles, and its light by the hour (the neon stays lit).
+static void testLibraryDen() {
+  std::string saved = emu.sdPath;
+  emu.sdPath = "sdcard";   // the real sprites, if they are there
+  DateTime now;
+  hal_rtc_read(now);
+  int32_t day = dayNumber(now.y, now.mo, now.d);
+  const int hours[3] = {12, 19, 21};
+  const char *names[3] = {"30a-library-day", "30b-library-dusk", "30c-library-night"};
+  for (int k = 0; k < 3; k++) {
+    hal_rtc_write(dtFromDay(day, hours[k], 0));
+    run(1100);
+    openScreen(scrLibrary);
+    run(900);
+    CHECK(app_top() == scrLibrary);
+    shot(names[k]);
+    backHome();
+  }
+  openScreen(scrLibrary);
+  run(900);
+  turn(-1);
+  run(400);
+  shot("30d-library-music");
+  backHome();
+  hal_rtc_write(now);
+  run(1100);
+  emu.sdPath = saved;
+}
+
 static void testCheckinLogic() {
   testCheckinLabels();
   emu = EmuState();
@@ -2832,6 +2862,7 @@ int main(int argc, char **argv) {
   testCycleScore();
   testBestiary();
   testBestiaryScreens();
+  testLibraryDen();
   testNet();
   testMusic();
   testCheckinScreens();

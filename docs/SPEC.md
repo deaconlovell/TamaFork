@@ -792,6 +792,13 @@ Two options: **▶ Open Wardrobe** / **Put to sleep**. Rotate toggles, click sel
 **Main menu** **[CHANGED: the Library now hosts more than focus]**: ▶ Focus Timer / Books (e-reader, §21, [LATER])
 / Music (§20.3, **[TBD]** whether it lives here).
 
+**Look (decision 97):** the Library is one painted room, the **retro music den** Ber picked from six (PixelLab,
+`tools/art/library/`): bookshelves, a jukebox, a pink armchair, neon signs (pictures only, no lettering) and a
+checkered floor. It is not built from the shared walls and floor, so wallpaper and flooring don't change it. It takes the
+time of day's light, but the neon, the jukebox and the ceiling lamp stay lit and glow at night. It has no window,
+so no weather shows. Bubbles: focus timer on the armchair, focus today and books on the shelves, the Bestiary on
+the records up top, music on the jukebox. The pet stands on the open floor in the middle.
+
 **Focus Timer screen:**
 ```
 MODE: STOPWATCH   [B: switch]
@@ -1255,7 +1262,7 @@ An on-device archive of every pet that has completed a cycle, plus a species com
   - Playback continues while navigating, and with the screen off (§6.3).
 - Track metadata comes from the manifest (§20.4). There's no ID3 parsing on the device unless that's easier.
 - Shared-SPI note: stream from the SD in chunks into a PSRAM buffer (§2.4).
-- **Built (decision 96):** Library → **Music** (a bubble of quavers on the wall, right of the window). Picked by me
+- **Built (decision 96):** Library → **Music** (a bubble of quavers, now on the jukebox: decision 97). Picked by me
   where the spec left it open; Ber to review.
   - **Music** lists the playlists: Tree Sap first, then **All songs** (everything in `tracks.tsv`, by artist then
     title), then the rest by name. Empty playlists are left out. While something is queued, the first row is
