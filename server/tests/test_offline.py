@@ -362,3 +362,105 @@ def test_http_api(cfg):
         assert ei.value.code == 400 and "bad song id" in ei.value.read().decode()
     finally:
         srv.shutdown()
+
+
+# ---------- Fable book lists ----------
+
+LIST = "d6fa5ad8-ad54-4a12-af22-70c53f6911bb"
+
+
+def fable_book(i, title=None):
+    return {"book": {"id": f"b{i}", "title": title or f"Book {i}", "subtitle": "",
+                     "authors": [{"name": f"Author {i}"}], "isbn": f"9780000000{i:03d}",
+                     "cover_image_small": f"https://img/{i}.jpg", "url": f"/book/b{i}",
+                     "published_date": "2020-01-01T00:00:00Z", "page_count": 200},
+            "sort_value": i}
+
+
+class FakeFable:
+    """Pages like fable.co/api/lists/<id>/books (newest = highest sort first)."""
+    def __init__(self, n):
+        self.items = [fable_book(i) for i in range(n, 0, -1)]
+        self.mode = "ok"
+        self.calls = 0
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        self.calls += 1
+        fake = self
+
+        class R:
+            status_code = 404 if fake.mode == "404" else 200
+            def raise_for_status(self): pass
+            def json(self):
+                if fake.mode == "html":
+                    raise ValueError("not json")
+                if fake.mode == "changed":
+                    return {"books": []}
+                off, lim = params["offset"], params["limit"]
+                page = fake.items[off:off + lim]
+                if fake.mode == "short" and off > 0:
+                    page = []
+                return {"count": len(fake.items), "results": page,
+                        "next": "x" if off + lim < len(fake.items) else None}
+        return R()
+
+
+def test_parse_fable_list_id():
+    from tama_music.fable import parse_list_id
+    assert parse_list_id(f"https://fable.co/book-list/{LIST}?share_id=19c8214a-a565-49d8-8eba-610b51482268") == LIST
+    assert parse_list_id(LIST.upper()) == LIST and parse_list_id("https://fable.co/") is None
+
+
+def test_fable_new_seen_removed(cfg):
+    from tama_music import fable
+    cfg.ensure_dirs()
+    fable.set_lists(cfg, [LIST])
+    f = FakeFable(250)                                   # 3 pages
+    s = fable.check(cfg, f, sleep=lambda x: None)
+    assert s[LIST] == {"count": 250, "new": 0, "removed": 0} and f.calls == 3
+    pub = json.loads((cfg.public_dir / "books.json").read_text())
+    assert pub["total"] == 250 and pub["new_count"] == 0       # first look = baseline, nothing "new"
+    assert pub["books"][0]["title"] == "Book 250" and pub["books"][0]["url"] == "https://fable.co/book/b250"
+
+    f.items.insert(0, fable_book(251, "Shiny New Book"))       # added on Fable
+    del f.items[-1]                                            # Book 1 removed on Fable
+    s = fable.check(cfg, f, sleep=lambda x: None)
+    assert s[LIST] == {"count": 250, "new": 1, "removed": 1}
+    pub = json.loads((cfg.public_dir / "books.json").read_text())
+    assert pub["new_count"] == 1 and pub["books"][0]["title"] == "Shiny New Book"
+    assert pub["books"][-1]["title"] == "Book 1" and pub["books"][-1]["status"] == "removed"
+
+    assert fable.mark_seen(cfg) == 1
+    assert json.loads((cfg.public_dir / "books.json").read_text())["new_count"] == 0
+
+
+def test_fable_problems_never_lose_books(cfg):
+    from tama_music import fable
+    cfg.ensure_dirs()
+    fable.set_lists(cfg, [LIST])
+    f = FakeFable(150)
+    fable.check(cfg, f, sleep=lambda x: None)
+    for mode, msg in (("html", "web page"), ("changed", "changed format"), ("404", "doesn't exist")):
+        f.mode = mode
+        s = fable.check(cfg, f, sleep=lambda x: None)
+        assert msg in s[LIST]["error"]
+        pub = json.loads((cfg.public_dir / "books.json").read_text())
+        assert pub["total"] == 150 and msg in pub["lists"][0]["error"]
+    f.mode = "short"                                           # only page 1 arrived: no removals
+    s = fable.check(cfg, f, sleep=lambda x: None)
+    assert s[LIST]["removed"] == 0
+    pub = json.loads((cfg.public_dir / "books.json").read_text())
+    assert pub["total"] == 150 and pub["lists"][0]["incomplete"] == "got 100 of 150" and pub["lists"][0]["error"] is None
+
+
+def test_books_api_actions(cfg):
+    from tama_music import fixes
+    cfg.ensure_dirs()
+    r = fixes.action_books(cfg, "add_list", {"url": f"https://fable.co/book-list/{LIST}?share_id=x"})
+    assert r["lists"] == [LIST]
+    with pytest.raises(fixes.BadRequest):
+        fixes.action_books(cfg, "add_list", {"url": "nope"})
+    with pytest.raises(fixes.BadRequest):
+        fixes.action_books(cfg, "seen", {"ids": "all"})
+    assert fixes.action_books(cfg, "seen", {})["marked"] == 0
+    assert fixes.action_books(cfg, "remove_list", {"url": LIST})["lists"] == []
