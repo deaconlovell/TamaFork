@@ -30,6 +30,18 @@ uint32_t dtSecs(const DateTime &t) {
   return (uint32_t)dayNumber(t.y, t.mo, t.d) * 86400u + t.h * 3600u + t.mi * 60u + t.s;
 }
 
+DateTime dtFromSecs(uint32_t secs) {
+  DateTime t;
+  int32_t day = (int32_t)(secs / 86400u);
+  uint32_t r = secs % 86400u;
+  int y = 2000, m = 1;
+  while (day >= (isLeap(y) ? 366 : 365)) { day -= isLeap(y) ? 366 : 365; y++; }
+  while (day >= daysInMonth(y, m)) { day -= daysInMonth(y, m); m++; }
+  t.y = (int16_t)y; t.mo = (int8_t)m; t.d = (int8_t)(day + 1);
+  t.h = (int8_t)(r / 3600); t.mi = (int8_t)(r / 60 % 60); t.s = (int8_t)(r % 60);
+  return t;
+}
+
 bool dtValid(const DateTime &t) {
   return t.y >= 2000 && t.y <= 2099 && t.mo >= 1 && t.mo <= 12 && t.d >= 1 &&
          t.d <= daysInMonth(t.y, t.mo) && t.h >= 0 && t.h <= 23 && t.mi >= 0 && t.mi <= 59 &&

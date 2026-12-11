@@ -2,6 +2,8 @@
 #pragma once
 #include <stdint.h>
 #include <string>
+#include <map>
+#include <vector>
 
 struct EmuState {
   int clicks = 0;               // knob clicks waiting to be read (+ = clockwise)
@@ -18,6 +20,20 @@ struct EmuState {
   std::string storePath;        // where saved records live; empty = memory only
   std::string sdPath;           // the folder standing in for the SD card; empty = no card
   uint32_t seed = 12345;        // hal_random
+  // pretend Wi-Fi: these networks are around; joining needs the password listed (none = refused)
+  std::vector<std::pair<std::string, int>> wifiAps = {{"Ber's Wi-Fi", -48}, {"Neighbours", -71}, {"Cafe Free", -80}};
+  std::map<std::string, std::string> wifiPasswords = {{"Ber's Wi-Fi", "tama1234"}, {"Cafe Free", ""}};
+  bool wifiOn = false;
+  std::string wifiJoined;       // the network joined, "" = none
+  int wifiConnects = 0;         // tests: how many times it tried to join
+  // GET replies by URL prefix (the longest that matches); "" = fails
+  std::map<std::string, std::string> http = {
+      {"http://ip-api.com/json", "{\"status\":\"success\",\"city\":\"Portland\",\"lat\":45.52,\"lon\":-122.68,\"offset\":-28800}"},
+      {"https://api.open-meteo.com/v1/forecast",
+       "{\"latitude\":45.52,\"current\":{\"time\":\"2026-12-10T12:00\",\"temperature_2m\":47.3,\"weather_code\":61,\"is_day\":1},"
+       "\"daily\":{\"sunrise\":[\"2026-12-10T07:43\"],\"sunset\":[\"2026-12-10T16:28\"]}}"}};
+  std::vector<std::string> httpLog;   // tests: every URL asked for
+  long long ntpUtc = -1;        // seconds since 2000 UTC the internet says; -1: the PC's own clock; 0: no answer
 };
 extern EmuState emu;
 

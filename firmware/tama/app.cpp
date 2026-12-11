@@ -9,6 +9,7 @@
 #include "items.h"
 #include "games.h"
 #include "transition.h"
+#include "net.h"
 
 static InputDecoder input;
 static Screen *stack[8];
@@ -246,6 +247,7 @@ void app_setup() {
   scoresLoad();
   habitsBegin(now, false);
   checkinLoad();
+  netBegin();
   zoomLevels[0] = scrFloorPlan;
   zoomLevels[1] = scrHome;
   zoomLevels[2] = scrCycle;
@@ -271,6 +273,11 @@ void app_loop() {
 
   if (asleep) {
     readClock(t);  // the day, habits and the pet's bedtime timer go on with the screen off
+    if (netDue(now, timeOk, t)) {   // the internet's clock and weather, while nobody's looking (spec 20)
+      bool clockSet = false;
+      netSync(now, timeOk, clockSet);
+      if (clockSet) { clockForce = true; readClock(hal_millis()); }
+    }
     Ev e = input.next();
     input.clear();
     // The button that put it to sleep (B) may still be held: wait for it to be let go.

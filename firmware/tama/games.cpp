@@ -1,6 +1,7 @@
 // The carnival: high scores, the outdoor area, the roulette and the screen every game runs in
 // (pre-game, playing, paused, results, leaderboard). Spec 14.9-14.11, 16, 17.
 #include "games.h"
+#include "weather_fx.h"
 #include "market.h"
 #include <stdio.h>
 #include <string.h>
@@ -577,6 +578,12 @@ static void drawOutdoorScene(Canvas &g, Light l) {
     const uint8_t *src = px + y * OUTDOOR_W;
     for (int x = 0; x < OUTDOOR_W; x++) row[x] = pal[src[x]];
   }
+  // the weather (spec 20.2): a grey day is duller, and rain, snow or fog comes down over the square
+  WeatherKind wk = weatherNow();
+  if (weatherSky(wk) == 2)
+    for (int i = HUD_H * SCREEN_W; i < (HUD_H + OUTDOOR_H) * SCREEN_W; i++) fb[i] = mix565(fb[i], wk == WX_STORM ? 0x39E7 : 0x8C71);
+  weatherFx(g, wk, 0, HUD_H, SCREEN_W, wk == WX_PARTLY || wk == WX_CLOUDY ? 90 : OUTDOOR_H, hal_millis(), nullptr,
+            l == LIGHT_NIGHT);
 }
 
 struct OutdoorScreen : Screen {

@@ -246,3 +246,51 @@ bool emuSavePng(const char *path) {
   fclose(f);
   return true;
 }
+
+// ---------------------------------------------------------------- pretend Wi-Fi
+int hal_wifi_scan(WifiAp *out, int max) {
+  emu.wifiOn = true;
+  int k = 0;
+  for (auto &a : emu.wifiAps) {
+    if (k >= max) break;
+    snprintf(out[k].ssid, sizeof out[k].ssid, "%s", a.first.c_str());
+    out[k].rssi = (int8_t)a.second;
+    auto it = emu.wifiPasswords.find(a.first);
+    out[k].open = it != emu.wifiPasswords.end() && it->second.empty();
+    k++;
+  }
+  return k;
+}
+bool hal_wifi_connect(const char *ssid, const char *pass, uint32_t) {
+  emu.wifiOn = true;
+  emu.wifiConnects++;
+  auto it = emu.wifiPasswords.find(ssid);
+  bool seen = false;
+  for (auto &a : emu.wifiAps) if (a.first == ssid) seen = true;
+  bool ok = seen && it != emu.wifiPasswords.end() && it->second == pass;
+  emu.wifiJoined = ok ? ssid : "";
+  hal_log("[wifi] %s %s\n", ok ? "connected to" : "could not join", ssid);
+  return ok;
+}
+void hal_wifi_off() { emu.wifiOn = false; emu.wifiJoined.clear(); }
+int hal_http_get(const char *url, char *buf, size_t cap, uint32_t) {
+  if (!cap) return -1;
+  buf[0] = 0;
+  emu.httpLog.push_back(url);
+  if (emu.wifiJoined.empty()) return -1;
+  const std::string *best = nullptr;
+  size_t bestLen = 0;
+  for (auto &kv : emu.http)
+    if (!strncmp(url, kv.first.c_str(), kv.first.size()) && kv.first.size() >= bestLen) { best = &kv.second; bestLen = kv.first.size(); }
+  if (!best || best->empty()) return -1;
+  size_t n = best->size() < cap - 1 ? best->size() : cap - 1;
+  memcpy(buf, best->data(), n);
+  buf[n] = 0;
+  return (int)n;
+}
+bool hal_ntp_utc(int64_t &secs, uint32_t) {
+  if (emu.wifiJoined.empty() || emu.ntpUtc == 0) return false;
+  if (emu.ntpUtc > 0) { secs = emu.ntpUtc; return true; }
+  secs = (int64_t)time(nullptr) - 946684800LL;
+  return true;
+}

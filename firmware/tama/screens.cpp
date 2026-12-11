@@ -1,5 +1,6 @@
 #include "screens.h"
 #include "bestiary.h"
+#include "net.h"
 #include "checkin_ui.h"
 #include "games.h"
 #include "settings.h"
@@ -2040,9 +2041,218 @@ struct CycleSettingsScreen : Screen {
   }
 } cycleSettingsScreen;
 
+// ---------------------------------------------------------------- Settings > Wi-Fi (spec 20.1, decision 94)
+// Joining and syncing take a few seconds and block: each screen first draws "Joining..." and
+// only then does the work, on its next animate.
+static char wifiNote[48] = "";   // what the last join or sync said, under the Wi-Fi sign
+
+static void wifiSyncNow() {
+  bool clockSet = false;
+  SyncResult r = netSync(app_now(), app_time_ok(), clockSet);
+  if (clockSet) app_time_changed();
+  snprintf(wifiNote, sizeof wifiNote, "%s", syncResultText(r));
+}
+
+// Typing a password with the knob (spec 8.3): B changes the set, click adds, A deletes, a long click joins.
+struct WifiPassScreen : Screen {
+  static const int SETS = 4;
+  const char *const SET[SETS] = {"abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789 ",
+                                 "!@#$%^&*()-_=+.,:;?/\\|'\"<>[]{}~`"};
+  const char *const SET_NAME[SETS] = {"abc", "ABC", "123", "#@!"};
+  char ssid[33] = "", buf[65] = "";
+  int len = 0, set = 0, cur = 0;
+  bool joining = false, drawn = false, failed = false;
+  WifiPassScreen() : Screen("Wi-Fi password") {}
+  bool zoomable() const override { return false; }
+  void open(const char *s) { snprintf(ssid, sizeof ssid, "%s", s); }
+  void enter() override { memset(buf, 0, sizeof buf); len = 0; set = 0; cur = 0; joining = drawn = failed = false; }
+  int n() const { return (int)strlen(SET[set]); }
+  bool event(Ev e) override {
+    if (joining) return true;
+    failed = false;
+    if (e == EV_CW || e == EV_CCW) { cur = (cur + n() + (e == EV_CW ? 1 : -1)) % n(); return true; }
+    if (e == EV_CLICK) { if (len < 64) buf[len++] = SET[set][cur]; return true; }
+    if (e == EV_B) { set = (set + 1) % SETS; cur = 0; return true; }
+    if (e == EV_A) { if (len) buf[--len] = 0; else app_pop(); return true; }
+    if (e == EV_LONG_CLICK) { joining = true; drawn = false; return true; }
+    return true;
+  }
+  bool animate(uint32_t) override {
+    if (!joining || !drawn) return false;
+    bool ok = netTryJoin(ssid, buf);
+    joining = false;
+    if (!ok) { failed = true; return true; }
+    netSetWifi(ssid, buf);
+    wifiSyncNow();   // straight away: the clock and the weather
+    app_pop();       // the list
+    app_pop();       // back to Settings > Wi-Fi
+    return true;
+  }
+  void draw(Canvas &g) override {
+    g.fillScreen(rgb565(52, 30, 22));
+    textCentreOutlined(g, HUD_H + 16, 1, col::CREAM, INK, "Password for");
+    textCentreOutlined(g, HUD_H + 32, 2, col::GOLD, INK, ssid);
+    // the password so far (its end, when long), with the next character
+    char shown[24];
+    const int MAXC = 18;
+    int from = len > MAXC - 1 ? len - (MAXC - 1) : 0;
+    snprintf(shown, sizeof shown, "%s%s", from ? ".." : "", buf + from + (from ? 2 : 0));
+    int y = HUD_H + 70;
+    g.fillRoundRect(12, y, SCREEN_W - 24, 30, 6, rgb565(250, 236, 210));
+    int x = 20;
+    textAt(g, x, y + 11, 1, INK, shown);
+    x += textW(shown, 1);
+    if (len < 64) {
+      char c[2] = {SET[set][cur], 0};
+      if (c[0] == ' ') c[0] = '_';
+      g.fillRect(x + 1, y + 22, textW(c, 1) + 2, 2, col::GOLD_DK);
+      textAt(g, x + 2, y + 11, 1, col::GOLD_DK, c);
+    }
+    char cnt[24];
+    snprintf(cnt, sizeof cnt, "%d character%s", len, len == 1 ? "" : "s");
+    textCentreOutlined(g, y + 42, 1, col::CREAM, INK, cnt);
+    // the set's tabs, then its wheel
+    for (int s = 0; s < SETS; s++) {
+      int tx = 22 + s * 50;
+      bool on = s == set;
+      g.fillRoundRect(tx, y + 60, 46, 20, 8, on ? col::GOLD : rgb565(120, 80, 50));
+      textMid(g, tx + 23, y + 70, 1, on ? INK : col::CREAM, SET_NAME[s]);
+    }
+    int wy = y + 104;
+    for (int k = -3; k <= 3; k++) {
+      char c[2] = {SET[set][(cur + k + n() * 4) % n()], 0};
+      if (c[0] == ' ') c[0] = '_';
+      int sz = k == 0 ? 3 : 2;
+      textMid(g, SCREEN_W / 2 + k * 30, wy, sz, k == 0 ? col::GOLD : rgb565(190, 150, 110), c);
+    }
+    if (joining) { textCentreOutlined(g, wy + 44, 1, col::WHITE, INK, "Joining..."); drawn = true; }
+    else if (failed) textCentreOutlined(g, wy + 44, 1, rgb565(255, 140, 120), INK, "Couldn't join: check the password");
+    else textCentreOutlined(g, wy + 44, 1, col::CREAM, INK, "Hold the knob down when it's all in");
+    drawKeys(g, "click", "add", "B", "abc/123", "A", "delete", "hold", "join");
+  }
+} wifiPassScreen;
+
+// The networks around, strongest first. Click one: an open one joins at once, the rest ask for the password.
+struct WifiListScreen : Screen {
+  static const int MAXN = 12;
+  WifiAp aps[MAXN];
+  int n = 0, sel = 0;
+  bool scanning = false, drawn = false, joining = false;
+  WoodSign sign{1, 30, 0};
+  WifiListScreen() : Screen("Wi-Fi networks") {}
+  int houseRoom() const override { return R_ATTIC; }
+  int backdropDim() const override { return 90; }
+  void enter() override { n = 0; sel = 0; scanning = true; drawn = false; joining = false; sign.reset(); }
+  bool event(Ev e) override {
+    if (scanning || joining) return true;
+    int rows = n + 1;   // the last row looks again
+    if (e == EV_CW || e == EV_CCW) { sel = (sel + rows + (e == EV_CW ? 1 : -1)) % rows; return true; }
+    if (e == EV_CLICK) {
+      if (sel == n) { scanning = true; drawn = false; }
+      else if (aps[sel].open) { joining = true; drawn = false; }
+      else { wifiPassScreen.open(aps[sel].ssid); app_push(&wifiPassScreen); }
+      return true;
+    }
+    if (e == EV_A) { app_pop(); return true; }
+    return false;
+  }
+  bool animate(uint32_t now) override {
+    if ((scanning || joining) && drawn) {
+      if (scanning) {
+        n = hal_wifi_scan(aps, MAXN);
+        hal_wifi_off();
+        scanning = false;
+        sel = 0;
+        sign.rows = n + 1;
+      } else {
+        joining = false;
+        if (netTryJoin(aps[sel].ssid, "")) {
+          netSetWifi(aps[sel].ssid, "");
+          wifiSyncNow();
+          app_pop();
+        } else snprintf(wifiNote, sizeof wifiNote, "Couldn't join %s", aps[sel].ssid);
+      }
+      return true;
+    }
+    return sign.animate(now, sel);
+  }
+  void draw(Canvas &g) override {
+    if (!app_backdrop()) drawBackdrop(g, R_ATTIC, backdropDim());
+    int y = sign.begin(g, "Wi-Fi", scanning ? "Looking around..." : joining ? "Joining..." : "Pick yours");
+    if (scanning || joining) { sign.foot(g, y, nullptr, nullptr); drawn = true; drawKeys(g, "A", "back"); return; }
+    char v[8];
+    for (int i = 0; i < n; i++, y += sign.rowH) {
+      int bars = aps[i].rssi > -55 ? 4 : aps[i].rssi > -65 ? 3 : aps[i].rssi > -75 ? 2 : 1;
+      snprintf(v, sizeof v, "%s%.*s", aps[i].open ? "open " : "", bars, "||||");
+      sign.row(g, y, i, sel == i, false, aps[i].ssid, v);
+    }
+    sign.row(g, y, n, sel == n, false, n ? "Look again" : "None found: look again", ">");
+    sign.foot(g, y + sign.rowH, nullptr, nullptr);   // more board, off the bottom
+    drawKeys(g, "turn", "move", "click", sel == n ? "look" : "pick", "A", "back");
+  }
+} wifiListScreen;
+
+struct WifiScreen : Screen {
+  enum { NETWORK, SYNC, FORGET, COUNT };
+  int sel = 0;
+  bool syncing = false, drawn = false;
+  WoodSign sign{COUNT, 34, 62};
+  WifiScreen() : Screen("Wi-Fi") {}
+  int houseRoom() const override { return R_ATTIC; }
+  int backdropDim() const override { return 90; }
+  void enter() override { sel = 0; syncing = false; wifiNote[0] = 0; sign.reset(); }
+  bool event(Ev e) override {
+    if (syncing) return true;
+    if (e == EV_CW || e == EV_CCW) { sel = (sel + COUNT + (e == EV_CW ? 1 : -1)) % COUNT; return true; }
+    if (e == EV_CLICK) {
+      if (sel == NETWORK) { wifiNote[0] = 0; app_push(&wifiListScreen); }
+      else if (sel == SYNC) {
+        if (netHasWifi()) { syncing = true; drawn = false; }
+        else snprintf(wifiNote, sizeof wifiNote, "Pick a network first");
+      } else if (sel == FORGET && netHasWifi()) { netForget(); snprintf(wifiNote, sizeof wifiNote, "Forgotten"); }
+      return true;
+    }
+    if (e == EV_A) { app_pop(); return true; }
+    return false;
+  }
+  bool animate(uint32_t now) override {
+    if (syncing && drawn) { wifiSyncNow(); syncing = false; return true; }
+    return sign.animate(now, sel);
+  }
+  void draw(Canvas &g) override {
+    if (!app_backdrop()) drawBackdrop(g, R_ATTIC, backdropDim());
+    int y = sign.begin(g, "Wi-Fi", "Clock and weather");
+    const int R = sign.rowH;
+    sign.row(g, y, NETWORK, sel == NETWORK, false, "Network", netHasWifi() ? netSsid() : "none >");
+    sign.row(g, y += R, SYNC, sel == SYNC, false, "Sync now", syncing ? "..." : ">", -1, !netHasWifi());
+    sign.row(g, y += R, FORGET, sel == FORGET, false, "Forget network", nullptr, -1, !netHasWifi());
+    // what it knows: the last sync, where, and the weather
+    const NetState &ns = netState();
+    char l1[48], l2[48];
+    if (syncing) { snprintf(l1, sizeof l1, "Syncing..."); l2[0] = 0; drawn = true; }
+    else {
+      if (wifiNote[0]) snprintf(l1, sizeof l1, "%s", wifiNote);
+      else if (ns.lastSync) {
+        DateTime t = dtFromSecs(ns.lastSync);
+        char hm[12];
+        dtFormatTime(t, settings.clock24, hm, sizeof hm);
+        snprintf(l1, sizeof l1, "Synced %s %d, %s", monthName(t.mo), t.d, hm);
+      } else snprintf(l1, sizeof l1, netHasWifi() ? "Not synced yet" : "Wi-Fi stays off except to sync");
+      WeatherKind wk = netWeather(app_now(), app_time_ok());
+      if (wk != WX_NONE)
+        snprintf(l2, sizeof l2, "%s: %s, %d F", ns.city[0] ? ns.city : "Here", weatherName(wk),
+                 (ns.tempF10 + (ns.tempF10 < 0 ? -5 : 5)) / 10);
+      else snprintf(l2, sizeof l2, "%s", ns.haveLocation ? ns.city : "");
+    }
+    sign.foot(g, y + R, l1, l2[0] ? l2 : nullptr);
+    if (syncing) drawKeys(g, "A", "wait");
+    else drawKeys(g, "turn", "move", "click", "pick", "A", "back");
+  }
+} wifiScreen;
+
 // ---------------------------------------------------------------- Settings
 struct SettingsScreen : Screen {
-  enum { NAME, HABITS, BRIGHT, SLEEP, BKEY, CLOCK, SETTIME, CYCLE, ABOUT, RESET, COUNT };
+  enum { NAME, HABITS, BRIGHT, SLEEP, BKEY, CLOCK, SETTIME, WIFI, CYCLE, ABOUT, RESET, COUNT };
   int sel = 0;
   bool editing = false;
   SettingsScreen() : Screen("Attic: Settings") {}
@@ -2073,6 +2283,7 @@ struct SettingsScreen : Screen {
     if (e == EV_CW || e == EV_CCW) { sel = (sel + COUNT + (e == EV_CW ? 1 : -1)) % COUNT; return true; }
     if (e == EV_CLICK) {
       if (sel == SETTIME) app_push(scrSetClock);
+      else if (sel == WIFI) app_push(&wifiScreen);
       else if (sel == NAME) { if (petAlive()) { nameRenaming = true; app_push(scrName); } }
       else if (sel == HABITS) app_push(&habitListScreen);
       else if (sel == CYCLE) app_push(&cycleSettingsScreen);
@@ -2098,6 +2309,7 @@ struct SettingsScreen : Screen {
     sign.row(g, y += R, BKEY, sel == BKEY, editing, "B button", B_ACTION_NAMES[settings.bAction]);
     sign.row(g, y += R, CLOCK, sel == CLOCK, editing, "Clock", settings.clock24 ? "24 h" : "12 h");
     sign.row(g, y += R, SETTIME, sel == SETTIME, false, "Date & time", ">");
+    sign.row(g, y += R, WIFI, sel == WIFI, false, "Wi-Fi", netHasWifi() ? netSsid() : "off >");
     sign.row(g, y += R, CYCLE, sel == CYCLE, false, "Cycle", ">");
     sign.row(g, y += R, ABOUT, sel == ABOUT, false, "About", ">");
     sign.row(g, y += R, RESET, sel == RESET, false, "Reset settings", ">");

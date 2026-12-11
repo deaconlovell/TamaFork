@@ -6,6 +6,10 @@
 #include <SD.h>
 #include <FFat.h>
 #include <Preferences.h>
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include <time.h>
 #include <stdarg.h>
 #include "esp_sleep.h"
 #include "driver/gpio.h"
@@ -319,6 +323,96 @@ bool hal_idle_sleep() {
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
   encAttach();
   return cause == ESP_SLEEP_WAKEUP_GPIO;
+}
+
+// ---------------------------------------------------------------- Wi-Fi (spec 20.1: on only while syncing)
+static bool wifiUp = false;
+static void radioOn() {
+  if (wifiUp) return;
+  WiFi.persistent(false);   // our own copy of the password lives in NVS; don't keep another
+  WiFi.mode(WIFI_STA);
+  wifiUp = true;
+}
+int hal_wifi_scan(WifiAp *out, int max) {
+  radioOn();
+  WiFi.disconnect();
+  int n = WiFi.scanNetworks();
+  int k = 0;
+  for (int i = 0; i < n && k < max; i++) {   // the ESP returns them strongest first
+    String ss = WiFi.SSID(i);
+    if (!ss.length()) continue;   // hidden networks
+    bool dup = false;
+    for (int j = 0; j < k; j++) if (ss == out[j].ssid) dup = true;   // one row per name (mesh routers)
+    if (dup) continue;
+    strncpy(out[k].ssid, ss.c_str(), 32);
+    out[k].ssid[32] = 0;
+    out[k].rssi = (int8_t)WiFi.RSSI(i);
+    out[k].open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+    k++;
+  }
+  WiFi.scanDelete();
+  return k;
+}
+bool hal_wifi_connect(const char *ssid, const char *pass, uint32_t timeoutMs) {
+  radioOn();
+  WiFi.begin(ssid, pass);
+  uint32_t t0 = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - t0 < timeoutMs) delay(50);
+  bool ok = WiFi.status() == WL_CONNECTED;
+  hal_log("[wifi] %s %s\n", ok ? "connected to" : "could not join", ssid);
+  return ok;
+}
+void hal_wifi_off() {
+  if (!wifiUp) return;
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  wifiUp = false;
+}
+int hal_http_get(const char *url, char *buf, size_t cap, uint32_t timeoutMs) {
+  if (!cap) return -1;
+  buf[0] = 0;
+  if (WiFi.status() != WL_CONNECTED) return -1;
+  WiFiClientSecure tls;
+  WiFiClient plain;
+  bool https = !strncmp(url, "https:", 6);
+  if (https) tls.setInsecure();   // the weather is public: no certificate store on the device
+  HTTPClient http;
+  http.setTimeout(timeoutMs);
+  http.setConnectTimeout(timeoutMs);
+  if (!(https ? http.begin(tls, url) : http.begin(plain, url))) return -1;
+  int code = http.GET();
+  int n = -1;
+  if (code == 200) {
+    WiFiClient *st = http.getStreamPtr();
+    size_t got = 0;
+    int left = http.getSize();   // -1: not told (chunked)
+    uint32_t t0 = millis();
+    while (http.connected() && got < cap - 1 && (left < 0 || got < (size_t)left) && millis() - t0 < timeoutMs) {
+      int a = st->available();
+      if (a <= 0) { delay(5); continue; }
+      int r = st->readBytes(buf + got, a < (int)(cap - 1 - got) ? a : (int)(cap - 1 - got));
+      if (r > 0) got += r;
+    }
+    buf[got] = 0;
+    n = (int)got;
+  }
+  http.end();
+  hal_log("[http] %d, %d bytes: %.60s\n", code, n, url);
+  return n;
+}
+bool hal_ntp_utc(int64_t &secs, uint32_t timeoutMs) {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  configTime(0, 0, "pool.ntp.org", "time.google.com");
+  uint32_t t0 = millis();
+  time_t now = 0;
+  while (millis() - t0 < timeoutMs) {
+    time(&now);
+    if (now > 1700000000) break;   // set (after late 2023)
+    delay(100);
+  }
+  if (now <= 1700000000) return false;
+  secs = (int64_t)now - 946684800LL;   // 1970 -> 2000
+  return true;
 }
 
 // ---------------------------------------------------------------- log + start-up

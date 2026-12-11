@@ -53,4 +53,16 @@ bool hal_data_write(const char *path, const void *buf, size_t len);
 // Returns true if an input woke it. (The emulator returns false at once.)
 bool hal_idle_sleep();
 
+// Wi-Fi (2.4 GHz station). Off unless a sync is running (spec 20.1). These block, for a few
+// seconds at most, so the app calls them only with the screen off or with "Syncing..." showing.
+struct WifiAp { char ssid[33]; int8_t rssi; bool open; };
+int hal_wifi_scan(WifiAp *out, int max);   // strongest first; turns the radio on. Returns how many
+bool hal_wifi_connect(const char *ssid, const char *pass, uint32_t timeoutMs);
+void hal_wifi_off();
+// A GET over the connection (http:// or https://): the body, cut to cap-1 bytes and ended with 0.
+// Returns its length, or -1 on any failure (no connection, not 200, timeout).
+int hal_http_get(const char *url, char *buf, size_t cap, uint32_t timeoutMs = 8000);
+// The time from the internet (SNTP), as seconds since 2000-01-01 00:00 UTC; false if none came.
+bool hal_ntp_utc(int64_t &secs2000, uint32_t timeoutMs = 6000);
+
 void hal_log(const char *fmt, ...);

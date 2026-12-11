@@ -1222,6 +1222,12 @@ An on-device archive of every pet that has completed a cycle, plus a species com
 - **Wi-Fi is off by default.** It only turns on for an NTP sync, a weather refresh or a music sync, and turns off afterwards
   (battery).
 - Wi-Fi is also used for firmware updates (OTA) **[LATER]**.
+- **Built (decision 94):** Settings → Wi-Fi (a plank between Date & time and Cycle) shows the network, Sync now and
+  Forget network, with the last sync, the city and the weather on the foot plank. Network scans and lists what's around
+  (strongest first, with bars; open ones say so and join at once). Others ask for the password on a knob picker: turn
+  picks a character, click adds it, B changes set (abc, ABC, 123, symbols), A deletes, holding the knob joins. A wrong
+  password says so and stays. Joining saves the network (NVS key "wifi") and syncs at once. Wi-Fi is on only while
+  scanning, joining or syncing.
 
 ### 20.2 Weather
 - Adapt the Tamanimals Open-Meteo code (~100 lines). Fetch on the nightly sync, plus about every 3 h while Wi-Fi is
@@ -1229,6 +1235,13 @@ An on-device archive of every pet that has completed a cycle, plus a species com
 - Show: the current condition and temperature. **[TBD]** where: suggested as an Outdoor Area sky effect and a small HUD/Home
   icon. Units °F (default) or °C. Location: lat/long in settings (default: Ber's city **[TBD]**).
 - **[TBD]** whether weather affects the pet (for example, an umbrella or sweater). Not in the docs.
+- **Built (decision 94; Ber picked):** location is guessed from the internet (ip-api.com: city, lat/long and the time
+  zone, no settings needed); units °F; shown outside the house (the floor plan's sky and the street outside) and in the
+  Living Room window. No HUD icon, and the pet doesn't react. A sync joins, asks ip-api, sets the clock from NTP (UTC plus
+  the zone's offset, only if it's more than 2 s out), asks Open-Meteo for now and today's sunrise and sunset, then turns
+  Wi-Fi off. It runs by itself while the screen is off, every 3 h (every 30 min while the clock isn't set). Weather older
+  than 12 h isn't shown. Cloud, fog, rain, snow and storms turn the sky grey; rain, drizzle, snow and fog move over the
+  window's glass, the cottage and the street; a storm flashes now and then. Serial: `wifi`, `sync`, `weather KIND|real`.
 
 ### 20.3 Music player **[CHANGED: new feature]**
 - Plays **MP3s (128 kbps)** from the SD card through I2S → PCM5102 → headphones.

@@ -27,6 +27,9 @@
 #include "cycle_score.h"
 #include "bestiary.h"
 #include "overlay.h"
+#include "net.h"
+#include "weather_fx.h"
+#include "json.h"
 #include "cycle_score.h"
 #include <vector>
 #include <cstdlib>
@@ -283,7 +286,7 @@ static void testApp() {
 
   // About shows the version and the card; Reset asks first (No is the default), then resets
   openSettings();
-  turn(8);                         // to "About"
+  turn(9);                         // to "About"
   press(BTN_PUSH);
   run(400);
   shot("6f-about");
@@ -1630,6 +1633,170 @@ static void testBestiaryScreens() {
   checkinClearAll();
 }
 
+
+// Wi-Fi, the clock and the weather (spec 20.1, 20.2), with the emulator's pretend networks.
+static int typeSet = 0, typeCur = 0;   // where the password screen's wheel is (it opens on "a")
+static void typeWifi(const char *text) {
+  static const char *const SETS[4] = {"abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789 ",
+                                      "!@#$%^&*()-_=+.,:;?/\\|'\"<>[]{}~`"};
+  int &set = typeSet, &cur = typeCur;
+  for (const char *p = text; *p; p++) {
+    int k = 0, idx = -1;
+    for (; k < 4; k++) { const char *f = strchr(SETS[k], *p); if (f) { idx = (int)(f - SETS[k]); break; } }
+    if (idx < 0) continue;
+    while (set != k) { press(BTN_B); set = (set + 1) % 4; cur = 0; }
+    for (int k = cur; k != idx; k += idx > cur ? 1 : -1) turn(idx > cur ? 1 : -1);   // a click at a time
+    cur = idx;
+    press(BTN_PUSH);
+  }
+}
+
+static void testNet() {
+  // the JSON reader and the clock's way back from seconds
+  const char *doc = "{\"a\":{\"b\":[1,-2.5,\"x\\\"y\"]},\"n\":-3.75,\"s\":\"hi\"}";
+  char str[16];
+  CHECK(jsonNum(jsonAt(jsonKey(jsonKey(doc, "a"), "b"), 0)) == 1);
+  CHECK(jsonFloat(jsonAt(jsonKey(jsonKey(doc, "a"), "b"), 1)) == -2.5 && jsonFloat(jsonKey(doc, "n")) == -3.75);
+  CHECK(jsonStr(jsonAt(jsonKey(jsonKey(doc, "a"), "b"), 2), str, sizeof str) && !strcmp(str, "x\"y"));
+  CHECK(!jsonKey(doc, "zz") && !jsonAt(jsonKey(doc, "s"), 0) && jsonNum(nullptr, 7) == 7);
+  DateTime a = {2028, 2, 29, 23, 59, 58};
+  DateTime b = dtFromSecs(dtSecs(a));
+  CHECK(b.y == 2028 && b.mo == 2 && b.d == 29 && b.h == 23 && b.mi == 59 && b.s == 58);
+  CHECK(weatherKindOf(0) == WX_CLEAR && weatherKindOf(2) == WX_PARTLY && weatherKindOf(45) == WX_FOG);
+  CHECK(weatherKindOf(53) == WX_DRIZZLE && weatherKindOf(81) == WX_RAIN && weatherKindOf(75) == WX_SNOW);
+  CHECK(weatherKindOf(95) == WX_STORM && weatherKindOf(200) == WX_NONE);
+
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emuClearStore();
+  netBegin();
+  DateTime now = {2026, 12, 10, 11, 55, 0};
+  hal_rtc_write(now);
+  CHECK(!netHasWifi() && !netDue(now, true, 0));
+  bool clockSet = true;
+  CHECK(netSync(now, true, clockSet) == SYNC_NOT_SET && !clockSet && emu.wifiConnects == 0);
+  // joining: the wrong password, then the right one; Wi-Fi is off afterwards either way
+  CHECK(!netTryJoin("Ber's Wi-Fi", "nope") && !emu.wifiOn);
+  CHECK(netTryJoin("Ber's Wi-Fi", "tama1234") && !emu.wifiOn);
+  netSetWifi("Ber's Wi-Fi", "tama1234");
+  CHECK(netHasWifi() && !strcmp(netSsid(), "Ber's Wi-Fi") && netDue(now, true, 0));
+  // a sync: Portland (UTC-8), the internet says 20:00:00 UTC, so the clock (5 min slow) is set to noon
+  emu.ntpUtc = (long long)dtSecs(DateTime{2026, 12, 10, 20, 0, 0});
+  emu.httpLog.clear();
+  CHECK(netSync(now, true, clockSet) == SYNC_OK && clockSet && !emu.wifiOn);
+  DateTime r;
+  CHECK(hal_rtc_read(r) && r.h == 12 && r.mi == 0 && r.d == 10);
+  const NetState &ns = netState();
+  CHECK(!strcmp(ns.city, "Portland") && ns.tzOffset == -28800 && ns.lat > 45.5f && ns.lat < 45.53f);
+  CHECK(ns.tempF10 == 473 && ns.wxKind == WX_RAIN && ns.wxCode == 61 && ns.isDay == 1);
+  CHECK(ns.sunriseMin == 7 * 60 + 43 && ns.sunsetMin == 16 * 60 + 28 && ns.lastSync == dtSecs(r));
+  CHECK(emu.httpLog.size() == 2 && emu.httpLog[1].find("latitude=45.520") != std::string::npos &&
+        emu.httpLog[1].find("temperature_unit=fahrenheit") != std::string::npos);
+  CHECK(netWeather(r, true) == WX_RAIN && netWeather(dtFromSecs(dtSecs(r) + 13 * 3600), true) == WX_NONE);
+  CHECK(!netDue(r, true, 0) && netDue(dtFromSecs(dtSecs(r) + 3 * 3600), true, 0));
+  // kept over a restart
+  netBegin();
+  CHECK(netHasWifi() && netState().tempF10 == 473 && !strcmp(netState().city, "Portland"));
+  // a clock that's right isn't touched
+  CHECK(netSync(r, true, clockSet) == SYNC_OK && !clockSet);
+  // trouble: no internet; the network gone
+  emu.http["http://ip-api.com/json"] = "";
+  emu.http["https://api.open-meteo.com/v1/forecast"] = "";
+  CHECK(netSync(r, true, clockSet) == SYNC_NO_WEATHER);   // the old location still gives the clock
+  emu.wifiAps.clear();
+  CHECK(netSync(r, true, clockSet) == SYNC_NO_JOIN && !emu.wifiOn);
+  // no clock yet: try at once, then every 30 minutes
+  netBegin();
+  CHECK(netDue(r, false, 1000));
+  netSync(r, false, clockSet);
+  CHECK(!netDue(r, false, 2000) && netDue(r, false, 1000 + 30 * 60000));
+  netForget();
+  CHECK(!netHasWifi() && !netDue(r, true, 0) && netState().haveWeather);
+
+  // Settings > Wi-Fi: pick the network, type the password with the knob, and it syncs
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emuClearStore();
+  hal_rtc_write(DateTime{2026, 12, 10, 11, 55, 0});
+  emu.ntpUtc = (long long)dtSecs(DateTime{2026, 12, 10, 20, 0, 0});
+  app_setup();
+  onboard();
+  run(500);
+  openScreen(scrSettings);
+  turn(7);
+  run(600);
+  shot("28a-settings-wifi");
+  press(BTN_PUSH);
+  run(300);
+  shot("28b-wifi");
+  press(BTN_PUSH);                 // Network: look around
+  run(300);
+  shot("28c-wifi-list");
+  press(BTN_PUSH);                 // Ber's Wi-Fi
+  CHECK(!strcmp(app_top()->title, "Wi-Fi password"));
+  typeSet = typeCur = 0;
+  typeWifi("tama12");
+  typeWifi("3");
+  press(BTN_A);                    // a slip: delete it
+  typeWifi("34");
+  shot("28d-wifi-password");
+  longPress();                     // join
+  run(300);
+  CHECK(netHasWifi() && !strcmp(netSsid(), "Ber's Wi-Fi") && !strcmp(app_top()->title, "Wi-Fi"));
+  run(1200);
+  DateTime t;
+  CHECK(hal_rtc_read(t) && t.h == 12 && t.mi == 0);
+  shot("28e-wifi-synced");
+  // a wrong password says so and stays
+  press(BTN_PUSH);
+  run(300);
+  press(BTN_PUSH);
+  typeSet = typeCur = 0;
+  typeWifi("wrong");
+  longPress();
+  run(300);
+  CHECK(!strcmp(app_top()->title, "Wi-Fi password"));
+  shot("28f-wifi-wrong");
+  backHome();
+  // with the screen off, it syncs by itself every 3 hours
+  int before = emu.wifiConnects;
+  app_sleep_now();
+  run(2000);
+  CHECK(emu.wifiConnects == before);
+  hal_rtc_write(DateTime{2026, 12, 10, 15, 30, 0});
+  run(2500);
+  CHECK(emu.wifiConnects == before + 1 && !emu.wifiOn);
+  press(BTN_A);                    // wake it again for the tests after
+  run(400);
+  netForget();
+
+  // how each kind of weather looks: the Living Room window, the cottage, the street
+  CHECK(weatherNow() == WX_NONE || weatherNow() == WX_RAIN);
+  const WeatherKind SHOW[] = {WX_CLOUDY, WX_RAIN, WX_SNOW, WX_FOG, WX_STORM};
+  const char *NAME[] = {"cloudy", "rain", "snow", "fog", "storm"};
+  for (int i = 0; i < 5; i++) {
+    weatherForce(SHOW[i]);
+    CHECK(weatherNow() == SHOW[i]);
+    backHome();
+    run(700);
+    char nm[48];
+    snprintf(nm, sizeof nm, "28g-window-%s", NAME[i]);
+    shot(nm);
+    zoom(-1);
+    run(900);
+    snprintf(nm, sizeof nm, "28h-house-%s", NAME[i]);
+    shot(nm);
+    openScreen(scrOutdoor);
+    run(2500);
+    snprintf(nm, sizeof nm, "28i-street-%s", NAME[i]);
+    shot(nm);
+  }
+  weatherForce(-1);
+  backHome();
+}
+
 static void testCheckinLogic() {
   testCheckinLabels();
   emu = EmuState();
@@ -1825,7 +1992,7 @@ static void testCheckinScreens() {
   shot("24k-home-nudge");
   // the Attic: Cycle settings and the history calendar
   openSettings();
-  turn(7); press(BTN_PUSH);
+  turn(8); press(BTN_PUSH);
   shot("24l-attic-cycle");
   press(BTN_PUSH);                    // fertility info on
   CHECK(cycleCfg().fertility == 1);
@@ -2467,6 +2634,7 @@ int main(int argc, char **argv) {
   testCycleScore();
   testBestiary();
   testBestiaryScreens();
+  testNet();
   testCheckinScreens();
   testCarnival();
   testItems();

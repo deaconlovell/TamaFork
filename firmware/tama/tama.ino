@@ -15,6 +15,8 @@
 #include "screens.h"
 #include "market.h"
 #include "items.h"
+#include "net.h"
+#include "weather_fx.h"
 
 static String cmd;
 
@@ -37,6 +39,8 @@ static void help() {
       "  itemsclear                              own nothing again (coins kept)\n"
       "  coins N                                 add N coins (or take, with -N)\n"
       "  long                                    pretend to long-click the knob\n"
+      "  wifi | sync                             the network and weather; sync now\n"
+      "  weather KIND | weather real             show clear partly cloudy fog drizzle rain snow storm\n"
       "  LS                                      list the sprites on the card\n"
       "  state                                   what is on screen, settings, battery\n"
       "  SHOT                                    send the screen as raw pixels (tools/remote/screen.py)");
@@ -153,6 +157,28 @@ static void handle(String s) {
       if (dtValid(t) && hal_rtc_write(t)) { app_time_changed(); Serial.println("[clock] set"); }
       else Serial.println("[clock] not a valid time, or the clock chip didn't answer");
     } else Serial.println("format: time 2026-12-07 14:30:00");
+  } else if (s == "wifi") {
+    const NetState &n = netState();
+    Serial.printf("[net] network %s, %s, %d.%d F, code %d, sunrise %02d:%02d sunset %02d:%02d, UTC%+ld h\n",
+                  netHasWifi() ? netSsid() : "(none)", n.haveLocation ? n.city : "(nowhere yet)", n.tempF10 / 10,
+                  abs(n.tempF10) % 10, n.wxCode, n.sunriseMin / 60, n.sunriseMin % 60, n.sunsetMin / 60, n.sunsetMin % 60,
+                  (long)(n.tzOffset / 3600));
+    Serial.printf("[net] showing: %s\n", weatherName(weatherNow()));
+  } else if (s == "sync") {
+    bool set = false;
+    SyncResult r = netSync(app_now(), app_time_ok(), set);
+    if (set) app_time_changed();
+    Serial.printf("[net] %s%s\n", syncResultText(r), set ? " (clock set)" : "");
+  } else if (s.startsWith("weather ")) {
+    String k = s.substring(8);
+    int found = k == "real" ? -1 : -2;
+    for (int i = 0; i < WX_COUNT && found == -2; i++) {
+      String nm = weatherName((WeatherKind)i);
+      nm.toLowerCase();
+      if (nm.startsWith(k)) found = i;
+    }
+    if (found == -2) Serial.println("weather: clear partly cloudy fog drizzle rain snow storm, or real");
+    else { weatherForce(found); app_dirty(); Serial.printf("[net] showing %s\n", weatherName(weatherNow())); }
   } else Serial.println("unknown command; type help");
 }
 

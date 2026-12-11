@@ -3,6 +3,7 @@
 #include "room_data.h"
 #include "house_data.h"
 #include "market_data.h"
+#include "weather_fx.h"
 #include <string.h>
 
 // ---------------------------------------------------------------- light
@@ -122,9 +123,18 @@ static inline uint16_t pack(int r, int g, int b) {
 }
 static inline int lerp(int a, int b, int t, int n) { return a + (b - a) * t / n; }
 
+// The weather's sky (weather_fx.h: 0 clear, 1 some cloud, 2 grey): part of each cached picture's key.
+static int skyNow = 0;
+static int skyClassNow() { return weatherSky(weatherNow()); }
+
 // The sky seen through the glass at (u, v) of the window picture.
 static uint16_t sky(Light l, int u, int v) {
   int n = ROOM_WIN_H;
+  if (skyNow == 2) {   // grey: no sun, moon or stars
+    if (l == LIGHT_DAY) return pack(lerp(92, 138, v, n), lerp(102, 146, v, n), lerp(122, 164, v, n));
+    if (l == LIGHT_GOLDEN) return pack(lerp(104, 160, v, n), lerp(92, 126, v, n), lerp(116, 132, v, n));
+    return pack(lerp(26, 52, v, n), lerp(30, 56, v, n), lerp(44, 76, v, n));
+  }
   switch (l) {
     case LIGHT_DAY: {
       int du = u - 40, dv = v - 18;  // a small cloud
@@ -199,6 +209,7 @@ static uint16_t decorAt(RoomKind kind, int x, int y, bool &glowing) {
 // Rows y0..y1-1 of the room into the room buffer (a miniature needs only its band).
 // Into dst, whose first row is room row dstY0 (Home and the zoom: the room buffer, from row 0).
 static void compose(Light l, RoomKind kind, int y0, int y1, uint16_t *dst, int dstY0) {
+  skyNow = skyClassNow();
   const LightLook &k = LOOK[l];
   const RoomLook &look = ROOM_LOOKS[kind];
   int wi = look.wall < 0 ? wallpaper : look.wall, fi = look.floor < 0 ? flooring : look.floor;
@@ -261,7 +272,7 @@ static void compose(Light l, RoomKind kind, int y0, int y1, uint16_t *dst, int d
 }
 
 static int roomKey(RoomKind kind, Light l) {
-  return (((kind * 16 + wallpaper) * 16 + flooring) * 4 + l) * 64 + (kind == RK_LIVING ? decorGen : 0);
+  return ((((kind * 16 + wallpaper) * 16 + flooring) * 4 + l) * 64 + (kind == RK_LIVING ? decorGen : 0)) * 3 + skyClassNow();
 }
 
 // A room's buffer, up to date (what is left of it composed now); null if out of memory.
@@ -295,6 +306,16 @@ static bool roomStep(RoomKind kind, Light l) {
   return true;
 }
 
+// The rain or snow on the window, only where the glass shows (not over the curtains or a plant).
+static int fxY0 = 0;
+static RoomKind fxKind = RK_HOME;
+static bool glassOnScreen(int x, int y) {
+  int u = x - WIN_X, v = y - fxY0 - WIN_Y;
+  if (!glassAt(u, v)) return false;
+  bool glowing;
+  return decorAt(fxKind, x, y - fxY0, glowing) == ROOM_WIN_KEY;
+}
+
 static void drawRows(Canvas &g, int y0, Light l, RoomKind kind, int rows) {
   if (l >= LIGHT_COUNT) l = LIGHT_DAY;
   const uint16_t *cache = roomBuf(kind, l);
@@ -304,6 +325,12 @@ static void drawRows(Canvas &g, int y0, Light l, RoomKind kind, int rows) {
   for (int y = 0; y < rows; y++) {
     int sy = y0 + y;
     if (sy >= 0 && sy < H) memcpy(fb + sy * g.width(), cache + y * ROOM_W, ROOM_W * sizeof(uint16_t));
+  }
+  WeatherKind wk = weatherNow();
+  if (wk != WX_NONE && wk != WX_CLEAR && wk != WX_PARTLY && wk != WX_CLOUDY) {
+    fxY0 = y0;
+    fxKind = kind < ROOM_KINDS ? kind : RK_HOME;
+    weatherFx(g, wk, WIN_X, y0 + WIN_Y, ROOM_WIN_W, ROOM_WIN_H, hal_millis(), glassOnScreen, l == LIGHT_NIGHT);
   }
 }
 
@@ -355,6 +382,11 @@ static uint16_t houseSky(Light l, int x, int y, bool cloud, uint16_t c) {
   int r, g, b;
   unpack(c, r, g, b);
   int lum = (r * 3 + g * 6 + b) / 10;   // 0..255
+  if (skyNow == 2) {   // grey weather: the painted sky and clouds washed to grey, no sun, moon or stars
+    if (l == LIGHT_DAY) return pack(90 + lum * 5 / 8, 98 + lum * 5 / 8, 112 + lum * 5 / 8);
+    if (l == LIGHT_GOLDEN) return pack(lerp(120, 185, v, n), lerp(110, 150, v, n), lerp(135, 150, v, n));
+    return pack(lerp(22, 48, v, n) + (cloud ? 10 : 0), lerp(26, 52, v, n) + (cloud ? 10 : 0), lerp(40, 72, v, n) + (cloud ? 12 : 0));
+  }
   switch (l) {
     case LIGHT_DAY: return c;
     case LIGHT_GOLDEN: {
@@ -375,6 +407,13 @@ static uint16_t houseSky(Light l, int x, int y, bool cloud, uint16_t c) {
       return pack(lerp(10, 44, v, n), lerp(14, 56, v, n), lerp(45, 108, v, n));
     }
   }
+}
+
+static bool houseSkyAt(int x, int y) {   // screen (x, y) is sky in the house picture
+  int py = y - HUD_ROW;
+  if (x < 0 || py < 0 || x >= HOUSE_PIC_W || py >= HOUSE_PIC_H) return false;
+  int i = py * HOUSE_PIC_W + x;
+  return ((HOUSE_SKY[i >> 2] >> ((i & 3) * 2)) & 3) != 0;
 }
 
 // Step 0 draws the house and its sky; steps 1..6 put in one room each.
@@ -401,6 +440,7 @@ static void buildHouse(Light l, int shift, int step) {
       }
     return;
   }
+  skyNow = skyClassNow();
   for (int y = 0; y < HOUSE_PIC_H; y++)
     for (int x = 0; x < HOUSE_PIC_W; x++) {
       int i = y * HOUSE_PIC_W + x;
@@ -413,7 +453,7 @@ static void buildHouse(Light l, int shift, int step) {
 }
 
 static int houseKeyFor(Light l, int shift) {
-  return (((wallpaper * 16 + flooring) * 4 + l) * 64 + decorGen) * 1024 + (shift & 1023);  // Home's look shows in its window
+  return ((((wallpaper * 16 + flooring) * 4 + l) * 64 + decorGen) * 1024 + (shift & 1023)) * 3 + skyClassNow();  // Home's look shows in its window
 }
 
 static bool houseBuffers() {
@@ -451,6 +491,9 @@ void houseDraw(Canvas &g, Light l, int shift) {
   if (l >= LIGHT_COUNT) l = LIGHT_DAY;
   if (!readyHouse(l, shift)) return;
   memcpy(g.getFramebuffer() + HUD_ROW * SCREEN_W, house, SCREEN_W * (HINT_ROW - HUD_ROW) * sizeof(uint16_t));
+  WeatherKind wk = weatherNow();   // clouds cross the sky; rain and snow fall in front of it all
+  if (wk == WX_PARTLY || wk == WX_CLOUDY) weatherFx(g, wk, 0, HUD_ROW, SCREEN_W, 120, hal_millis(), houseSkyAt, l == LIGHT_NIGHT);
+  else weatherFx(g, wk, 0, HUD_ROW, SCREEN_W, HINT_ROW - HUD_ROW, hal_millis(), nullptr, l == LIGHT_NIGHT);
 }
 
 // ---------------------------------------------------------------- the zoom

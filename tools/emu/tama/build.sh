@@ -11,7 +11,7 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 SRC="$ROOT/firmware/tama"
 cd "$HERE"
 
-APP="$SRC/app.cpp $SRC/screens.cpp $SRC/ui.cpp $SRC/input.cpp $SRC/clock.cpp $SRC/settings.cpp $SRC/pet.cpp $SRC/sprite.cpp $SRC/habits.cpp $SRC/room.cpp $SRC/checkin.cpp $SRC/checkin_screens.cpp $SRC/wallet.cpp $SRC/games.cpp $SRC/game_maths.cpp $SRC/game_dino.cpp $SRC/game_clock.cpp $SRC/game_sword.cpp $SRC/game_flip.cpp $SRC/game_frog.cpp $SRC/game_train.cpp $SRC/game_shadow.cpp $SRC/game_shape.cpp $SRC/game_cubes.cpp $SRC/items.cpp $SRC/wear.cpp $SRC/market.cpp $SRC/transition.cpp $SRC/cycle_score.cpp $SRC/bestiary.cpp $SRC/bestiary_screens.cpp $SRC/overlay.cpp"
+APP="$SRC/app.cpp $SRC/screens.cpp $SRC/ui.cpp $SRC/input.cpp $SRC/clock.cpp $SRC/settings.cpp $SRC/pet.cpp $SRC/sprite.cpp $SRC/habits.cpp $SRC/room.cpp $SRC/checkin.cpp $SRC/checkin_screens.cpp $SRC/wallet.cpp $SRC/games.cpp $SRC/game_maths.cpp $SRC/game_dino.cpp $SRC/game_clock.cpp $SRC/game_sword.cpp $SRC/game_flip.cpp $SRC/game_frog.cpp $SRC/game_train.cpp $SRC/game_shadow.cpp $SRC/game_shape.cpp $SRC/game_cubes.cpp $SRC/items.cpp $SRC/wear.cpp $SRC/market.cpp $SRC/transition.cpp $SRC/cycle_score.cpp $SRC/bestiary.cpp $SRC/bestiary_screens.cpp $SRC/overlay.cpp $SRC/json.cpp $SRC/net.cpp $SRC/weather_fx.cpp"
 COMMON="-std=c++17 -O1 -Wall -Wno-unused-function -DTAMA_EMU -I$HERE -I$SRC"
 FONT="$ROOT/tools/emu/font.cpp"
 

@@ -20,6 +20,7 @@ int32_t dayNumber(int y, int m, int d);         // days since 2000-01-01 (that d
 #define DAY_START_HOUR 4
 int32_t tamaDay(const DateTime &t);             // dayNumber() of the day t belongs to
 uint32_t dtSecs(const DateTime &t);             // seconds since 2000-01-01 00:00
+DateTime dtFromSecs(uint32_t secs);             // and back
 const char *weekdayName(int wd);                 // "Sun".."Sat"
 const char *monthName(int m);                    // "Jan".."Dec"
 // "14:05" / "2:05 PM" (secs adds ":ss")
