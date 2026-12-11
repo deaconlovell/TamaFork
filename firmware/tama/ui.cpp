@@ -221,10 +221,11 @@ void textCentreOutlined(Canvas &g, int y, int size, uint16_t c, uint16_t outline
 static void keyChip(Canvas &g, int &x, int y, const char *key, const char *label) {
   if (!key || !label) return;
   int cx = x + 6, cy = y + 6;
-  if (!strcmp(key, "turn") || !strcmp(key, "click")) {
+  if (!strcmp(key, "turn") || !strcmp(key, "click") || !strcmp(key, "hold")) {
     g.fillCircle(cx, cy, 6, col::WHITE);
     g.fillCircle(cx, cy, 4, 0x4A69);
     if (!strcmp(key, "turn")) g.fillRect(cx, cy - 6, 1, 4, col::WHITE);  // the knob's notch
+    else if (!strcmp(key, "hold")) g.fillCircle(cx, cy, 3, col::GOLD);   // held down: a gold middle
     else g.fillCircle(cx, cy, 2, col::WHITE);                             // pressed in
   } else {
     g.fillCircle(cx, cy, 6, key[0] == 'A' ? 0xFB6F : 0x7E5F);

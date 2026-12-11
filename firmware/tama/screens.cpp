@@ -2328,246 +2328,482 @@ static void drawNote(Canvas &g, int cx, int cy, int s, uint16_t c) {   // a quav
   g.fillTriangle(cx + s, cy - 6 * s, cx + 5 * s, cy - 2 * s, cx + s, cy - 2 * s, c);
 }
 
-struct NowPlayingScreen : Screen {
-  uint16_t *art = nullptr;
+
+// ---- The jukebox (decisions 99-100): the music is one tall jukebox, after the one in the Library den,
+// and the screen is a camera on it. Up top, the pink and yellow neon arch (the song's name in its amber
+// sunburst) over a glass window with a turntable: the record turns with the album art on its label,
+// and the needle creeps toward the middle as the song goes on; a new song slides the old record out
+// and the next one in. Further down, behind a second window, two columns of title cards to pick from,
+// and an amber readout under them. Holding the knob slides the camera between the two.
+// Bubbles rise up the side tubes while music plays. The frame is drawn once into a buffer and laid
+// over what's behind its windows, so things scrolling past a window's edge are hidden by the frame.
+namespace jb {
+const int TOP = HUD_H, VIEW = HINT_Y - HUD_H;                     // the screen shows VIEW rows of it
+const int PAN = 240, FH = VIEW + PAN;                             // the camera's travel; the whole height
+const int CX = SCREEN_W / 2, CY = 74, RX = 118, RY = 74;          // the arch
+const int GX0 = 36, GX1 = SCREEN_W - 36, GY0 = CY + 8, GY1 = 258; // the glass with the turntable
+const int DIV = 263, DIVH = 18;                                   // the chrome band between the windows
+const int SX0 = 36, SX1 = SCREEN_W - 36, SY0 = 286, SY1 = 474;    // the window with the cards
+const int RO0 = 479, RO1 = 497;                                   // the readout under it
+const uint16_t KEY = 0xF81F;                                      // see-through in the frame
+static uint16_t *frame = nullptr;
+// How far in from the tube's outer edge (x, y) is, in pixels; below 0 outside the jukebox.
+static float depth(int x, int y) {
+  if (y >= CY) return x < CX ? x - (CX - RX) : (CX + RX) - x;
+  float dx = x - CX, dy = y - CY;
+  if (dx * dx / (RX * RX) + dy * dy / (RY * RY) > 1) return -1;
+  float lo = 0, hi = RY;
+  for (int i = 0; i < 12; i++) {
+    float m = (lo + hi) / 2, a = RX - m, b = RY - m;
+    if (b > 0 && dx * dx / (a * a) + dy * dy / (b * b) <= 1) lo = m; else hi = m;
+  }
+  return lo;
+}
+static uint16_t tube(int d) {   // across the two tubes: ink, pink, ink, yellow, ink
+  static const uint8_t C[27][3] = {
+      {0, 0, 0}, {0, 0, 0}, {190, 30, 100}, {190, 30, 100}, {240, 80, 155}, {240, 80, 155}, {255, 190, 225},
+      {255, 235, 245}, {250, 120, 180}, {250, 110, 175}, {240, 80, 155}, {200, 40, 110}, {190, 30, 100},
+      {0, 0, 0}, {0, 0, 0}, {215, 150, 40}, {240, 190, 70}, {255, 225, 110}, {255, 250, 215}, {255, 240, 160},
+      {255, 215, 90}, {245, 195, 70}, {225, 160, 45}, {210, 140, 35}, {200, 130, 30}, {0, 0, 0}, {0, 0, 0}};
+  if (d < 0) d = 0;
+  if (d > 26) d = 26;
+  return rgb565(C[d][0], C[d][1], C[d][2]);
+}
+static uint16_t chrome(int y) {
+  static const uint8_t C[5][3] = {{20, 16, 30}, {240, 240, 252}, {205, 200, 228}, {155, 150, 185}, {110, 104, 140}};
+  int k = ((y % 5) + 5) % 5;
+  return rgb565(C[k][0], C[k][1], C[k][2]);
+}
+// How far outside the rectangle (x, y) is (0 inside), counting the larger of the two directions.
+static int outside(int x, int y, int x0, int y0, int x1, int y1) {
+  int ox = x < x0 ? x0 - x : x >= x1 ? x - x1 + 1 : 0, oy = y < y0 ? y0 - y : y >= y1 ? y - y1 + 1 : 0;
+  return ox > oy ? ox : oy;
+}
+static void build() {
+  frame = (uint16_t *)hal_big_alloc(SCREEN_W * FH * 2);
+  if (!frame) return;
+  const uint16_t BODY = rgb565(92, 28, 52), BODY_DK = rgb565(70, 20, 40);
+  for (int y = 0; y < FH; y++)
+    for (int x = 0; x < SCREEN_W; x++) {
+      float df = depth(x, y);
+      int d = (int)df;
+      uint16_t c;
+      bool band = (y >= CY - 3 && y < CY + 12) || (y >= DIV && y < DIV + DIVH) || y >= FH - 13;
+      if (df < 0) c = KEY;
+      else if (d <= 26) c = band ? (d < 2 ? INK : chrome(y)) : tube(d);
+      else if (outside(x, y, GX0, GY0, GX1, GY1) == 0 || outside(x, y, SX0, SY0, SX1, SY1) == 0) c = KEY;   // the windows
+      else {
+        int o = y < (GY1 + SY0) / 2 ? outside(x, y, GX0, GY0, GX1, GY1) : outside(x, y, SX0, SY0, SX1, SY1);
+        int r = outside(x, y, SX0, RO0, SX1, RO1);
+        if (o >= 1 && o <= 4) c = o == 4 ? INK : chrome(o == 1 ? 3 : o == 2 ? 1 : 2);   // a window's chrome rim
+        else if (r == 0) c = rgb565(28, 16, 22);                                          // the readout's dark face
+        else if (r <= 2) c = r == 2 ? INK : chrome(3);
+        else if (y >= DIV && y < DIV + DIVH) c = chrome(y);                               // the band across
+        else if (y < GY0) {   // the sunburst over the glass
+          float a = atan2f((float)(y - GY0), (float)(x - CX));
+          int k = (int)((a + 3.1416f) * 14 / 3.1416f);
+          c = k & 1 ? rgb565(255, 196, 80) : rgb565(250, 160, 60);
+          if (df < 30) c = rgb565(200, 110, 40);
+        } else c = (x * 7 + y / 3) % 23 == 0 ? BODY_DK : BODY;
+      }
+      frame[y * SCREEN_W + x] = c;
+    }
+}
+// A window's dark glass, with a few slanting glints (frame rows y0..y1, camera at cam).
+static void glass(Canvas &g, int cam, int x0, int y0, int x1, int y1) {
+  uint16_t *fb = g.getFramebuffer();
+  const uint16_t DARK = rgb565(22, 22, 38), GLINT = rgb565(34, 36, 58);
+  for (int fy = y0; fy < y1; fy++) {
+    int sy = TOP + fy - cam;
+    if (sy < TOP || sy >= HINT_Y) continue;
+    for (int x = x0; x < x1; x++) fb[sy * SCREEN_W + x] = ((x + fy) % 70) < 7 || ((x + fy) % 70) == 10 ? GLINT : DARK;
+  }
+}
+// The frame over everything (the rows the camera sees), and the bubbles in the tubes.
+static void over(Canvas &g, int cam) {
+  if (!frame) build();
+  uint16_t *fb = g.getFramebuffer();
+  if (frame)
+    for (int y = 0; y < VIEW; y++) {
+      const uint16_t *src = frame + (y + cam) * SCREEN_W;
+      uint16_t *dst = fb + (TOP + y) * SCREEN_W;
+      for (int x = 0; x < SCREEN_W; x++) if (src[x] != KEY) dst[x] = src[x];
+    }
+  if (playerPlaying()) {   // bubbles rise in the four tubes
+    uint32_t t = hal_millis();
+    const int y0 = CY + 12, run = FH - 13 - y0 - 6;
+    for (int k = 0; k < 4; k++) {
+      int d = k % 2 ? 19 : 8, x = k < 2 ? CX - RX + d : CX + RX - d;
+      for (int b = 0; b < 6; b++) {
+        int fy = FH - 16 - (int)((t / 28 + b * run / 6 + k * 23) % run);
+        if ((fy >= DIV - 1 && fy < DIV + DIVH + 2)) continue;   // behind the chrome band
+        int sy = TOP + fy - cam;
+        if (sy < TOP + 2 || sy >= HINT_Y - 2) continue;
+        g.fillCircle(x, sy, 2, k % 2 ? rgb565(255, 255, 230) : rgb565(255, 225, 245));
+        g.drawPixel(x - 1, sy - 1, col::WHITE);
+      }
+    }
+  }
+}
+}  // namespace jb
+
+struct JukeboxScreen : Screen {
+  enum Level : uint8_t { L_MAIN, L_LISTS, L_SONGS };
+  enum MainItem : uint8_t { M_LISTS, M_SONGS, M_EXIT, M_COUNT };
+  Level level = L_MAIN;
+  int sel = 0, list = 0, allList = -1;
+  int selAt[3] = {0, 0, 0};      // where each level was left
+  bool have = false;
+  FastTurn fast;
+  // the camera: 0 = the turntable, PAN = the cards
+  float cam = 0, camTo = 0;
+  float scroll = 0;              // the cards' scroll, in pixels
+  uint32_t lastT = 0;
+  // the record: its art, the one before (sliding out), and the slide
+  uint16_t *art = nullptr, *oldArt = nullptr;
+  bool haveArt = false, haveOld = false;
   char artFor[24] = "";
-  bool haveArt = false;
-  uint32_t lastSec = 0xFFFFFFFF, volShownAt = 0;
-  NowPlayingScreen() : Screen("Now playing") {}
+  uint32_t slideAt = 0;          // when a record change began (0: none)
+  float spin = 0;                // the label's turn, in radians
+  uint32_t volShownAt = 0, bAt = 0;
+  bool bWaiting = false;         // B was pressed once: a second press soon means "previous"
+  static const int CARD_H = 34, CARD_W = 82, COLS = 2, SLIDE_MS = 900, DOUBLE_MS = 350;
+
+  JukeboxScreen() : Screen("Music") {}
   int houseRoom() const override { return R_LIBRARY; }
-  int backdropDim() const override { return 190; }
+  int backdropDim() const override { return 120; }
   bool zoomable() const override { return false; }
-  void enter() override { lastSec = 0xFFFFFFFF; volShownAt = 0; }
+  bool picking() const { return camTo > 0; }
+
+  int count() const {
+    if (level == L_MAIN) return M_COUNT;
+    if (level == L_LISTS) return musicPlaylistCount() - (allList >= 0 ? 1 : 0);
+    return musicSongCount() + 2;   // Play all, Shuffle, then the songs
+  }
+  void go(Level l, int s) { level = l; sel = s; scroll = target(); }
+  void enter() override {
+    have = musicLoad();
+    allList = -1;
+    for (int i = 0; i < musicPlaylistCount(); i++) if (!strcmp(musicPlaylist(i).slug, "*all")) allList = i;
+    level = L_MAIN;
+    sel = 0;
+    scroll = 0;
+    cam = camTo = playerActive() ? 0 : jb::PAN;   // playing: the record; otherwise the cards
+    lastT = 0;
+    volShownAt = 0;
+    bWaiting = false;
+  }
+  void slideTo(bool down) { camTo = down ? jb::PAN : 0; }
+  int listAt(int i) const { return allList >= 0 && i >= allList ? i + 1 : i; }   // the Playlists level skips "All songs"
+  void open() {   // a click on a card
+    if (level == L_MAIN) {
+      if (sel == M_LISTS) { selAt[L_MAIN] = sel; go(L_LISTS, selAt[L_LISTS]); }
+      else if (sel == M_SONGS && allList >= 0) { selAt[L_MAIN] = sel; list = allList; musicOpen(list); go(L_SONGS, 0); }
+      else if (sel == M_EXIT) app_pop();
+      return;
+    }
+    if (level == L_LISTS) { selAt[L_LISTS] = sel; list = listAt(sel); musicOpen(list); go(L_SONGS, 0); return; }
+    if (sel == 0) playerStart(list, 0, false);
+    else if (sel == 1) playerStart(list, -1, true);
+    else playerStart(list, sel - 2, false);
+    slideTo(false);   // something specific was picked: up to the record
+  }
+  void back() {
+    if (level == L_SONGS) go(list == allList ? L_MAIN : L_LISTS, list == allList ? selAt[L_MAIN] : selAt[L_LISTS]);
+    else if (level == L_LISTS) go(L_MAIN, selAt[L_MAIN]);
+    else if (playerActive()) slideTo(false);   // the top of the cards: up to the record,
+    else app_pop();                             // or, with nothing to go back to, out to the Library
+  }
   bool event(Ev e) override {
-    if (!playerActive()) { if (e == EV_A || e == EV_CLICK) app_pop(); return true; }
-    if (e == EV_CW || e == EV_CCW) { playerSetVolume(playerVolume() + (e == EV_CW ? 1 : -1)); volShownAt = hal_millis() | 1; return true; }
-    if (e == EV_CLICK) { playerToggle(); return true; }
-    if (e == EV_B) { playerNext(); return true; }
-    if (e == EV_LONG_CLICK) { playerPrev(); return true; }
-    if (e == EV_A) { app_pop(); return true; }
+    if (e == EV_LONG_CLICK) { if (picking() || playerActive()) slideTo(!picking()); return true; }
+    if (!picking()) {   // the record
+      if (e == EV_CW || e == EV_CCW) { playerSetVolume(playerVolume() + (e == EV_CW ? 1 : -1)); volShownAt = hal_millis() | 1; return true; }
+      if (e == EV_CLICK) { playerToggle(); return true; }
+      if (e == EV_B) {
+        if (bWaiting && hal_millis() - bAt < DOUBLE_MS) { bWaiting = false; playerPrev(); }
+        else { bWaiting = true; bAt = hal_millis(); }
+        return true;
+      }
+      if (e == EV_A) { slideTo(true); return true; }
+      return true;
+    }
+    int n = count();   // the cards
+    if ((e == EV_CW || e == EV_CCW) && n) {
+      int s = sel + fast.step(e);
+      sel = s < 0 ? (sel == 0 ? n - 1 : 0) : s >= n ? (sel == n - 1 ? 0 : n - 1) : s;
+      return true;
+    }
+    if (e == EV_CLICK && n) { open(); return true; }
+    if (e == EV_A) { back(); return true; }
+    return true;
+  }
+  // the cards' scroll that keeps the picked one's row in view
+  int target() const {
+    int rows = (count() + COLS - 1) / COLS, view = jb::SY1 - jb::SY0 - 8;
+    int maxS = rows * CARD_H - view;
+    if (maxS <= 0) return 0;
+    int t = (sel / COLS) * CARD_H + CARD_H / 2 - view / 2;
+    return t < 0 ? 0 : t > maxS ? maxS : t;
+  }
+  static bool ease(float &v, float to, float k) {   // moves v toward to; true while it moves
+    float d = to - v;
+    if (d > -0.5f && d < 0.5f) { if (v != to) { v = to; return true; } return false; }
+    v += d * (k > 1 ? 1 : k);
     return true;
   }
   bool animate(uint32_t now) override {
-    const Song *s = playerSong();
+    uint32_t dt = lastT ? now - lastT : 16;
+    lastT = now;
     bool r = false;
-    if (s && strcmp(s->id, artFor)) {   // a new song: its album art
-      snprintf(artFor, sizeof artFor, "%s", s->id);
+    if (bWaiting && now - bAt >= DOUBLE_MS) { bWaiting = false; playerNext(); r = true; }   // one press: next
+    if (count() == 0 && sel) sel = 0;
+    r |= ease(cam, camTo, dt / 90.0f);
+    r |= ease(scroll, (float)target(), dt / 70.0f);
+    const Song *s = playerSong();
+    const char *id = s ? s->id : "";
+    if (strcmp(id, artFor)) {   // a new song: the old record slides out, the new one in
       if (!art) art = (uint16_t *)hal_big_alloc(120 * 120 * 2);
-      haveArt = art && musicArt(s->id, art);
+      if (!oldArt) oldArt = (uint16_t *)hal_big_alloc(120 * 120 * 2);
+      bool had = artFor[0] != 0;
+      if (had && art && oldArt) { memcpy(oldArt, art, 120 * 120 * 2); haveOld = haveArt; }
+      snprintf(artFor, sizeof artFor, "%s", id);
+      haveArt = s && art && musicArt(s->id, art);
+      slideAt = had && s ? (now | 1) : 0;
       r = true;
     }
-    uint32_t sec = playerPosMs() / 1000;
-    if (sec != lastSec) { lastSec = sec; r = true; }
+    if (slideAt && now - slideAt > (uint32_t)SLIDE_MS) { slideAt = 0; r = true; }
     if (volShownAt && now - volShownAt > 1500) { volShownAt = 0; r = true; }
-    static uint32_t lastBob;
-    if (playerPlaying() && now - lastBob > 200) { lastBob = now; r = true; }   // the notes bob
+    static uint32_t lastFrame;
+    if (playerPlaying()) {   // 33 1/3 turns a minute; drawn about 12 times a second up top
+      spin += dt * (2 * 3.14159f * 33.3f / 60000.0f);
+      if (spin > 6.2832f) spin -= 6.2832f;
+      if (now - lastFrame > (cam < jb::PAN / 2 ? 80u : 200u)) { lastFrame = now; r = true; }
+    }
+    if (slideAt) r = true;
     return r;
   }
-  void draw(Canvas &g) override {
-    if (!app_backdrop()) drawBackdrop(g, R_LIBRARY, backdropDim());
+
+  // ---- the turntable
+  void record(Canvas &g, int cx, int cy, const uint16_t *a, bool hasArt, float turn) {
+    const int R = 66, LR = 30;
+    g.fillCircle(cx, cy, R + 2, INK);
+    g.fillCircle(cx, cy, R, rgb565(26, 22, 32));
+    for (int r = LR + 6; r < R - 2; r += 5) g.drawCircle(cx, cy, r, rgb565(48, 42, 58));
+    g.drawCircle(cx, cy, R - 1, rgb565(70, 62, 84));
+    // the shine on the vinyl stays put while it turns
+    for (int k = 0; k < 2; k++)
+      for (float t = 3.6f; t < 4.4f; t += 0.02f) {
+        int rr = LR + 12 + k * 14;
+        g.drawPixel(cx + (int)(rr * cosf(t)), cy + (int)(rr * sinf(t)), rgb565(110, 100, 130));
+      }
+    // the label: the album art, turning
+    uint16_t *fb = g.getFramebuffer();
+    float cs = cosf(-turn), sn = sinf(-turn);
+    for (int v = -LR; v <= LR; v++) {
+      int sy = cy + v;
+      if (sy < jb::TOP || sy >= HINT_Y) continue;
+      for (int u = -LR; u <= LR; u++) {
+        int d2 = u * u + v * v;
+        if (d2 > LR * LR) continue;
+        int sx = cx + u;
+        if (sx < 0 || sx >= SCREEN_W) continue;
+        uint16_t c;
+        if (d2 <= 4) c = INK;   // the spindle
+        else if (d2 > (LR - 1) * (LR - 1)) c = rgb565(200, 190, 210);
+        else {
+          float ru = u * cs - v * sn, rv = u * sn + v * cs;
+          if (hasArt) {
+            int ax = 60 + (int)(ru * 60 / LR), ay = 60 + (int)(rv * 60 / LR);
+            if (ax < 0) ax = 0; if (ax > 119) ax = 119; if (ay < 0) ay = 0; if (ay > 119) ay = 119;
+            c = a[ay * 120 + ax];
+          } else c = (rv < -LR / 2 && ru > -4 && ru < 4) ? col::CREAM : rgb565(240, 110, 165);   // pink, with a mark to see it turn
+        }
+        fb[sy * SCREEN_W + sx] = c;
+      }
+    }
+  }
+  // Where the needle sits for a groove r from the middle (the arm swings from its pivot).
+  static void needleAt(float r, int cx, int cy, int px, int py, int L, int &nx, int &ny) {
+    float dx = cx - px, dy = cy - py, d = sqrtf(dx * dx + dy * dy);
+    float a = (d * d + L * L - r * r) / (2 * d), h2 = L * L - a * a, h = h2 > 0 ? sqrtf(h2) : 0;
+    float ux = dx / d, uy = dy / d;
+    nx = px + (int)(a * ux + h * uy);   // the meeting point on the record's lower right
+    ny = py + (int)(a * uy - h * ux);
+  }
+  void arm(Canvas &g, int px, int py, int nx, int ny) {
+    float dx = nx - px, dy = ny - py, d = sqrtf(dx * dx + dy * dy);
+    int bx = px - (int)(dx / d * 12), by = py - (int)(dy / d * 12);   // the counterweight behind the pivot
+    g.fillCircle(bx, by, 5, INK);
+    g.fillCircle(bx, by, 4, rgb565(120, 115, 150));
+    for (int o = -2; o <= 2; o++) { g.drawLine(px + o, py, nx + o, ny, INK); g.drawLine(px, py + o, nx, ny + o, INK); }
+    for (int o = -1; o <= 1; o++) g.drawLine(px + o, py, nx + o, ny, rgb565(215, 212, 235));
+    g.drawLine(px, py - 1, nx, ny - 1, col::WHITE);
+    g.fillRect(nx - 4, ny - 3, 9, 7, INK);   // the head
+    g.fillRect(nx - 3, ny - 2, 7, 5, rgb565(240, 90, 160));
+    g.fillCircle(px, py, 9, INK);   // the pivot
+    g.fillCircle(px, py, 7, rgb565(205, 200, 228));
+    g.fillCircle(px - 2, py - 2, 2, col::WHITE);
+  }
+  void turntable(Canvas &g, int c) {
     const Song *s = playerSong();
-    if (!s) {
-      textCentreOutlined(g, 140, 1, col::CREAM, INK, playerError()[0] ? playerError() : "Nothing playing");
-      drawKeys(g, "A", "back");
-      return;
-    }
-    // the album art in a frame (a record when there's none)
-    const int AX = (SCREEN_W - 120) / 2, AY = HUD_H + 14;
-    g.fillRect(AX - 1, AY + 3, 126, 126, rgb565(20, 10, 24));
-    g.fillRect(AX - 4, AY - 4, 128, 128, INK);
-    g.fillRect(AX - 3, AY - 3, 126, 126, col::CREAM);
-    if (haveArt) {
-      uint16_t *fb = g.getFramebuffer();
-      for (int y = 0; y < 120; y++) memcpy(fb + (AY + y) * SCREEN_W + AX, art + y * 120, 240);
-    }
+    int ox = 0, oy = jb::TOP - c;   // frame to screen
+    int RCX = 106, RCY = jb::GY0 + 78, PX = 186, PY = jb::GY0 + 20, L = 96;
+    uint32_t now = hal_millis();
+    // the record (or two, while one slides out and the next in)
+    if (slideAt) {
+      float t = (now - slideAt) / (float)SLIDE_MS;
+      if (t > 1) t = 1;
+      if (t < 0.5f) { float k = t * 2; record(g, RCX + ox - (int)(k * k * 190), RCY + oy, oldArt, haveOld, spin); }
+      else { float k = 1 - (t - 0.5f) * 2; record(g, RCX + ox + (int)(k * k * 190), RCY + oy, art, haveArt, spin); }
+    } else if (s) record(g, RCX + ox, RCY + oy, art, haveArt, spin);
+    else record(g, RCX + ox, RCY + oy, nullptr, false, 0);
+    // the arm: at rest while nothing plays or a record changes; else on the groove for how far in it is
+    int nx, ny;
+    if (!s || slideAt) { nx = PX + 6; ny = PY + L - 4; }
     else {
-      g.fillRect(AX, AY, 120, 120, rgb565(240, 120, 170));
-      g.fillCircle(AX + 60, AY + 60, 52, rgb565(30, 24, 34));
-      for (int r = 20; r < 52; r += 7) g.drawCircle(AX + 60, AY + 60, r, rgb565(60, 52, 66));
-      g.fillCircle(AX + 60, AY + 60, 16, col::GOLD);
-      g.fillCircle(AX + 60, AY + 60, 3, INK);
+      uint32_t pos = playerPosMs() / 1000, len = s->secs ? s->secs : 1;
+      float k = pos >= len ? 1 : (float)pos / len;
+      needleAt(62 - k * 29, RCX, RCY, PX, PY, L, nx, ny);
     }
-    // the song
-    char t[64];
-    int y = AY + 134;
-    fitText(t, sizeof t, s->title, SCREEN_W - 20, 2);
-    if (textW(t, 2) > SCREEN_W - 20 || strstr(t, "..")) { fitText(t, sizeof t, s->title, SCREEN_W - 16, 1); textCentreOutlined(g, y + 4, 1, col::WHITE, INK, t); }
-    else textCentreOutlined(g, y, 2, col::WHITE, INK, t);
-    fitText(t, sizeof t, s->artist, SCREEN_W - 16, 1);
-    textCentreOutlined(g, y + 22, 1, col::GOLD, INK, t);
-    char where[64], pl[40];
-    fitText(pl, sizeof pl, playerPlaylistName(), 130, 1);
-    snprintf(where, sizeof where, "%s  %d of %d%s", pl, playerIndex() + 1, playerCount(), playerShuffle() ? "  shuffle" : "");
-    textCentreOutlined(g, y + 36, 1, rgb565(230, 200, 230), INK, where);
-    // the time along the song
-    uint32_t pos = playerPosMs() / 1000, len = s->secs;
-    int by = y + 54, bx = 44, bw = SCREEN_W - 88;
-    g.fillRoundRect(bx - 1, by - 1, bw + 2, 8, 4, INK);
-    g.fillRoundRect(bx, by, bw, 6, 3, rgb565(90, 60, 90));
-    int fw = len ? (int)((uint64_t)bw * (pos < len ? pos : len) / len) : 0;
-    if (fw > 0) g.fillRoundRect(bx, by, fw < 6 ? 6 : fw, 6, 3, col::GOLD);
-    char a[12], b[12];
-    fmtTime(a, sizeof a, pos);
-    fmtTime(b, sizeof b, len);
-    textOutlined(g, 8, by - 1, 1, col::CREAM, INK, a);
-    textOutlined(g, SCREEN_W - 8 - textW(b, 1), by - 1, 1, col::CREAM, INK, b);
-    // paused, or the volume while it's being turned
-    int cy = by + 22;
+    arm(g, PX + ox, PY + oy, nx + ox, ny + oy);
+    // under it: the time, the volume while it's turned, or Paused
+    int by = jb::GY1 - 16 + oy, bx = jb::GX0 + 10, bw = jb::GX1 - jb::GX0 - 20;
     if (volShownAt) {
       int v = playerVolume();
-      for (int i = 0; i < VOLUME_MAX; i++) {
-        int h = 3 + i / 2, x = SCREEN_W / 2 - VOLUME_MAX * 4 + i * 8;
-        g.fillRect(x, cy + 6 - h, 6, h, i < v ? col::GOLD : rgb565(90, 60, 90));
+      for (int k = 0; k < VOLUME_MAX; k++) {
+        int x = SCREEN_W / 2 - VOLUME_MAX * 7 / 2 + k * 7 + 3;
+        g.fillCircle(x, by + 3, 3, INK);
+        g.fillCircle(x, by + 3, 2, k < v ? (k < VOLUME_MAX * 3 / 4 ? rgb565(255, 210, 80) : rgb565(255, 90, 160)) : rgb565(70, 50, 80));
       }
-      snprintf(t, sizeof t, "Volume %d", v);
-      textCentreOutlined(g, cy + 10, 1, col::CREAM, INK, t);
-    } else if (!playerPlaying()) {
-      g.fillRect(SCREEN_W / 2 - 8, cy - 4, 6, 16, col::CREAM);
-      g.fillRect(SCREEN_W / 2 + 2, cy - 4, 6, 16, col::CREAM);
-      textCentreOutlined(g, cy + 16, 1, col::CREAM, INK, "Paused");
-    } else {
-      for (int k = 0; k < 3; k++) drawNote(g, SCREEN_W / 2 - 24 + k * 24, cy + 2 + (int)(3 * sinf(hal_millis() / 300.0f + k)), 1, col::GOLD);
+    } else if (s) {
+      uint32_t pos = playerPosMs() / 1000, len = s->secs;
+      char a[12], b[12];
+      fmtTime(a, sizeof a, pos);
+      fmtTime(b, sizeof b, len);
+      int tw = textW(a, 1) + 6, mw = textW(b, 1) + 6;
+      textOutlined(g, bx, by - 1, 1, col::CREAM, INK, a);
+      textOutlined(g, bx + bw - textW(b, 1), by - 1, 1, col::CREAM, INK, b);
+      int x0 = bx + tw, w = bw - tw - mw;
+      g.fillRoundRect(x0 - 1, by, w + 2, 7, 3, INK);
+      g.fillRoundRect(x0, by + 1, w, 5, 2, rgb565(70, 40, 70));
+      int fw = len ? (int)((uint64_t)w * (pos < len ? pos : len) / len) : 0;
+      if (fw > 0) g.fillRoundRect(x0, by + 1, fw < 5 ? 5 : fw, 5, 2, rgb565(255, 90, 180));
+      if (!playerPlaying()) textCentreOutlined(g, jb::GY0 + 6 + oy, 1, col::CREAM, INK, "Paused");
     }
-    drawKeys(g, "click", playerPlaying() ? "pause" : "play", "turn", "volume", "B", "next", "A", "back");
   }
-} nowPlayingScreen;
 
-struct SongsScreen : Screen {
-  int list = 0, sel = 0;
-  FastTurn fast;
-  WoodSign sign{0, 34, 0};
-  char head[24];
-  SongsScreen() : Screen("Songs") {}
-  int houseRoom() const override { return R_LIBRARY; }
-  int backdropDim() const override { return 120; }
-  void open(int i) { list = i; }
-  void enter() override {
-    musicOpen(list);
-    sel = 0;
-    sign.rows = musicSongCount() + 2;
-    sign.reset();
-    fitText(head, sizeof head, musicPlaylist(list).name, WoodSign::BW - 16, 2);
+  // ---- the cards
+  void card(Canvas &g, int x, int y, int i, bool on, bool lit, const char *l1, const char *l2) {
+    const int w = CARD_W, h = CARD_H;
+    uint16_t face = on ? rgb565(255, 236, 140) : rgb565(255, 246, 226), stripe = lit ? rgb565(250, 170, 40) : on ? rgb565(250, 120, 60) : rgb565(240, 90, 150);
+    g.fillRect(x, y + 1, w, h - 2, INK);
+    g.fillRect(x + 1, y + 2, w - 2, h - 4, face);
+    g.fillRect(x + 1, y + 2, w - 2, 2, stripe);
+    g.fillRect(x + 1, y + h - 4, w - 2, 2, stripe);
+    // a red edge down the left, like a jukebox's song cards
+    g.fillRect(x + 1, y + 4, 4, h - 8, on ? rgb565(220, 40, 60) : rgb565(190, 30, 50));
+    char t[48];
+    int tx = x + 8, tw = w - 11;
+    fitText(t, sizeof t, l1, tw, 1);
+    textAt(g, tx, y + 7, 1, INK, t);
+    if (l2) { fitText(t, sizeof t, l2, tw, 1); textAt(g, tx, y + 19, 1, rgb565(150, 40, 70), t); }
   }
-  bool event(Ev e) override {
-    int rows = sign.rows;
-    if (e == EV_CW || e == EV_CCW) {
-      int s = sel + fast.step(e);
-      sel = s < 0 ? (sel == 0 ? rows - 1 : 0) : s >= rows ? (sel == rows - 1 ? 0 : rows - 1) : s;
-      return true;
+  void cardText(int i, char *l1, int n1, char *l2, int n2, bool &lit) const {
+    lit = false;
+    l2[0] = 0;
+    if (level == L_MAIN) {
+      static const char *const T[M_COUNT] = {"Playlists", "All songs", "Exit"};
+      snprintf(l1, n1, "%s", T[i]);
+      if (i == M_LISTS) snprintf(l2, n2, "%d lists", musicPlaylistCount() - (allList >= 0 ? 1 : 0));
+      else if (i == M_SONGS) snprintf(l2, n2, "%d songs", allList >= 0 ? musicPlaylist(allList).count : 0);
+      else snprintf(l2, n2, "to the Library");
+      return;
     }
-    if (e == EV_CLICK) {
-      if (sel == 0) playerStart(list, 0, false);
-      else if (sel == 1) playerStart(list, -1, true);
-      else playerStart(list, sel - 2, playerShuffle() && false);
-      app_push(&nowPlayingScreen);
-      return true;
+    if (level == L_LISTS) {
+      const Playlist &p = musicPlaylist(listAt(i));
+      snprintf(l1, n1, "%s", p.name);
+      snprintf(l2, n2, "%d song%s", p.count, p.count == 1 ? "" : "s");
+      lit = playerActive() && !strcmp(playerPlaylistName(), p.name);
+      return;
     }
-    if (e == EV_B) { playerStart(list, -1, true); app_push(&nowPlayingScreen); return true; }
-    if (e == EV_A) { app_pop(); return true; }
-    return false;
-  }
-  bool animate(uint32_t now) override { return sign.animate(now, sel); }
-  void draw(Canvas &g) override {
-    if (!app_backdrop()) drawBackdrop(g, R_LIBRARY, backdropDim());
-    char sub[32];
-    snprintf(sub, sizeof sub, "%d song%s", musicSongCount(), musicSongCount() == 1 ? "" : "s");
-    int y = sign.begin(g, head, sub);
-    const int R = sign.rowH;
+    if (i == 0) { snprintf(l1, n1, "Play all"); snprintf(l2, n2, "%d song%s", musicSongCount(), musicSongCount() == 1 ? "" : "s"); return; }
+    if (i == 1) { snprintf(l1, n1, "Shuffle"); snprintf(l2, n2, "any order"); return; }
+    const Song &s = musicSong(i - 2);
+    snprintf(l1, n1, "%s", s.title);
+    snprintf(l2, n2, "%s", s.artist);
     const Song *now = playerSong();
-    for (int i = 0; i < sign.rows; i++, y += R) {
-      if (y + R < HUD_H || y > HINT_Y) continue;   // only what's on screen
-      if (i == 0) { sign.row(g, y, i, sel == i, false, "Play", ">"); continue; }
-      if (i == 1) { sign.row(g, y, i, sel == i, false, "Shuffle", ">"); continue; }
-      const Song &s = musicSong(i - 2);
-      WoodSign::plank(g, y, R, i, sel == i);
-      char t[64], d[12];
-      fmtTime(d, sizeof d, s.secs);
-      bool playingThis = now && !strcmp(now->id, s.id);
-      int lx = WoodSign::BX + (playingThis ? 26 : 12);
-      if (playingThis) drawNote(g, WoodSign::BX + 15, y + 15, 1, col::GOLD);
-      fitText(t, sizeof t, s.title, WoodSign::BX + WoodSign::BW - 16 - textW(d, 1) - 8 - lx, 1);
-      textOutlined(g, lx, y + 6, 1, sel == i ? col::WHITE : col::CREAM, WoodSign::ink(), t);
-      fitText(t, sizeof t, s.artist, WoodSign::BX + WoodSign::BW - 14 - lx, 1);
-      textAt(g, lx, y + 20, 1, rgb565(112, 62, 26), t);
-      textOutlined(g, WoodSign::BX + WoodSign::BW - 13 - textW(d, 1), y + 6, 1, col::WHITE, WoodSign::ink(), d);
-      if (sel == i) {
-        int px = 3, py = y + R / 2;
-        g.fillTriangle(px - 1, py - 9, px - 1, py + 9, px + 11, py, INK);
-        g.fillTriangle(px + 1, py - 6, px + 1, py + 6, px + 8, py, col::WHITE);
-        g.drawRect(WoodSign::BX + 1, y, WoodSign::BW - 2, R, col::GOLD);
-      }
-    }
-    if (y < HINT_Y) sign.foot(g, y, nullptr, nullptr);   // more board, off the bottom
-    drawKeys(g, "turn", "move", "click", "play", "B", "shuffle", "A", "back");
+    lit = now && !strcmp(now->id, s.id);
   }
-} songsScreen;
+  const char *levelName() const {
+    if (level == L_MAIN) return "Pick a song";
+    if (level == L_LISTS) return "Playlists";
+    return musicPlaylist(list).name;
+  }
+  void cards(Canvas &g, int c) {
+    int n = count(), y0 = jb::SY0 + 4 - (int)(scroll + 0.5f) + jb::TOP - c;
+    char l1[64], l2[64];
+    for (int i = 0; i < n; i++) {
+      int y = y0 + (i / COLS) * CARD_H;
+      if (y + CARD_H < jb::TOP + jb::SY0 - c || y > jb::TOP + jb::SY1 - c) continue;   // only what's in the window
+      if (y + CARD_H < jb::TOP || y > HINT_Y) continue;
+      bool lit;
+      cardText(i, l1, sizeof l1, l2, sizeof l2, lit);
+      card(g, jb::SX0 + 1 + (i % COLS) * (CARD_W + 4), y, i, i == sel, lit, l1, l2[0] ? l2 : nullptr);
+    }
+    if (!have) {
+      int y = jb::TOP + jb::SY0 + 90 - c;
+      textCentreOutlined(g, y, 1, col::CREAM, INK, "Copy the server's music");
+      textCentreOutlined(g, y + 14, 1, col::CREAM, INK, "folder onto the card");
+      textCentreOutlined(g, y + 28, 1, col::CREAM, INK, "as /music");
+    }
+  }
 
-struct MusicScreen : Screen {
-  int sel = 0;
-  bool have = false;
-  FastTurn fast;
-  WoodSign sign{0, 34, 0};
-  MusicScreen() : Screen("Music") {}
-  int houseRoom() const override { return R_LIBRARY; }
-  int backdropDim() const override { return 120; }
-  int first() const { return playerActive() ? 1 : 0; }   // "Now playing" first while there's a queue
-  void enter() override {
-    have = musicLoad();
-    sel = 0;
-    sign.rows = first() + musicPlaylistCount();
-    sign.footH = have ? 0 : 62;
-    sign.reset();
-  }
-  bool event(Ev e) override {
-    int rows = sign.rows;
-    if ((e == EV_CW || e == EV_CCW) && rows) {
-      int s = sel + fast.step(e);
-      sel = s < 0 ? (sel == 0 ? rows - 1 : 0) : s >= rows ? (sel == rows - 1 ? 0 : rows - 1) : s;
-      return true;
-    }
-    if (e == EV_CLICK && rows) {
-      if (sel < first()) app_push(&nowPlayingScreen);
-      else { songsScreen.open(sel - first()); app_push(&songsScreen); }
-      return true;
-    }
-    if (e == EV_B && playerActive()) { playerToggle(); return true; }
-    if (e == EV_A) { app_pop(); return true; }
-    return false;
-  }
-  bool animate(uint32_t now) override {
-    if (sign.rows != first() + musicPlaylistCount()) { sign.rows = first() + musicPlaylistCount(); if (sel >= sign.rows) sel = 0; return true; }
-    return sign.animate(now, sel);
-  }
   void draw(Canvas &g) override {
     if (!app_backdrop()) drawBackdrop(g, R_LIBRARY, backdropDim());
-    char sub[32];
-    snprintf(sub, sizeof sub, have ? "%d playlists" : "No songs yet", musicPlaylistCount());
-    int y = sign.begin(g, "Music", sub);
-    const int R = sign.rowH;
-    for (int i = 0; i < sign.rows; i++, y += R) {
-      if (y + R < HUD_H || y > HINT_Y) continue;
-      if (i < first()) {
-        char t[64];
-        const Song *s = playerSong();
-        fitText(t, sizeof t, s ? s->title : "", 120, 1);
-        sign.row(g, y, i, sel == i, false, playerPlaying() ? "Playing" : "Paused", t);
-        continue;
-      }
-      const Playlist &p = musicPlaylist(i - first());
-      char n[12], t[48];
-      snprintf(n, sizeof n, "%d", p.count);
-      fitText(t, sizeof t, p.name, WoodSign::BW - 40 - textW(n, 1), 1);
-      sign.row(g, y, i, sel == i, false, t, n);
+    int c = (int)(cam + 0.5f);
+    // behind the windows: the cards, then the glass and the turntable (over any card that slid up)
+    if (jb::TOP + jb::SY1 - c > jb::TOP) { jb::glass(g, c, jb::SX0, jb::SY0, jb::SX1, jb::SY1); cards(g, c); }
+    if (jb::GY0 - c < jb::VIEW) { jb::glass(g, c, jb::GX0, jb::GY0, jb::GX1, jb::GY1); turntable(g, c); }
+    jb::over(g, c);
+    // the words on the jukebox: the song in the sunburst, the level on the band, the card in the readout
+    const Song *s = playerSong();
+    int sy = jb::TOP - c;
+    if (sy + 70 > jb::TOP) {
+      char t[64];
+      const char *title = s ? s->title : "Jukebox", *sub = s ? s->artist : (have ? "Hold the knob to pick" : "No songs yet");
+      fitText(t, sizeof t, title, 130, 2);
+      if (textW(t, 2) <= 130 && !strstr(t, "..")) textCentreOutlined(g, sy + 30, 2, col::WHITE, INK, t);
+      else { fitText(t, sizeof t, title, 140, 1); textCentreOutlined(g, sy + 36, 1, col::WHITE, INK, t); }
+      fitText(t, sizeof t, sub, 170, 1);
+      textCentreOutlined(g, sy + 54, 1, rgb565(255, 240, 200), INK, t);
     }
-    if (have && y < HINT_Y) sign.foot(g, y, nullptr, nullptr);
-    if (!have) {
-      sign.foot(g, y, "Copy the server's music folder", "onto the card as /music");
-      drawKeys(g, "A", "back");
-    } else drawKeys(g, "turn", "move", "click", "open", "B", playerPlaying() ? "pause" : "play", "A", "back");
+    int py = jb::TOP + jb::DIV - c;
+    if (py > jb::TOP - 18 && py < HINT_Y) {   // the plate on the band
+      char t[48];
+      fitText(t, sizeof t, levelName(), 140, 1);
+      int w = textW(t, 1) + 16;
+      g.fillRoundRect(CX_() - w / 2, py + 2, w, 14, 4, INK);
+      g.fillRoundRect(CX_() - w / 2 + 1, py + 3, w - 2, 12, 3, col::CREAM);
+      textAt(g, CX_() - textW(t, 1) / 2, py + 4, 1, INK, t);
+    }
+    int ry = jb::TOP + jb::RO0 - c;
+    if (ry < HINT_Y && count()) {   // the readout: the picked card in full, in amber
+      char l1[64], l2[64], t[130];
+      bool lit;
+      cardText(sel, l1, sizeof l1, l2, sizeof l2, lit);
+      if (l2[0] && level == L_SONGS && sel >= 2) snprintf(t, sizeof t, "%s - %s", l1, l2); else snprintf(t, sizeof t, "%s", l1);
+      char f[64];
+      fitText(f, sizeof f, t, jb::SX1 - jb::SX0 - 10, 1);
+      textAt(g, CX_() - textW(f, 1) / 2, ry + 4, 1, rgb565(255, 190, 60), f);
+    }
+    if (!picking()) drawKeys(g, "click", playerPlaying() ? "pause" : "play", "turn", "volume", "B", "next", "hold", "pick");
+    else if (playerActive()) drawKeys(g, "turn", "move", "click", level == L_SONGS ? "play" : "open", "A", "back", "hold", "record");
+    else drawKeys(g, "turn", "move", "click", level == L_SONGS ? "play" : "open", "A", "back");
   }
-} musicScreen;
-Screen *scrMusic = &musicScreen;
-Screen *scrNowPlaying = &nowPlayingScreen;
+  static int CX_() { return SCREEN_W / 2; }
+} jukeboxScreen;
+Screen *scrMusic = &jukeboxScreen;
+Screen *scrNowPlaying = &jukeboxScreen;
 
 // ---------------------------------------------------------------- Settings
 struct SettingsScreen : Screen {

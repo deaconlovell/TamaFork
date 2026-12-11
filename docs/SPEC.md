@@ -1278,10 +1278,29 @@ An on-device archive of every pet that has completed a cycle, plus a species com
     ("2 of 14", "shuffle"), a bar with the time. Click = pause/play, turn = volume (20 steps, shown for a moment),
     B = next, a long click = back to the start of the song (or the song before in its first 3 s). A = back, and the music
     goes on. The queue goes round again after the last song.
+  - **Replaced by the jukebox (decisions 99-100)**: the screens above are now one tall jukebox; see below.
   - **HUD:** a little note beside the coins while something is queued (gold playing, grey paused).
   - The music keeps playing with the screen off: the device doesn't sleep while it plays (the screen still goes dark).
   - Songs not on the card yet (in a playlist but not downloaded) are skipped. Titles are folded to ASCII for the
     fonts (accents dropped, curly quotes straightened, emoji left out).
+- **The jukebox (decisions 99-100, Ber's design):** the music is one tall jukebox drawn like the den's, and the
+  screen is a camera on it. Holding the knob slides the camera between its two windows.
+  - **Up top, the record:** the neon arch with the song and singer in its amber sunburst; behind the glass a
+    turntable. The record turns with the album art on its label (a pink label with no art). The needle moves from the
+    outer groove toward the middle as the song goes on. A new song slides the old record out to the left and the
+    next one in from the right. Under it, the time (or the volume as a row of lamps while it's turned).
+    Click = play/pause, turn = volume, B = next song, B twice quickly = back a song (or to the start after 3 s),
+    A or hold = down to the cards.
+  - **Lower down, the cards:** two columns of jukebox title cards (cream, pink stripes, a red edge) behind a second
+    window, the level's name on a plate above them and the picked card in full in an amber readout below. Levels:
+    the main menu (Playlists, All songs, Exit), the playlists, a playlist's songs (Play all, Shuffle, then the songs).
+    Turn = move, click = open or play, A = back a level; at the main menu A goes up to the record (or out to the
+    Library if nothing's playing). Picking something to play slides up to the record by itself. Exit (a card)
+    leaves for the Library and the music goes on. The card of the song or playlist playing has orange stripes.
+  - Bubbles rise in the side tubes while music plays.
+  - **Still to come (Ber's list):** hold A + turn = jump by letter; Artists and Albums; a global typed search that
+    fills in as you type (songs, artists, albums, playlists); the queue (play next, add to the end, see and edit it);
+    shuffle and repeat (all, one); hold B = a menu of more options on the record; B on a card = its options.
   - How it works: minimp3 (CC0) decodes. The app's thread reads the song ahead into a 256 KB PSRAM buffer, so the
     SD card and the screen still take turns on the bus; the audio task (core 0) only decodes from the buffer and writes
     to the I2S DAC. Volume and shuffle are saved (NVS key "music").

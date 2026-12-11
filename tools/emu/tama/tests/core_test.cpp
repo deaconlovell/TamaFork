@@ -1898,40 +1898,66 @@ static void testMusic() {
   run(300);
   shot("29a-library-music");
   press(BTN_PUSH);
-  run(500);
+  run(800);
   CHECK(app_top() == scrMusic);
-  shot("29b-music");
+  shot("29b-picker");              // nothing playing: the cards, Playlists / All songs / Exit
+  press(BTN_PUSH);                 // Playlists
+  run(500);
+  shot("29c-playlists");
   press(BTN_PUSH);                 // Tree Sap
   run(500);
-  CHECK(!strcmp(app_top()->title, "Songs"));
-  turn(3);
-  run(400);
-  shot("29c-songs");
-  press(BTN_PUSH);                 // Middle Tone
+  turn(3);                         // Play all, Shuffle, Low Tone, Middle Tone
+  run(500);
+  shot("29c2-songs");
+  press(BTN_PUSH);                 // Middle Tone: plays, and the camera goes up to the record
+  for (int f = 0; f < 8; f++) { run(70); char fn[32]; snprintf(fn, sizeof fn, "mock-up-%02d", f); shot(fn); }
   run(600);
-  CHECK(app_top() == scrNowPlaying && playerPlaying() && !strcmp(playerSong()->title, "Middle Tone"));
-  run(900);
-  shot("29d-now-playing");
-  press(BTN_PUSH);
+  CHECK(app_top() == scrMusic && playerPlaying() && !strcmp(playerSong()->title, "Middle Tone"));
+  shot("29d-record");
+  press(BTN_PUSH);                 // click: pause
   run(300);
   CHECK(!playerPlaying());
   shot("29e-paused");
   press(BTN_PUSH);
-  turn(2);
+  turn(2);                         // turn: volume
   run(200);
   CHECK(playerVolume() == 14);
   shot("29f-volume");
-  press(BTN_B);                    // next: High Tone, no art
-  run(1600);
+  press(BTN_B);                    // B once: the next song, after a moment (it might have been a double press)
+  run(200);
+  CHECK(!strcmp(playerSong()->title, "Middle Tone"));
+  for (int f = 0; f < 10; f++) { run(110); char fn[32]; snprintf(fn, sizeof fn, "mock-slide-%02d", f); shot(fn); }
   CHECK(!strcmp(playerSong()->title, "High Tone \"Live\""));
+  run(150);
   shot("29g-no-art");
-  longPress();                     // back to its start
-  CHECK(playerPosMs() < 200);
-  press(BTN_A);                    // back keeps it playing
+  press(BTN_B);                    // B twice: back a song (it's not 3 seconds in)
+  run(100);
+  press(BTN_B);
+  run(300);
+  CHECK(!strcmp(playerSong()->title, "Middle Tone"));
+  run(1000);
+  longPress();                     // hold: down to the cards, where we left them
+  run(800);
+  shot("29h-picker-playing");
+  CHECK(playerPlaying());
+  press(BTN_A);                    // A: back a level (the playlists), then the top
+  run(300);
   press(BTN_A);
   run(400);
-  CHECK(app_top() == scrMusic && playerPlaying());
-  shot("29h-music-playing");
+  press(BTN_A);                    // A at the top, while it plays: up to the record
+  run(800);
+  press(BTN_PUSH);                 // so a click pauses
+  run(200);
+  CHECK(!playerPlaying());
+  press(BTN_PUSH);
+  run(200);
+  longPress();                     // down again, and Exit
+  run(800);
+  turn(2);
+  run(300);
+  press(BTN_PUSH);
+  run(500);
+  CHECK(app_top() == scrLibrary && playerPlaying());
   backHome();
   run(400);
   shot("29i-home-note");
@@ -1977,10 +2003,24 @@ static void testMusic() {
     run(400);
     press(BTN_PUSH);
     run(400);
-    press(BTN_A);   // (Now playing was pushed by the click on "Play"? no: this is Songs; back out)
+    press(BTN_A);
+    run(400);
     app_push(scrNowPlaying);
     run(1200);
     shot("29k-real-song");
+  for (int f = 0; f < 14; f++) { run(85); char fn[32]; snprintf(fn, sizeof fn, "mock-np-%02d", f); shot(fn); }   // MOCK: frames for a GIF
+    longPress();
+    run(800);
+    press(BTN_PUSH);   // Playlists
+    run(600);
+    shot("29l-real-playlists");
+    turn(9);
+    run(600);
+    press(BTN_PUSH);
+    run(600);
+    turn(5);
+    run(600);
+    shot("29m-real-songs");
     playerStop();
     backHome();
   }
