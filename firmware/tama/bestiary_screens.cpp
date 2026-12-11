@@ -278,25 +278,41 @@ struct OverviewScreen : Screen {
     const int h = 100;
     if (!draw) return h;
     paperCard(g, 8, y, SCREEN_W - 16, h);
-    textAt(g, 18, y + 12, 1, EDGE, perWeek ? "CHECK-INS A WEEK" : "MOOD BY WEEK");
-    textRight(g, 222, y + 12, 1, INK_SOFT, "B: flip");
     int days = sumA.e.days < SUMMARY_DAYS ? sumA.e.days : SUMMARY_DAYS;
-    char buf[8];
+    char buf[40];
+    if (perWeek) {   // the month's check-ins: 3 rows of 10 days, each in the colour of its feeling
+      int n = 0;
+      for (int d = 0; d < days; d++) n += sumA.moodDay[d] < MOOD_COUNT;
+      snprintf(buf, sizeof buf, "CHECK-INS  %d OF %d", n, days);
+      textAt(g, 18, y + 12, 1, EDGE, buf);
+      textRight(g, 222, y + 12, 1, INK_SOFT, "B: flip");
+      for (int d = 0; d < SUMMARY_DAYS; d++) {
+        int x = 20 + (d % 10) * 20, yy = y + 26 + (d / 10) * 22;
+        if (d >= days) { g.drawRoundRect(x, yy, 18, 18, 4, PAPER_DK); continue; }   // still to come
+        uint8_t m = sumA.moodDay[d];
+        if (m < MOOD_COUNT) {
+          g.fillRoundRect(x, yy, 18, 18, 4, moodColour(m));
+          g.fillRect(x + 5, yy + 9, 2, 2, INK);   // a tick
+          g.fillRect(x + 7, yy + 11, 2, 2, INK);
+          g.fillRect(x + 9, yy + 9, 2, 2, INK);
+          g.fillRect(x + 11, yy + 7, 2, 2, INK);
+        } else {
+          g.fillRoundRect(x, yy, 18, 18, 4, PAPER_DK);
+        }
+      }
+      return h;
+    }
+    textAt(g, 18, y + 12, 1, EDGE, "MOOD BY WEEK");
+    textRight(g, 222, y + 12, 1, INK_SOFT, "B: flip");
     for (int w = 0; w < 5; w++) {
       int cx = 40 + w * 40;
-      int n[MOOD_COUNT] = {}, any = 0, best = -1;
+      int n[MOOD_COUNT] = {}, best = -1;
       for (int d = w * 7; d < w * 7 + 7 && d < days; d++)
-        if (sumA.moodDay[d] < MOOD_COUNT) { n[sumA.moodDay[d]]++; any++; }
+        if (sumA.moodDay[d] < MOOD_COUNT) n[sumA.moodDay[d]]++;
       for (int m = 0; m < MOOD_COUNT; m++) if (n[m] && (best < 0 || n[m] >= n[best])) best = m;   // a tie: the later mood in the list
       snprintf(buf, sizeof buf, "W%d", w + 1);
       textMid(g, cx, y + 88, 1, w * 7 < days ? INK : PAPER_DK, buf);
-      if (perWeek) {
-        int bh = any * 40 / 7;
-        g.fillRect(cx - 9, y + 76 - 40, 18, 40, PAPER_DK);
-        if (bh) g.fillRect(cx - 9, y + 76 - bh, 18, bh, 0x6E7F);
-        snprintf(buf, sizeof buf, "%d", any);
-        textMid(g, cx, y + 76 - bh - 7, 1, INK, buf);
-      } else if (best >= 0) {
+      if (best >= 0) {
         g.fillCircle(cx, y + 54, 17, moodColour(best));
         drawCkIcon(g, CKI_FACE0 + best, cx, y + 54);
       } else {
@@ -733,8 +749,9 @@ struct FarewellScreen : Screen {
     if (ok) bestiarySummary(id, *sum);
     t0 = hal_millis();
     go(ok ? GROWN : DONE, t0);
+    app_block_sleep(true);   // it plays to the end without a touch
   }
-  void leave() override { stage.unload(); }
+  void leave() override { stage.unload(); app_block_sleep(false); }
   void finish() {
     petFarewellShown();
     app_pop();   // home: the new egg hatches next

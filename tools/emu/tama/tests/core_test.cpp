@@ -1517,19 +1517,31 @@ static void testBestiaryScreens() {
   CHECK(e1.overlay[2] == overlayId(HABIT_SHOWER, true) && e1.overlay[3] == overlayId(HABIT_COFFEE, true));
   CHECK(bestiarySummary(1, ps) && ps.daily[HABIT_WATER][29] == 9 && ps.goal[HABIT_WATER][29] == 9);   // its last day too
   CHECK(ps.focusMin == 600 && e1.score[HABIT_WATER] == 100);
+  // recorded a frame every 100 ms for the review GIF, with stills along the way (no clicks: it plays itself)
+  int frame = 0;
+  auto rec = [&](uint32_t ms) {
+    for (uint32_t t = 0; t < ms; t += 100) {
+      run(100);
+      if (shots.empty()) continue;
+      std::filesystem::create_directories(shots + "/film-farewell");
+      char f[64];
+      snprintf(f, sizeof f, "/film-farewell/%04d.png", frame++);
+      emuSavePng((shots + f).c_str());
+    }
+  };
   shot("27a-farewell-grown");
-  run(1200 + 700 + 1100 * 4 + 900);
+  rec(1200 + 700 + 1100 * 4 + 900);
   shot("27b-farewell-overlays");
-  run(500 + 1500);
+  rec(500 + 1500);
   shot("27c-farewell-card");
-  press(BTN_PUSH);                 // on to "time to move out"
-  run(1000);
+  rec(3500 + 1000);
   shot("27d-farewell-move-out");
-  run(2800 + 1000);
+  rec(2800 + 1000);
   shot("27e-farewell-walk");
-  run(2600 + 1000);
+  rec(2600 + 1000);
   shot("27f-farewell-moved");
-  run(3000);
+  for (int i = 0; i < 100 && app_top() == scrFarewell; i++) rec(100);
+  rec(1500);                       // and the egg appears
   CHECK(app_top() != scrFarewell && !petFarewell());
   onboard();                       // the new egg
   CHECK(petNamed() && petBornDay() == born + 30);

@@ -618,7 +618,7 @@ Thresholds are inclusive. 40% < score < 80% is neutral.
    decor), settings, habit config and the Bestiary.
 - **BUILT (decision 91):** the pet is filed at the 04:00 rollover and a "goodbye pending" mark is saved; the sequence plays
   the next time Home is on screen, before the egg hatches. Clicks skip ahead a step. The last day's habit counts are
-  filed into the log before the record is written. The summary card always shows (it is skippable).
+  filed into the log before the record is written. The summary card always shows (it is skippable) The screen stays on until it ends.
 
 ---
 
@@ -1196,7 +1196,7 @@ An on-device archive of every pet that has completed a cycle, plus a species com
 7. **Cycle tracking** (if any entries): a 30-day strip coloured by flow, the most common symptoms, average pain.
 8. **Room snapshot:** the wallpaper, flooring and decor at the time the pet moved out.
 9. **"Compare with another pet →"**
-- **BUILT (decision 91):** B flips the mood chart (click is for Compare). Mood colours: happy yellow, sad blue, angry red,
+- **BUILT (decision 91, 93):** B flips the mood chart to the month's check-ins, 3 rows of 10 days, each square in that day's mood colour (Ber: a weekly bar chart never looked complete). Click is for Compare. Mood colours: happy yellow, sad blue, angry red,
   anxious orange, calm light blue, excited pink, tired lavender, bored grey, grateful green, stressed plum, loved rose,
   meh beige. "Symptoms" leave out the feelings (they are moods). The room snapshot names the walls and floor.
 
