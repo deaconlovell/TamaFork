@@ -58,12 +58,20 @@ Incognito window, sign in to YouTube (an account YouTube treats as 18+), open `h
 as the only tab, export (Netscape format), close the Incognito window without signing out. Upload it on the dashboard.
 It is saved to `config/youtube_cookies.txt` (mode 600).
 
+## Book requests (Fable)
+The dashboard's **Book requests** section watches Fable lists (e.g. your *Want to Read*): paste a list link under
+**+ Fable list**. It checks every 6 hours (`FABLE_INTERVAL_HOURS`) and on **Check now**. The first check is a baseline;
+after that, books added on Fable show up as **new** until you mark them seen. Books taken off the list show under
+*Removed*. It reads the public feed behind Fable's list page (`fable.co/api/lists/<id>/books`, 100 per request);
+if Fable changes it, the section shows a warning and keeps the last good copy. Data: `public/books.json`.
+
 | Task | How (in the sync container's Shell) |
 |---|---|
 | See counts and failures | `python -m tama_music status` |
 | List every failed song with its Spotify id | `python -m tama_music failures` |
 | Retry all failed songs on the next run | `python -m tama_music retry` |
 | Run a sync right now | `python -m tama_music run` |
+| Check the Fable lists right now | `python -m tama_music books` |
 | Fix a wrong match by hand | Edit `/mnt/DataTank/tama-music/config/overrides.json`: `{"<spotify track id>": "<youtube video id>"}` (the dashboard writes this file too) |
 | Never download a song | `{"<spotify track id>": "skip"}` in the same file |
 
