@@ -17,6 +17,7 @@
 #include "items.h"
 #include "net.h"
 #include "weather_fx.h"
+#include "music.h"
 
 static String cmd;
 
@@ -41,6 +42,7 @@ static void help() {
       "  long                                    pretend to long-click the knob\n"
       "  wifi | sync                             the network and weather; sync now\n"
       "  weather KIND | weather real             show clear partly cloudy fog drizzle rain snow storm\n"
+      "  music | listen N | pause | next | prev | stop | vol N   music (N: playlist number)\n"
       "  LS                                      list the sprites on the card\n"
       "  state                                   what is on screen, settings, battery\n"
       "  SHOT                                    send the screen as raw pixels (tools/remote/screen.py)");
@@ -157,7 +159,24 @@ static void handle(String s) {
       if (dtValid(t) && hal_rtc_write(t)) { app_time_changed(); Serial.println("[clock] set"); }
       else Serial.println("[clock] not a valid time, or the clock chip didn't answer");
     } else Serial.println("format: time 2026-12-07 14:30:00");
-  } else if (s == "wifi") {
+  } else if (s == "music") {
+    if (!musicPlaylistCount()) musicLoad();
+    for (int i = 0; i < musicPlaylistCount(); i++) Serial.printf("  %d  %s (%d)\n", i, musicPlaylist(i).name, musicPlaylist(i).count);
+    const Song *so = playerSong();
+    Serial.printf("[music] %s%s, %u ms in, volume %d, %u underruns %s\n", so ? so->title : "nothing",
+                  so ? (playerPlaying() ? " playing" : " paused") : "", (unsigned)playerPosMs(), playerVolume(),
+                  (unsigned)playerUnderruns(), playerError());
+  } else if (s.startsWith("listen ")) {
+    if (!musicPlaylistCount()) musicLoad();
+    playerStart(s.substring(7).toInt(), 0, false);
+    if (playerActive() && app_top() != scrNowPlaying) app_push(scrNowPlaying);
+    Serial.printf("[music] %s\n", playerSong() ? playerSong()->title : playerError());
+  } else if (s == "pause") playerToggle();
+  else if (s == "next") playerNext();
+  else if (s == "prev") playerPrev();
+  else if (s == "stop") playerStop();
+  else if (s.startsWith("vol ")) playerSetVolume(s.substring(4).toInt());
+  else if (s == "wifi") {
     const NetState &n = netState();
     Serial.printf("[net] network %s, %s, %d.%d F, code %d, sunrise %02d:%02d sunset %02d:%02d, UTC%+ld h\n",
                   netHasWifi() ? netSsid() : "(none)", n.haveLocation ? n.city : "(nowhere yet)", n.tempF10 / 10,

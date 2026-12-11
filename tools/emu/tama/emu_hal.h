@@ -33,10 +33,16 @@ struct EmuState {
        "{\"latitude\":45.52,\"current\":{\"time\":\"2026-12-10T12:00\",\"temperature_2m\":47.3,\"weather_code\":61,\"is_day\":1},"
        "\"daily\":{\"sunrise\":[\"2026-12-10T07:43\"],\"sunset\":[\"2026-12-10T16:28\"]}}"}};
   std::vector<std::string> httpLog;   // tests: every URL asked for
+  // sound: in tests (manual time) emuAdvance pulls the samples; the window plays them through SDL
+  bool audioOn = false;
+  bool audioRealtime = false;   // the window: SDL's thread pulls them
+  uint64_t audioFrames = 0;     // frames the app gave (not silence)
+  int audioPeak = 0;            // the loudest sample since the test last cleared it
   long long ntpUtc = -1;        // seconds since 2000 UTC the internet says; -1: the PC's own clock; 0: no answer
 };
 extern EmuState emu;
 
 void emuAdvance(uint32_t ms);   // manual time only
+int emuAudioPull(int16_t *lr, int n);   // the window's audio callback: n frames, silence when off
 bool emuSavePng(const char *path);  // the canvas as a PNG
 void emuClearStore();

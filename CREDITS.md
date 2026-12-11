@@ -64,3 +64,4 @@ The "place" tunes are traditional, public-domain melodies: *Twinkle, Twinkle*, *
 - Carnival game backgrounds (`tools/art/games/`) and pieces (`tools/art/market/game_*.png`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)
 - The brain background behind the zoomed-in screens (`tools/art/brain/`, picked copy in `tools/art/games/bg_brain.png`) generated for this project with [PixelLab](https://pixellab.ai), used under its [terms of service](https://pixellab.ai/termsofservice)
 - Redrawn creature poses (kept out of the repository, `tools/art/sprite-redraw/`) made with PixelLab's edit tool from the HD Fauna Pals sprites, for personal use under both licences
+- **minimp3** by lieff (https://github.com/lieff/minimp3), CC0 / public domain: the music player's MP3 decoder (`firmware/tama/minimp3.h`).

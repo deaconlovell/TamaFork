@@ -28,6 +28,18 @@ int main(int argc, char **argv) {
   emu.seed = (uint32_t)time(nullptr);
 
   if (SDL_Init(SDL_INIT_VIDEO) != 0) { printf("SDL_Init failed: %s\n", SDL_GetError()); return 1; }
+  // the music player's sound: SDL's audio thread pulls it, as the board's audio task does
+  if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
+    SDL_AudioSpec want = {}, have = {};
+    want.freq = 44100;
+    want.format = AUDIO_S16SYS;
+    want.channels = 2;
+    want.samples = 1024;
+    want.callback = [](void *, Uint8 *stream, int len) { emuAudioPull((int16_t *)stream, len / 4); };
+    SDL_AudioDeviceID dev = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+    if (dev) { emu.audioRealtime = true; SDL_PauseAudioDevice(dev, 0); }
+    else printf("no sound: %s\n", SDL_GetError());
+  }
   SDL_Window *win = SDL_CreateWindow("Ber's Tama (emulator)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                      SCREEN_W * SCALE, SCREEN_H * SCALE, 0);
   SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC);

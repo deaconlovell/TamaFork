@@ -1,3 +1,4 @@
+#include <time.h>
 // Headless tests of the core and the pet: no window, no board. Time only moves when
 // the test says so. Pass a folder to also get a PNG of each screen.
 //
@@ -28,6 +29,7 @@
 #include "bestiary.h"
 #include "overlay.h"
 #include "net.h"
+#include "music.h"
 #include "weather_fx.h"
 #include "json.h"
 #include "cycle_score.h"
@@ -1563,7 +1565,7 @@ static void testBestiaryScreens() {
 
   // Library > Bestiary
   openScreen(scrLibrary);
-  turn(-1);                        // the paw print
+  turn(3);                         // the paw print
   shot("27g-library-bestiary");
   press(BTN_PUSH);
   CHECK(app_top() == scrBestiary);
@@ -1790,6 +1792,206 @@ static void testNet() {
     shot(nm);
   }
   weatherForce(-1);
+  backHome();
+}
+
+
+// The music player (spec 20.3): tests/sd/music is a small card made by tests/make_music.py.
+static void testMusic() {
+  char a[64];
+  musicAscii(a, sizeof a, "Beyonc\xC3\xA9 \xE2\x80\x9CHalo\xE2\x80\x9D \xE2\x80\x93 Mot\xC3\xB6rhead \xE6\x97\xA5");
+  CHECK(!strcmp(a, "Beyonce \"Halo\" - Motorhead ?"));
+  musicAscii(a, sizeof a, "Crow king \xF0\x9F\x90\xA6\xE2\x80\x8D\xE2\xAC\x9B  x \xF0\x9F\x91\x91");
+  CHECK(!strcmp(a, "Crow king x"));
+  musicAscii(a, 6, "abcdefgh");
+  CHECK(!strcmp(a, "abcde"));
+
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emuClearStore();
+  hal_rtc_write(DateTime{2026, 12, 11, 20, 0, 0});
+  CHECK(!musicLoad() && musicPlaylistCount() == 0);   // no card
+  emu.sdPath = "tests/sd";
+  CHECK(musicLoad() && musicPlaylistCount() == 4);    // the empty one is left out; "All songs" is added
+  CHECK(!strcmp(musicPlaylist(0).name, "Tree Sap") && !strcmp(musicPlaylist(1).name, "All songs") &&
+        !strcmp(musicPlaylist(2).name, "Cafe Mix") && !strcmp(musicPlaylist(3).name, "Zebra Songs"));
+  // All songs: every song in tracks.tsv, by artist then title
+  CHECK(musicOpen(1) == 3 && !strcmp(musicSong(0).artist, "Beyonce") && !strcmp(musicSong(1).title, "High Tone \"Live\"") &&
+        !strcmp(musicSong(2).title, "Low Tone") && musicSong(2).secs == 3);
+  CHECK(musicOpen(0) == 4 && musicSongCount() == 4 && musicOpenIndex() == 0);
+  CHECK(!strcmp(musicSong(0).title, "Low Tone") && !strcmp(musicSong(0).artist, "Test Band") && musicSong(0).secs == 3);
+  CHECK(!strcmp(musicSong(1).artist, "Beyonce") && !strcmp(musicSong(2).title, "High Tone \"Live\""));
+  CHECK(!strcmp(musicSong(3).id, "3dNotYet000000000000dd"));
+  static uint16_t art[120 * 120];
+  CHECK(musicArt("0aToneA0000000000000aa", art) && art[0] == (uint16_t)(((250 & 0xF8) << 8) | ((120 & 0xFC) << 3) | (170 >> 3)));
+  CHECK(musicArt("1bToneB0000000000000bb", art));            // the same album
+  CHECK(!musicArt("2cToneC0000000000000cc", art));           // its album has no art
+  CHECK(!musicArt("3dNotYet000000000000dd", art) && !musicArt("zzz", art) && !musicArt("0", art));
+
+  // playing: the samples come out, about in real time, and it moves on by itself
+  app_setup();
+  onboard();
+  run(300);
+  emu.sdPath = "tests/sd";
+  musicLoad();
+  emu.audioPeak = 0;
+  playerStart(0, 0, false);
+  CHECK(playerActive() && playerPlaying() && emu.audioOn && playerIndex() == 0 && !strcmp(playerPlaylistName(), "Tree Sap"));
+  run(1500);
+  uint32_t pos = playerPosMs();
+  CHECK(pos > 1350 && pos < 1600);
+  CHECK(emu.audioPeak > 2500 && emu.audioPeak < 12001);
+  run(2000);                                   // past the 3 s song
+  CHECK(playerIndex() == 1 && playerPosMs() < 1000);
+  // pause: nothing comes out
+  playerToggle();
+  CHECK(!playerPlaying() && playerActive());
+  uint64_t f = emu.audioFrames;
+  run(500);
+  CHECK(emu.audioFrames == f);
+  playerToggle();
+  run(300);
+  CHECK(emu.audioFrames > f);
+  // next past the song that isn't downloaded yet: round to the first
+  playerNext();
+  CHECK(playerIndex() == 2);
+  playerNext();
+  CHECK(playerIndex() == 0);
+  playerPrev();                                // at the start: back, past the missing one
+  CHECK(playerIndex() == 2);
+  run(3500);
+  playerPrev();                                // well in: back to its start
+  CHECK(playerPosMs() < 100);
+  // volume
+  playerSetVolume(0);
+  emu.audioPeak = 0;
+  run(400);
+  CHECK(emu.audioPeak == 0 && playerVolume() == 0);
+  playerSetVolume(VOLUME_MAX + 5);
+  CHECK(playerVolume() == VOLUME_MAX);
+  emu.audioPeak = 0;
+  run(400);
+  CHECK(emu.audioPeak > 11000);
+  playerSetVolume(12);
+  // shuffle: every song once before any comes round again
+  playerStart(3, -1, true);
+  CHECK(playerShuffle() && playerCount() == 3);
+  bool seen[3] = {false, false, false};
+  for (int i = 0; i < 3; i++) {
+    const Song *s = playerSong();
+    for (int k = 0; k < 3; k++) if (!strcmp(s->id, musicSong(k).id)) seen[k] = true;
+    playerNext();
+  }
+  CHECK(seen[0] && seen[1] && seen[2]);
+  // a playlist starting with a missing song starts on the next
+  playerStart(2, 0, false);
+  CHECK(!strcmp(playerSong()->title, "Middle Tone"));
+  playerStop();
+  CHECK(!playerActive() && !emu.audioOn);
+
+  // the screens: Library > Music > a playlist > Now playing
+  backHome();
+  openScreen(scrLibrary);
+  run(800);
+  turn(-1);
+  run(300);
+  shot("29a-library-music");
+  press(BTN_PUSH);
+  run(500);
+  CHECK(app_top() == scrMusic);
+  shot("29b-music");
+  press(BTN_PUSH);                 // Tree Sap
+  run(500);
+  CHECK(!strcmp(app_top()->title, "Songs"));
+  turn(3);
+  run(400);
+  shot("29c-songs");
+  press(BTN_PUSH);                 // Middle Tone
+  run(600);
+  CHECK(app_top() == scrNowPlaying && playerPlaying() && !strcmp(playerSong()->title, "Middle Tone"));
+  run(900);
+  shot("29d-now-playing");
+  press(BTN_PUSH);
+  run(300);
+  CHECK(!playerPlaying());
+  shot("29e-paused");
+  press(BTN_PUSH);
+  turn(2);
+  run(200);
+  CHECK(playerVolume() == 14);
+  shot("29f-volume");
+  press(BTN_B);                    // next: High Tone, no art
+  run(1600);
+  CHECK(!strcmp(playerSong()->title, "High Tone \"Live\""));
+  shot("29g-no-art");
+  longPress();                     // back to its start
+  CHECK(playerPosMs() < 200);
+  press(BTN_A);                    // back keeps it playing
+  press(BTN_A);
+  run(400);
+  CHECK(app_top() == scrMusic && playerPlaying());
+  shot("29h-music-playing");
+  backHome();
+  run(400);
+  shot("29i-home-note");
+  // the screen off doesn't stop it
+  f = emu.audioFrames;
+  app_sleep_now();
+  run(2000);
+  CHECK(emu.audioFrames > f + 44100 && playerPlaying());
+  press(BTN_A);
+  run(400);
+  playerStop();
+  // Ber's real music, if a copy is in the emulator's own card (sdcard/music, never committed):
+  // every playlist reads, and the first song of Tree Sap plays with its art
+  emu.sdPath = "sdcard";
+  if (musicLoad()) {
+    int songs = 0, lists = musicPlaylistCount(), short_ = 0;
+    for (int i = 0; i < lists; i++) {
+      int n = musicOpen(i);
+      songs += n;
+      if (n != musicPlaylist(i).count) short_++;
+    }
+    printf("  real card: %d playlists, %d songs listed, %d with a different count\n", lists, songs, short_);
+    CHECK(lists > 1 && songs > 1 && short_ == 0);
+    CHECK(!strcmp(musicPlaylist(0).name, "Tree Sap"));
+    if (!strcmp(musicPlaylist(1).name, "All songs")) {
+      uint32_t t0 = clock();
+      int n = musicOpen(1);
+      printf("  real card: All songs has %d, read in %ld ms on the PC\n", n, (long)((clock() - t0) * 1000 / CLOCKS_PER_SEC));
+      CHECK(n > 1000);
+    }
+    musicOpen(0);
+    CHECK(musicArt(musicSong(0).id, art));
+    emu.audioPeak = 0;
+    playerStart(0, 0, false);
+    run(3000);
+    printf("  real song: %s - %s, %u ms in, peak %d\n", playerSong()->artist, playerSong()->title,
+           (unsigned)playerPosMs(), emu.audioPeak);
+    CHECK(playerPosMs() > 2800 && emu.audioPeak > 1000);
+    openScreen(scrLibrary);
+    run(800);
+    turn(-1);
+    press(BTN_PUSH);
+    run(400);
+    press(BTN_PUSH);
+    run(400);
+    press(BTN_A);   // (Now playing was pushed by the click on "Play"? no: this is Songs; back out)
+    app_push(scrNowPlaying);
+    run(1200);
+    shot("29k-real-song");
+    playerStop();
+    backHome();
+  }
+  // no music on the card
+  emu.sdPath = "";
+  openScreen(scrLibrary);
+  run(800);
+  turn(-1);
+  press(BTN_PUSH);
+  run(500);
+  shot("29j-music-none");
   backHome();
 }
 
@@ -2631,6 +2833,7 @@ int main(int argc, char **argv) {
   testBestiary();
   testBestiaryScreens();
   testNet();
+  testMusic();
   testCheckinScreens();
   testCarnival();
   testItems();

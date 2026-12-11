@@ -10,6 +10,7 @@
 #include "games.h"
 #include "transition.h"
 #include "net.h"
+#include "music.h"
 
 static InputDecoder input;
 static Screen *stack[8];
@@ -270,6 +271,7 @@ void app_loop() {
   uint8_t raw = hal_buttons();
   input.update(t, clicks, raw);
   bool activity = clicks != 0 || raw != 0;
+  musicService();   // the music reads ahead from the card, screen on or off
 
   if (asleep) {
     readClock(t);  // the day, habits and the pet's bedtime timer go on with the screen off
@@ -283,7 +285,7 @@ void app_loop() {
     // The button that put it to sleep (B) may still be held: wait for it to be let go.
     if (!sleepQuiet) { if (!raw) sleepQuiet = true; return; }
     if (activity || e != EV_NONE) wake(t);
-    else if (!TAMA_NO_SLEEP && hal_idle_sleep()) wake(hal_millis());
+    else if (!TAMA_NO_SLEEP && !playerPlaying() && hal_idle_sleep()) wake(hal_millis());   // music keeps it awake
     return;
   }
 

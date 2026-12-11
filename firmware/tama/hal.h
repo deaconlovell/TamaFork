@@ -65,4 +65,19 @@ int hal_http_get(const char *url, char *buf, size_t cap, uint32_t timeoutMs = 80
 // The time from the internet (SNTP), as seconds since 2000-01-01 00:00 UTC; false if none came.
 bool hal_ntp_utc(int64_t &secs2000, uint32_t timeoutMs = 6000);
 
+// Streaming reads from the SD card (the music player). Open as few as possible at once.
+struct HalFile;
+HalFile *hal_fopen(const char *path);          // read only; nullptr if missing
+int hal_fread(HalFile *f, void *buf, int n);   // bytes read; 0 at the end
+bool hal_fseek(HalFile *f, uint32_t pos);
+uint32_t hal_fsize(HalFile *f);
+void hal_fclose(HalFile *f);
+
+// Sound to the headphones (the PCM5102): 16-bit stereo, 44.1 kHz. Once begun, fill is called
+// from the audio thread (its own task on the board) for up to n frames (left, right, left...);
+// it returns how many it gave, and the rest is silence. It must not touch the SD card or the screen.
+typedef int (*AudioFill)(int16_t *lr, int n);
+void hal_audio_begin(AudioFill fill);   // safe to call again
+void hal_audio_end();                   // off, to save the battery
+
 void hal_log(const char *fmt, ...);

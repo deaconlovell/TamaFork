@@ -1,0 +1,8 @@
+#EXTM3U
+#PLAYLIST:Zebra Songs
+#EXTINF:2,Test Band - High Tone “Live”
+../tracks/2c/2cToneC0000000000000cc.mp3
+#EXTINF:2,Beyoncé - Middle Tone
+../tracks/1b/1bToneB0000000000000bb.mp3
+#EXTINF:3,Test Band - Low Tone
+../tracks/0a/0aToneA0000000000000aa.mp3

@@ -1,0 +1,17 @@
+{
+ "schema": 1,
+ "version": 7,
+ "tracks": {
+  "count": 3,
+  "file": "tracks.tsv"
+ },
+ "playlists": {
+  "count": 4,
+  "file": "playlists.json"
+ },
+ "art": {
+  "size": 120,
+  "format": "rgb565le",
+  "dir": "art"
+ }
+}

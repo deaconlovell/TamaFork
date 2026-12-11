@@ -10,6 +10,7 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <time.h>
+#include <ESP_I2S.h>
 #include <stdarg.h>
 #include "esp_sleep.h"
 #include "driver/gpio.h"
@@ -37,6 +38,9 @@
 #define PIN_ENC_SW   18
 #define PIN_BTN_A    14
 #define PIN_BTN_B    21
+#define PIN_I2S_BCK  13   // the PCM5102 (its SCK pin tied to GND; XSMT high)
+#define PIN_I2S_LCK  11
+#define PIN_I2S_DIN  12
 #define DS3231_ADDR  0x68
 #define ENC_STEPS_PER_CLICK 4
 
@@ -229,6 +233,63 @@ bool hal_data_write(const char *path, const void *buf, size_t len) {
 }
 
 bool hal_file_exists(const char *path) { return sdOk && SD.exists(path); }
+
+// Streaming reads (the music). Only the app's own thread calls these, so the LCD and the card still take turns.
+struct HalFile { File f; };
+HalFile *hal_fopen(const char *path) {
+  if (!sdOk) return nullptr;
+  File f = SD.open(path, FILE_READ);
+  if (!f || f.isDirectory()) return nullptr;
+  HalFile *h = new HalFile;
+  h->f = f;
+  return h;
+}
+int hal_fread(HalFile *h, void *buf, int n) { return h ? (int)h->f.read((uint8_t *)buf, n) : 0; }
+bool hal_fseek(HalFile *h, uint32_t pos) { return h && h->f.seek(pos); }
+uint32_t hal_fsize(HalFile *h) { return h ? (uint32_t)h->f.size() : 0; }
+void hal_fclose(HalFile *h) {
+  if (!h) return;
+  h->f.close();
+  delete h;
+}
+
+// ---------------------------------------------------------------- sound
+// Its own task on core 0 (the app runs on core 1): it asks the app for samples and writes them
+// to the I2S DAC, whose write waits while the DMA buffers are full, which sets the pace. The
+// task never touches the SD card: the app reads ahead into PSRAM from its own thread.
+static I2SClass i2s;
+static AudioFill audioFill = nullptr;
+static volatile bool audioWanted = false;
+static TaskHandle_t audioTask = nullptr;
+static void audioLoop(void *) {
+  static int16_t buf[576 * 2];
+  bool up = false;
+  for (;;) {
+    if (!audioWanted) {
+      if (up) { i2s.end(); up = false; Serial.println("[audio] off"); }
+      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+      continue;
+    }
+    if (!up) {
+      i2s.setPins(PIN_I2S_BCK, PIN_I2S_LCK, PIN_I2S_DIN);
+      up = i2s.begin(I2S_MODE_STD, 44100, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
+      Serial.printf("[audio] on%s\n", up ? "" : ": I2S FAILED");
+      if (!up) { audioWanted = false; continue; }
+    }
+    AudioFill f = audioFill;
+    int n = f ? f(buf, 576) : 0;
+    if (n < 576) memset(buf + n * 2, 0, (576 - n) * 4);
+    i2s.write((uint8_t *)buf, sizeof buf);
+  }
+}
+void hal_audio_begin(AudioFill fill) {
+  audioFill = fill;
+  audioWanted = true;
+  // minimp3 keeps about 16 KB of scratch on the stack
+  if (!audioTask) xTaskCreatePinnedToCore(audioLoop, "audio", 32768, nullptr, 3, &audioTask, 0);
+  xTaskNotifyGive(audioTask);
+}
+void hal_audio_end() { audioWanted = false; }
 void hal_file_free(uint8_t *p) { free(p); }
 
 uint8_t *hal_file_load(const char *path, size_t *size, size_t maxSize) {
@@ -251,12 +312,15 @@ bool sdSerialCommand(const String &line) {
     int sp = line.lastIndexOf(' ');
     String path = line.substring(4, sp);
     uint32_t size = line.substring(sp + 1).toInt();
-    if (!sdOk || size == 0 || size > 8UL * 1024 * 1024 || !path.startsWith("/animals/") ||
+    if (!sdOk || size == 0 || size > 16UL * 1024 * 1024 || !(path.startsWith("/animals/") || path.startsWith("/music/")) ||
         path.indexOf("..") >= 0) {
       Serial.println("ERR");
       return true;
     }
-    if (!SD.exists("/animals")) SD.mkdir("/animals");
+    for (int k = path.indexOf('/', 1); k > 0; k = path.indexOf('/', k + 1)) {   // its folders
+      String d = path.substring(0, k);
+      if (!SD.exists(d)) SD.mkdir(d);
+    }
     SD.remove(path);  // a retry replaces a half-sent file
     File f = SD.open(path, FILE_WRITE);
     if (!f) { Serial.println("ERR"); return true; }

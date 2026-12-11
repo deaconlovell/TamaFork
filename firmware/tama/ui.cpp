@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "music.h"
 #include "wallet.h"
 #include "checkin_ui.h"
 #include "fonts_data.h"
@@ -155,6 +156,14 @@ void drawHud(Canvas &g) {
   }
   int pct = hal_battery_pct();
   if (hal_charging() || (pct >= 0 && pct < 20)) drawBattery(g, CORNER + 44, 4);
+  if (playerActive()) {   // music on: a little note (grey while paused)
+    int nx = CORNER + 68;
+    uint16_t c = playerPlaying() ? col::GOLD : 0x8410;
+    g.fillCircle(nx - 2, 13, 2, c);
+    g.fillRect(nx, 4, 1, 9, c);
+    g.fillRect(nx + 1, 4, 3, 2, c);
+    g.fillRect(nx + 3, 6, 1, 2, c);
+  }
   // centre: the most pressing need (then the date makes room, spec 5.2)
   HabitID need = habitTopNeed();
   if (need != HABIT_NONE) {

@@ -22,7 +22,34 @@ uint32_t hal_millis() {
   static auto t0 = steady_clock::now();
   return (uint32_t)duration_cast<milliseconds>(steady_clock::now() - t0).count();
 }
-void emuAdvance(uint32_t ms) { emu.manualMs += ms; }
+static AudioFill audioFill = nullptr;
+int emuAudioPull(int16_t *lr, int n) {
+  int got = (emu.audioOn && audioFill) ? audioFill(lr, n) : 0;
+  emu.audioFrames += got;
+  for (int i = 0; i < got * 2; i++) {
+    int v = lr[i] < 0 ? -lr[i] : lr[i];
+    if (v > emu.audioPeak) emu.audioPeak = v;
+  }
+  for (int i = got * 2; i < n * 2; i++) lr[i] = 0;
+  return got;
+}
+void hal_audio_begin(AudioFill fill) { audioFill = fill; emu.audioOn = true; }
+void hal_audio_end() { emu.audioOn = false; }
+
+void emuAdvance(uint32_t ms) {
+  static uint32_t rem = 0;   // the 44.1 kHz clock's leftover, in 1/1000 frames
+  emu.manualMs += ms;
+  if (!emu.audioOn || emu.audioRealtime) return;
+  uint32_t want = ms * 44100 + rem;
+  int frames = (int)(want / 1000);
+  rem = want % 1000;
+  static int16_t buf[1024 * 2];
+  while (frames > 0) {
+    int n = frames < 1024 ? frames : 1024;
+    emuAudioPull(buf, n);
+    frames -= n;
+  }
+}
 
 // ---------------------------------------------------------------- screen + input
 Canvas &hal_canvas() { return canvas; }
@@ -121,6 +148,29 @@ bool hal_sd_ok() {
   return f != nullptr;
 }
 void *hal_big_alloc(size_t n) { return malloc(n); }
+
+struct HalFile { FILE *f; };
+HalFile *hal_fopen(const char *path) {
+  if (emu.sdPath.empty()) return nullptr;
+  FILE *f = fopen((emu.sdPath + path).c_str(), "rb");
+  if (!f) return nullptr;
+  return new HalFile{f};
+}
+int hal_fread(HalFile *h, void *buf, int n) { return h ? (int)fread(buf, 1, n, h->f) : 0; }
+bool hal_fseek(HalFile *h, uint32_t pos) { return h && fseek(h->f, (long)pos, SEEK_SET) == 0; }
+uint32_t hal_fsize(HalFile *h) {
+  if (!h) return 0;
+  long at = ftell(h->f);
+  fseek(h->f, 0, SEEK_END);
+  long n = ftell(h->f);
+  fseek(h->f, at, SEEK_SET);
+  return (uint32_t)n;
+}
+void hal_fclose(HalFile *h) {
+  if (!h) return;
+  fclose(h->f);
+  delete h;
+}
 
 bool hal_file_exists(const char *path) {
   if (emu.sdPath.empty()) return false;

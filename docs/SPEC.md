@@ -1255,6 +1255,26 @@ An on-device archive of every pet that has completed a cycle, plus a species com
   - Playback continues while navigating, and with the screen off (§6.3).
 - Track metadata comes from the manifest (§20.4). There's no ID3 parsing on the device unless that's easier.
 - Shared-SPI note: stream from the SD in chunks into a PSRAM buffer (§2.4).
+- **Built (decision 96):** Library → **Music** (a bubble of quavers on the wall, right of the window). Picked by me
+  where the spec left it open; Ber to review.
+  - **Music** lists the playlists: Tree Sap first, then **All songs** (everything in `tracks.tsv`, by artist then
+    title), then the rest by name. Empty playlists are left out. While something is queued, the first row is
+    Playing/Paused and opens Now Playing. B pauses or plays from here.
+  - **A playlist** lists Play, Shuffle, then each song (title, artist and length; a note marks the one playing).
+    Click a song to play from it; B shuffles. A fast turn moves further through long lists.
+  - **Now Playing:** the album art (a record when there's none), title, artist, the playlist and its place
+    ("2 of 14", "shuffle"), a bar with the time. Click = pause/play, turn = volume (20 steps, shown for a moment),
+    B = next, a long click = back to the start of the song (or the song before in its first 3 s). A = back, and the music
+    goes on. The queue goes round again after the last song.
+  - **HUD:** a little note beside the coins while something is queued (gold playing, grey paused).
+  - The music keeps playing with the screen off: the device doesn't sleep while it plays (the screen still goes dark).
+  - Songs not on the card yet (in a playlist but not downloaded) are skipped. Titles are folded to ASCII for the
+    fonts (accents dropped, curly quotes straightened, emoji left out).
+  - How it works: minimp3 (CC0) decodes. The app's thread reads the song ahead into a 256 KB PSRAM buffer, so the
+    SD card and the screen still take turns on the bus; the audio task (core 0) only decodes from the buffer and writes
+    to the I2S DAC. Volume and shuffle are saved (NVS key "music").
+  - Serial: `music`, `listen N`, `pause`, `next`, `prev`, `stop`, `vol N`. `tools/sd/music_upload.py` copies a few
+    songs over USB for testing; the real load goes on with a card reader.
 
 ### 20.4 Nightly music sync (device side)
 **The server is built and running** (Dec 10, 2026; decision 95). It's the `tama-music` app on Ber's TrueNAS, with its code

@@ -1,0 +1,4 @@
+#id	path	size	crc32	duration	gain_db	album_id	title	artist	album
+0aToneA0000000000000aa	tracks/0a/0aToneA0000000000000aa.mp3	49138	15d43721	3	0.00	alb1	Low Tone	Test Band	Tones
+1bToneB0000000000000bb	tracks/1b/1bToneB0000000000000bb.mp3	33255	be4f0bb3	2	0.00	alb1	Middle Tone	Beyoncé	Tones
+2cToneC0000000000000cc	tracks/2c/2cToneC0000000000000cc.mp3	33255	a1dd18fd	2	0.00	alb2	High Tone “Live”	Test Band	Tones

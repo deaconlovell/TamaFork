@@ -1,6 +1,7 @@
 #include "screens.h"
 #include "bestiary.h"
 #include "net.h"
+#include "music.h"
 #include "checkin_ui.h"
 #include "games.h"
 #include "settings.h"
@@ -832,7 +833,7 @@ static void drawRoomPet(Canvas &g, Light light, int slot, float t, bool leaving)
 // ---------------------------------------------------------------- In-room menus (style G)
 // No list: a bubble floats over each thing in the room (the fridge, the bath...), turning hops
 // between them and the chosen one bobs; a caption box at the bottom tells about it.
-enum : uint8_t { IC_MOON = 100, IC_SHIRT, IC_BOOK, IC_CLOCK, IC_DECOR, IC_PAW };
+enum : uint8_t { IC_MOON = 100, IC_SHIRT, IC_BOOK, IC_CLOCK, IC_DECOR, IC_PAW, IC_NOTE };
 static inline uint16_t rgb565(int r, int g, int b) { return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)); }
 static const uint16_t INK = 0x0000, BUBBLE_GOLD = 0xFEA9, CAPTION = 0x3A2F, CAPTION_HI = 0x5B37, TAG_PINK = 0xFBD2;
 
@@ -866,6 +867,16 @@ static void drawMenuIcon(Canvas &g, uint8_t ic, int cx, int cy) {
       g.fillRect(cx - 8, cy - 6, 16, 12, 0x7E7F);
       g.fillTriangle(cx - 8, cy + 5, cx - 1, cy - 2, cx + 6, cy + 5, 0x2E6A);
       g.fillCircle(cx + 4, cy - 2, 2, 0xFFE0);
+      break;
+    case IC_NOTE:   // the music: two quavers joined
+      g.fillCircle(cx - 7, cy + 7, 5, 0x3186);
+      g.fillCircle(cx + 7, cy + 4, 5, 0x3186);
+      g.fillCircle(cx - 7, cy + 7, 4, 0xF2B3);
+      g.fillCircle(cx + 7, cy + 4, 4, 0xF2B3);
+      g.fillRect(cx - 4, cy - 10, 3, 18, 0x3186);
+      g.fillRect(cx + 10, cy - 13, 3, 18, 0x3186);
+      g.fillTriangle(cx - 4, cy - 10, cx + 12, cy - 13, cx + 12, cy - 8, 0x3186);
+      g.fillTriangle(cx - 4, cy - 10, cx - 4, cy - 5, cx + 12, cy - 8, 0x3186);
       break;
     case IC_PAW:   // the Bestiary: a paw print
       g.fillCircle(cx, cy + 4, 7, 0x3186);
@@ -1528,10 +1539,11 @@ struct LibraryScreen : Screen {
       else if (e == EV_A) editing = false;
       return true;
     }
-    if (e == EV_CW || e == EV_CCW) { sel = (sel + 4 + (e == EV_CW ? 1 : -1)) % 4; return true; }
+    if (e == EV_CW || e == EV_CCW) { sel = (sel + 5 + (e == EV_CW ? 1 : -1)) % 5; return true; }
     if (e == EV_CLICK) {
       if (sel == 0) app_push(&focusScreen);
       else if (sel == 3) app_push(scrBestiary);
+      else if (sel == 4) app_push(scrMusic);
       else if (sel == 1) { editing = true; editVal = habitToday(HABIT_FOCUS); }
       return true;
     }
@@ -1540,9 +1552,9 @@ struct LibraryScreen : Screen {
   void draw(Canvas &g) override {
     drawRoomTag(g, "Library");
     bool due = habitDue(HABIT_FOCUS);
-    Spot sp[4] = {{HABIT_FOCUS, 142, 177, due, false}, {IC_CLOCK, 198, 136, false, false}, {IC_BOOK, 65, 138, false, false},
-                  {IC_PAW, 92, 200, false, false}};
-    drawSpots(g, sp, 4, sel, view.pop(), view.now);
+    Spot sp[5] = {{HABIT_FOCUS, 142, 177, due, false}, {IC_CLOCK, 198, 136, false, false}, {IC_BOOK, 65, 138, false, false},
+                  {IC_PAW, 92, 200, false, false}, {IC_NOTE, 140, 98, false, false}};
+    drawSpots(g, sp, 5, sel, view.pop(), view.now);
     char v[32];
     if (sel == 0) drawCaption(g, "Focus timer", focusScreen.acc ? "Paused" : due ? "To do" : nullptr,
                               focusScreen.acc ? 0xCE7F : 0xFE68, "Stopwatch or countdown");
@@ -1551,10 +1563,16 @@ struct LibraryScreen : Screen {
       else snprintf(v, sizeof v, "%d min so far", habitToday(HABIT_FOCUS));
       drawCaption(g, "Focus today", editing ? "Editing" : nullptr, col::GOLD, v);
     } else if (sel == 2) drawCaption(g, "Books", "Later", 0xCE7F, "The e-reader comes last");
-    else {
+    else if (sel == 3) {
       char n[32];
       snprintf(n, sizeof n, "%d pet%s so far", bestiaryCount(), bestiaryCount() == 1 ? "" : "s");
       drawCaption(g, "Bestiary", nullptr, 0, n);
+    } else {
+      char n[40];
+      const Song *s = playerSong();
+      if (s) snprintf(n, sizeof n, "%.36s", s->title);
+      drawCaption(g, "Music", s ? (playerPlaying() ? "Playing" : "Paused") : nullptr, col::GOLD,
+                  s ? n : "Your playlists");
     }
     if (editing) drawKeys(g, "turn", "5 min", "click", "save", "A", "cancel");
     else drawKeys(g, "turn", "pick", "click", sel == 2 ? "-" : sel == 1 ? "edit" : "go", "A", "back");
@@ -2249,6 +2267,281 @@ struct WifiScreen : Screen {
     else drawKeys(g, "turn", "move", "click", "pick", "A", "back");
   }
 } wifiScreen;
+
+// ---------------------------------------------------------------- Library > Music (spec 20.3, decision 96)
+// Shortens s to fit maxW pixels at size, with ".." on the end if cut.
+static void fitText(char *out, int cap, const char *s, int maxW, int size) {
+  snprintf(out, cap, "%s", s);
+  int n = (int)strlen(out);
+  if (textW(out, size) <= maxW) return;
+  while (n > 0) {
+    out[--n] = 0;
+    char t[96];
+    snprintf(t, sizeof t, "%s..", out);
+    if (textW(t, size) <= maxW) { snprintf(out, cap, "%s", t); return; }
+  }
+}
+static void fmtTime(char *out, int cap, uint32_t secs) { snprintf(out, cap, "%lu:%02lu", (unsigned long)(secs / 60), (unsigned long)(secs % 60)); }
+
+// Turning fast through a long list: each click goes further while they come quickly.
+struct FastTurn {
+  uint32_t last = 0;
+  int run = 0;
+  int step(Ev e) {
+    uint32_t t = hal_millis();
+    run = t - last < 90 ? run + 1 : 0;
+    last = t;
+    int s = run < 6 ? 1 : run < 14 ? 4 : 12;
+    return e == EV_CW ? s : -s;
+  }
+};
+
+static void drawNote(Canvas &g, int cx, int cy, int s, uint16_t c) {   // a quaver, s = 1 small .. 2 big
+  g.fillCircle(cx - 2 * s, cy + 4 * s, 2 * s + 1, c);
+  g.fillRect(cx, cy - 6 * s, s + 1, 10 * s, c);
+  g.fillTriangle(cx + s, cy - 6 * s, cx + 5 * s, cy - 2 * s, cx + s, cy - 2 * s, c);
+}
+
+struct NowPlayingScreen : Screen {
+  uint16_t *art = nullptr;
+  char artFor[24] = "";
+  bool haveArt = false;
+  uint32_t lastSec = 0xFFFFFFFF, volShownAt = 0;
+  NowPlayingScreen() : Screen("Now playing") {}
+  int houseRoom() const override { return R_LIBRARY; }
+  int backdropDim() const override { return 190; }
+  bool zoomable() const override { return false; }
+  void enter() override { lastSec = 0xFFFFFFFF; volShownAt = 0; }
+  bool event(Ev e) override {
+    if (!playerActive()) { if (e == EV_A || e == EV_CLICK) app_pop(); return true; }
+    if (e == EV_CW || e == EV_CCW) { playerSetVolume(playerVolume() + (e == EV_CW ? 1 : -1)); volShownAt = hal_millis() | 1; return true; }
+    if (e == EV_CLICK) { playerToggle(); return true; }
+    if (e == EV_B) { playerNext(); return true; }
+    if (e == EV_LONG_CLICK) { playerPrev(); return true; }
+    if (e == EV_A) { app_pop(); return true; }
+    return true;
+  }
+  bool animate(uint32_t now) override {
+    const Song *s = playerSong();
+    bool r = false;
+    if (s && strcmp(s->id, artFor)) {   // a new song: its album art
+      snprintf(artFor, sizeof artFor, "%s", s->id);
+      if (!art) art = (uint16_t *)hal_big_alloc(120 * 120 * 2);
+      haveArt = art && musicArt(s->id, art);
+      r = true;
+    }
+    uint32_t sec = playerPosMs() / 1000;
+    if (sec != lastSec) { lastSec = sec; r = true; }
+    if (volShownAt && now - volShownAt > 1500) { volShownAt = 0; r = true; }
+    static uint32_t lastBob;
+    if (playerPlaying() && now - lastBob > 200) { lastBob = now; r = true; }   // the notes bob
+    return r;
+  }
+  void draw(Canvas &g) override {
+    if (!app_backdrop()) drawBackdrop(g, R_LIBRARY, backdropDim());
+    const Song *s = playerSong();
+    if (!s) {
+      textCentreOutlined(g, 140, 1, col::CREAM, INK, playerError()[0] ? playerError() : "Nothing playing");
+      drawKeys(g, "A", "back");
+      return;
+    }
+    // the album art in a frame (a record when there's none)
+    const int AX = (SCREEN_W - 120) / 2, AY = HUD_H + 14;
+    g.fillRect(AX - 1, AY + 3, 126, 126, rgb565(20, 10, 24));
+    g.fillRect(AX - 4, AY - 4, 128, 128, INK);
+    g.fillRect(AX - 3, AY - 3, 126, 126, col::CREAM);
+    if (haveArt) {
+      uint16_t *fb = g.getFramebuffer();
+      for (int y = 0; y < 120; y++) memcpy(fb + (AY + y) * SCREEN_W + AX, art + y * 120, 240);
+    }
+    else {
+      g.fillRect(AX, AY, 120, 120, rgb565(240, 120, 170));
+      g.fillCircle(AX + 60, AY + 60, 52, rgb565(30, 24, 34));
+      for (int r = 20; r < 52; r += 7) g.drawCircle(AX + 60, AY + 60, r, rgb565(60, 52, 66));
+      g.fillCircle(AX + 60, AY + 60, 16, col::GOLD);
+      g.fillCircle(AX + 60, AY + 60, 3, INK);
+    }
+    // the song
+    char t[64];
+    int y = AY + 134;
+    fitText(t, sizeof t, s->title, SCREEN_W - 20, 2);
+    if (textW(t, 2) > SCREEN_W - 20 || strstr(t, "..")) { fitText(t, sizeof t, s->title, SCREEN_W - 16, 1); textCentreOutlined(g, y + 4, 1, col::WHITE, INK, t); }
+    else textCentreOutlined(g, y, 2, col::WHITE, INK, t);
+    fitText(t, sizeof t, s->artist, SCREEN_W - 16, 1);
+    textCentreOutlined(g, y + 22, 1, col::GOLD, INK, t);
+    char where[64], pl[40];
+    fitText(pl, sizeof pl, playerPlaylistName(), 130, 1);
+    snprintf(where, sizeof where, "%s  %d of %d%s", pl, playerIndex() + 1, playerCount(), playerShuffle() ? "  shuffle" : "");
+    textCentreOutlined(g, y + 36, 1, rgb565(230, 200, 230), INK, where);
+    // the time along the song
+    uint32_t pos = playerPosMs() / 1000, len = s->secs;
+    int by = y + 54, bx = 44, bw = SCREEN_W - 88;
+    g.fillRoundRect(bx - 1, by - 1, bw + 2, 8, 4, INK);
+    g.fillRoundRect(bx, by, bw, 6, 3, rgb565(90, 60, 90));
+    int fw = len ? (int)((uint64_t)bw * (pos < len ? pos : len) / len) : 0;
+    if (fw > 0) g.fillRoundRect(bx, by, fw < 6 ? 6 : fw, 6, 3, col::GOLD);
+    char a[12], b[12];
+    fmtTime(a, sizeof a, pos);
+    fmtTime(b, sizeof b, len);
+    textOutlined(g, 8, by - 1, 1, col::CREAM, INK, a);
+    textOutlined(g, SCREEN_W - 8 - textW(b, 1), by - 1, 1, col::CREAM, INK, b);
+    // paused, or the volume while it's being turned
+    int cy = by + 22;
+    if (volShownAt) {
+      int v = playerVolume();
+      for (int i = 0; i < VOLUME_MAX; i++) {
+        int h = 3 + i / 2, x = SCREEN_W / 2 - VOLUME_MAX * 4 + i * 8;
+        g.fillRect(x, cy + 6 - h, 6, h, i < v ? col::GOLD : rgb565(90, 60, 90));
+      }
+      snprintf(t, sizeof t, "Volume %d", v);
+      textCentreOutlined(g, cy + 10, 1, col::CREAM, INK, t);
+    } else if (!playerPlaying()) {
+      g.fillRect(SCREEN_W / 2 - 8, cy - 4, 6, 16, col::CREAM);
+      g.fillRect(SCREEN_W / 2 + 2, cy - 4, 6, 16, col::CREAM);
+      textCentreOutlined(g, cy + 16, 1, col::CREAM, INK, "Paused");
+    } else {
+      for (int k = 0; k < 3; k++) drawNote(g, SCREEN_W / 2 - 24 + k * 24, cy + 2 + (int)(3 * sinf(hal_millis() / 300.0f + k)), 1, col::GOLD);
+    }
+    drawKeys(g, "click", playerPlaying() ? "pause" : "play", "turn", "volume", "B", "next", "A", "back");
+  }
+} nowPlayingScreen;
+
+struct SongsScreen : Screen {
+  int list = 0, sel = 0;
+  FastTurn fast;
+  WoodSign sign{0, 34, 0};
+  char head[24];
+  SongsScreen() : Screen("Songs") {}
+  int houseRoom() const override { return R_LIBRARY; }
+  int backdropDim() const override { return 120; }
+  void open(int i) { list = i; }
+  void enter() override {
+    musicOpen(list);
+    sel = 0;
+    sign.rows = musicSongCount() + 2;
+    sign.reset();
+    fitText(head, sizeof head, musicPlaylist(list).name, WoodSign::BW - 16, 2);
+  }
+  bool event(Ev e) override {
+    int rows = sign.rows;
+    if (e == EV_CW || e == EV_CCW) {
+      int s = sel + fast.step(e);
+      sel = s < 0 ? (sel == 0 ? rows - 1 : 0) : s >= rows ? (sel == rows - 1 ? 0 : rows - 1) : s;
+      return true;
+    }
+    if (e == EV_CLICK) {
+      if (sel == 0) playerStart(list, 0, false);
+      else if (sel == 1) playerStart(list, -1, true);
+      else playerStart(list, sel - 2, playerShuffle() && false);
+      app_push(&nowPlayingScreen);
+      return true;
+    }
+    if (e == EV_B) { playerStart(list, -1, true); app_push(&nowPlayingScreen); return true; }
+    if (e == EV_A) { app_pop(); return true; }
+    return false;
+  }
+  bool animate(uint32_t now) override { return sign.animate(now, sel); }
+  void draw(Canvas &g) override {
+    if (!app_backdrop()) drawBackdrop(g, R_LIBRARY, backdropDim());
+    char sub[32];
+    snprintf(sub, sizeof sub, "%d song%s", musicSongCount(), musicSongCount() == 1 ? "" : "s");
+    int y = sign.begin(g, head, sub);
+    const int R = sign.rowH;
+    const Song *now = playerSong();
+    for (int i = 0; i < sign.rows; i++, y += R) {
+      if (y + R < HUD_H || y > HINT_Y) continue;   // only what's on screen
+      if (i == 0) { sign.row(g, y, i, sel == i, false, "Play", ">"); continue; }
+      if (i == 1) { sign.row(g, y, i, sel == i, false, "Shuffle", ">"); continue; }
+      const Song &s = musicSong(i - 2);
+      WoodSign::plank(g, y, R, i, sel == i);
+      char t[64], d[12];
+      fmtTime(d, sizeof d, s.secs);
+      bool playingThis = now && !strcmp(now->id, s.id);
+      int lx = WoodSign::BX + (playingThis ? 26 : 12);
+      if (playingThis) drawNote(g, WoodSign::BX + 15, y + 15, 1, col::GOLD);
+      fitText(t, sizeof t, s.title, WoodSign::BX + WoodSign::BW - 16 - textW(d, 1) - 8 - lx, 1);
+      textOutlined(g, lx, y + 6, 1, sel == i ? col::WHITE : col::CREAM, WoodSign::ink(), t);
+      fitText(t, sizeof t, s.artist, WoodSign::BX + WoodSign::BW - 14 - lx, 1);
+      textAt(g, lx, y + 20, 1, rgb565(112, 62, 26), t);
+      textOutlined(g, WoodSign::BX + WoodSign::BW - 13 - textW(d, 1), y + 6, 1, col::WHITE, WoodSign::ink(), d);
+      if (sel == i) {
+        int px = 3, py = y + R / 2;
+        g.fillTriangle(px - 1, py - 9, px - 1, py + 9, px + 11, py, INK);
+        g.fillTriangle(px + 1, py - 6, px + 1, py + 6, px + 8, py, col::WHITE);
+        g.drawRect(WoodSign::BX + 1, y, WoodSign::BW - 2, R, col::GOLD);
+      }
+    }
+    if (y < HINT_Y) sign.foot(g, y, nullptr, nullptr);   // more board, off the bottom
+    drawKeys(g, "turn", "move", "click", "play", "B", "shuffle", "A", "back");
+  }
+} songsScreen;
+
+struct MusicScreen : Screen {
+  int sel = 0;
+  bool have = false;
+  FastTurn fast;
+  WoodSign sign{0, 34, 0};
+  MusicScreen() : Screen("Music") {}
+  int houseRoom() const override { return R_LIBRARY; }
+  int backdropDim() const override { return 120; }
+  int first() const { return playerActive() ? 1 : 0; }   // "Now playing" first while there's a queue
+  void enter() override {
+    have = musicLoad();
+    sel = 0;
+    sign.rows = first() + musicPlaylistCount();
+    sign.footH = have ? 0 : 62;
+    sign.reset();
+  }
+  bool event(Ev e) override {
+    int rows = sign.rows;
+    if ((e == EV_CW || e == EV_CCW) && rows) {
+      int s = sel + fast.step(e);
+      sel = s < 0 ? (sel == 0 ? rows - 1 : 0) : s >= rows ? (sel == rows - 1 ? 0 : rows - 1) : s;
+      return true;
+    }
+    if (e == EV_CLICK && rows) {
+      if (sel < first()) app_push(&nowPlayingScreen);
+      else { songsScreen.open(sel - first()); app_push(&songsScreen); }
+      return true;
+    }
+    if (e == EV_B && playerActive()) { playerToggle(); return true; }
+    if (e == EV_A) { app_pop(); return true; }
+    return false;
+  }
+  bool animate(uint32_t now) override {
+    if (sign.rows != first() + musicPlaylistCount()) { sign.rows = first() + musicPlaylistCount(); if (sel >= sign.rows) sel = 0; return true; }
+    return sign.animate(now, sel);
+  }
+  void draw(Canvas &g) override {
+    if (!app_backdrop()) drawBackdrop(g, R_LIBRARY, backdropDim());
+    char sub[32];
+    snprintf(sub, sizeof sub, have ? "%d playlists" : "No songs yet", musicPlaylistCount());
+    int y = sign.begin(g, "Music", sub);
+    const int R = sign.rowH;
+    for (int i = 0; i < sign.rows; i++, y += R) {
+      if (y + R < HUD_H || y > HINT_Y) continue;
+      if (i < first()) {
+        char t[64];
+        const Song *s = playerSong();
+        fitText(t, sizeof t, s ? s->title : "", 120, 1);
+        sign.row(g, y, i, sel == i, false, playerPlaying() ? "Playing" : "Paused", t);
+        continue;
+      }
+      const Playlist &p = musicPlaylist(i - first());
+      char n[12], t[48];
+      snprintf(n, sizeof n, "%d", p.count);
+      fitText(t, sizeof t, p.name, WoodSign::BW - 40 - textW(n, 1), 1);
+      sign.row(g, y, i, sel == i, false, t, n);
+    }
+    if (have && y < HINT_Y) sign.foot(g, y, nullptr, nullptr);
+    if (!have) {
+      sign.foot(g, y, "Copy the server's music folder", "onto the card as /music");
+      drawKeys(g, "A", "back");
+    } else drawKeys(g, "turn", "move", "click", "open", "B", playerPlaying() ? "pause" : "play", "A", "back");
+  }
+} musicScreen;
+Screen *scrMusic = &musicScreen;
+Screen *scrNowPlaying = &nowPlayingScreen;
 
 // ---------------------------------------------------------------- Settings
 struct SettingsScreen : Screen {
