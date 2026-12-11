@@ -53,7 +53,9 @@ A = back. B = shortcut, decided per room/function as we build them. Any input wa
   Its emulator and headless tests are `tools/emu/tama/` (upstream's `tools/emu/` build is POSIX-only and targets their round
   screen). Add tests to `tools/emu/tama/tests/` for each new module.
   On Windows, run from MSYS2 UCRT64 (`C:\msys64`): `bash tools/emu/tama/build.sh` (window) or `build.sh test` (headless).
-- Then compile and flash with arduino-cli on Windows and read the serial monitor.
+- Then compile and flash with arduino-cli on Windows and read the serial monitor. FQBN:
+  `esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,CDCOnBoot=cdc,PartitionScheme=custom` (the partition table is
+  `firmware/tama/partitions.csv`: two 6.25 MB program slots and 3.4 MB of flash files).
 - Sprites: HD Fauna Pals packs (112 px, personal non-commercial licence) live on the SD card as `/animals/{c,j,p}NNN.bin`;
   `tools/sd/sd_upload.py --port COM3` copies them over USB (resumes), `--out DIR` fills the emulator's `sdcard/`.
 - Ber often works remotely, away from the board. To see its real screen: `python3 tools/remote/screen.py --port COM3 [cw click ...]`

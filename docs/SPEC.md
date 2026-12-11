@@ -1236,12 +1236,13 @@ An on-device archive of every pet that has completed a cycle, plus a species com
   icon. Units °F (default) or °C. Location: lat/long in settings (default: Ber's city **[TBD]**).
 - **[TBD]** whether weather affects the pet (for example, an umbrella or sweater). Not in the docs.
 - **Built (decision 94; Ber picked):** location is guessed from the internet (ip-api.com: city, lat/long and the time
-  zone, no settings needed); units °F; shown outside the house (the floor plan's sky and the street outside) and in the
+  zone, no settings needed); units °F; shown outside the house (the floor plan's sky) and in the
   Living Room window. No HUD icon, and the pet doesn't react. A sync joins, asks ip-api, sets the clock from NTP (UTC plus
   the zone's offset, only if it's more than 2 s out), asks Open-Meteo for now and today's sunrise and sunset, then turns
   Wi-Fi off. It runs by itself while the screen is off, every 3 h (every 30 min while the clock isn't set). Weather older
   than 12 h isn't shown. Cloud, fog, rain, snow and storms turn the sky grey; rain, drizzle, snow and fog move over the
-  window's glass, the cottage and the street; a storm flashes now and then. Serial: `wifi`, `sync`, `weather KIND|real`.
+  window's glass and the cottage; a storm flashes now and then. (The street outside had it too, but Ber found the
+  market square looked washed out and grey, so the street keeps its own picture.) Serial: `wifi`, `sync`, `weather KIND|real`.
 
 ### 20.3 Music player **[CHANGED: new feature]**
 - Plays **MP3s (128 kbps)** from the SD card through I2S → PCM5102 → headphones.
@@ -1256,32 +1257,36 @@ An on-device archive of every pet that has completed a cycle, plus a species com
 - Shared-SPI note: stream from the SD in chunks into a PSRAM buffer (§2.4).
 
 ### 20.4 Nightly music sync (device side)
-The server side runs on Ber's TrueNAS (spotDL/yt-dlp mirrors **all** Spotify playlists; a song is deleted only when it's on
-no playlist; 128 kbps; a static HTTP server on the LAN). It's built and tested later. The device contract:
-- **Server URL** (Settings → Music Sync), e.g. `http://<nas-ip>:<port>/`, plus an optional token.
-- `GET /manifest.json` returns:
-```json
-{
-  "version": 42,
-  "generated": "2026-12-08T23:10:00-06:00",
-  "tracks": [
-    {"id": "3n3Ppam7vgaVa1iaRUc9Lp", "path": "tracks/3n/3n3Ppam7vgaVa1iaRUc9Lp.mp3",
-     "size": 3456789, "crc32": "9a1b2c3d", "title": "…", "artist": "…", "album": "…", "duration": 215}
-  ],
-  "playlists": [
-    {"name": "Liked Everything", "slug": "liked-everything", "ids": ["3n3Ppam7vgaVa1iaRUc9Lp", "…"]}
-  ]
-}
+**The server is built and running** (Dec 10, 2026; decision 95). It's the `tama-music` app on Ber's TrueNAS, with its code
+in `server/`. It mirrors Ber's **own** Spotify playlists (not followed ones, not Liked Songs) as 128 kbps MP3s, levelled
+to -16 LUFS, with album art. A song is deleted only when it's on no playlist. The first full download (about 7,100 songs
+from 160 playlists) is still running. **The first load goes onto the microSD with a card reader**; Wi-Fi only brings the
+nightly changes. The dashboard is at `http://192.168.4.64:8484/`.
+
+The server's `public/` folder has **the same layout as the card's `/music`**, so the device copies paths as they are:
 ```
-- **When:** daily at the sync time (default 00:30) **only if charging, or battery ≥ threshold** (default 50%). Also on "Sync now".
-- **Steps:** Wi-Fi on → GET the manifest → if `version` equals the local one, finish → diff against the local
-  `/music/index.json` → download each missing track to `<path>.part`, check its size (and CRC), rename it →
-  write `/music/playlists/<slug>.m3u` (and the playlist JSON with titles) → delete local tracks that aren't in the manifest →
-  save the new index → Wi-Fi off → on the next screen-on, a toast: "+N new songs".
-- **Resumable:** an interrupted night continues the next night. A partial download is retried from scratch, or resumed with an HTTP
-  Range request.
-- The **first full load (about 20 GB) is copied with a card reader**, not over Wi-Fi.
-- File layout on SD: `/music/tracks/<2-char shard>/<spotifyId>.mp3` (FAT-safe, small directories).
+manifest.json      {schema, version, generated, tracks{count,bytes,sha1,file}, playlists{count,sha1,file},
+                    art{size:120, format:"rgb565le", dir}}
+tracks.tsv         "#id path size crc32 duration gain_db album_id title artist album", tab-separated, sorted by id
+playlists.json     [{name, slug, count, total, snapshot}]
+playlists/<slug>.m3u   #EXTM3U, #EXTINF, ../tracks/xx/<id>.mp3 in Spotify order
+tracks/<xx>/<id>.mp3   CBR 128k, 44.1 kHz stereo, levelled (gain is baked in), minimal ID3, no embedded art
+art/<album_id>.565     120x120 raw RGB565 little-endian (drawn as it is)
+art/<album_id>.jpg     the same picture as a JPEG (the device doesn't need it)
+```
+The device ignores `index.html`, `status.json` and `problems.json` (the dashboard's files).
+- **Server URL:** `http://192.168.4.64:8484/` by default (Settings → Music Sync can change it). No token on the home network.
+- **When:** about 00:30 each night (the server syncs at 23:00 Central), **only if charging, or battery ≥ threshold**
+  (default 50%). Also on "Sync now". The screen is off during a sync, so sharing the SPI bus with the LCD is fine.
+- **Steps:**
+  1. Wi-Fi on, then GET `manifest.json`. If its `version` equals the local one, stop.
+  2. Stream `tracks.tsv` and merge-diff it against the card's sorted copy, a line at a time (low RAM).
+  3. Download each missing MP3, and the art for its album, to `.part`. Check the size and CRC32 (worked out while
+     streaming), then rename. A partial file resumes with an HTTP Range request. A 404 is skipped.
+  4. Delete removed tracks and art no track uses. Replace `playlists.json` and `playlists/`. Write the local `tracks.tsv`,
+     then `manifest.json` last (so an interrupted night looks unfinished and continues the next night).
+  5. Wi-Fi off. On the next screen-on, a toast: "+N new songs".
+- The player reads titles, artists and album ids from `tracks.tsv`, and the order from the `.m3u` files. It doesn't parse ID3.
 
 ---
 

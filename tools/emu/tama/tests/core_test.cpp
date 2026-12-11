@@ -1772,7 +1772,7 @@ static void testNet() {
   run(400);
   netForget();
 
-  // how each kind of weather looks: the Living Room window, the cottage, the street
+  // how each kind of weather looks: the Living Room window and the cottage (not the street: Ber)
   CHECK(weatherNow() == WX_NONE || weatherNow() == WX_RAIN);
   const WeatherKind SHOW[] = {WX_CLOUDY, WX_RAIN, WX_SNOW, WX_FOG, WX_STORM};
   const char *NAME[] = {"cloudy", "rain", "snow", "fog", "storm"};
@@ -1787,10 +1787,6 @@ static void testNet() {
     zoom(-1);
     run(900);
     snprintf(nm, sizeof nm, "28h-house-%s", NAME[i]);
-    shot(nm);
-    openScreen(scrOutdoor);
-    run(2500);
-    snprintf(nm, sizeof nm, "28i-street-%s", NAME[i]);
     shot(nm);
   }
   weatherForce(-1);
