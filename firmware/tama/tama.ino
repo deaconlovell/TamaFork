@@ -42,6 +42,7 @@ static void help() {
       "  coins N                                 add N coins (or take, with -N)\n"
       "  long                                    pretend to long-click the knob\n"
       "  wifi | sync                             the network and weather; sync now\n"
+      "  wifi set NETWORK|PASSWORD | wifi forget save (password not echoed) or forget a network\n"
       "  weather KIND | weather real             show clear partly cloudy fog drizzle rain snow storm\n"
       "  music | listen N | pause | next | prev | stop | vol N   music (N: playlist number)\n"
       "  msync | msync check | msync now | msync on|off | msync url U | msync battery N   the music sync\n"
@@ -68,7 +69,8 @@ static void handle(String s) {
   if (!s.length()) return;
   if (sdSerialCommand(s)) return;  // file upload: answered quietly, the host parses it
   if (screenshot(s)) return;
-  Serial.printf("> %s\n", s.c_str());
+  if (s.startsWith("wifi set ")) Serial.println("> wifi set (hidden)");   // never echo a password
+  else Serial.printf("> %s\n", s.c_str());
   static const struct { const char *name; Ev ev; } evs[] = {
       {"cw", EV_CW}, {"ccw", EV_CCW}, {"click", EV_CLICK}, {"a", EV_A},
       {"b", EV_B},   {"zin", EV_ZOOM_IN}, {"zout", EV_ZOOM_OUT}, {"long", EV_LONG_CLICK},
@@ -187,6 +189,19 @@ static void handle(String s) {
                   abs(n.tempF10) % 10, n.wxCode, n.sunriseMin / 60, n.sunriseMin % 60, n.sunsetMin / 60, n.sunsetMin % 60,
                   (long)(n.tzOffset / 3600));
     Serial.printf("[net] showing: %s\n", weatherName(weatherNow()));
+  } else if (s.startsWith("wifi set ")) {   // wifi set NETWORK|PASSWORD: save a network from the serial line
+    String a = s.substring(9);
+    int bar = a.indexOf('|');
+    String ssid = bar < 0 ? a : a.substring(0, bar), pass = bar < 0 ? String("") : a.substring(bar + 1);
+    if (!ssid.length() || ssid.length() > 32 || pass.length() > 63) Serial.println("[net] use: wifi set NETWORK|PASSWORD");
+    else {
+      netSetWifi(ssid.c_str(), pass.c_str());
+      bool ok = netTryJoin(ssid.c_str(), pass.c_str());
+      Serial.printf("[net] saved \"%s\"; joining %s\n", ssid.c_str(), ok ? "worked" : "failed");
+    }
+  } else if (s == "wifi forget") {
+    netForget();
+    Serial.println("[net] network forgotten");
   } else if (s == "msync" || s.startsWith("msync ")) {
     String a = s.length() > 6 ? s.substring(6) : String("");
     auto progress = [](const char *what, uint32_t done, uint32_t total) {
