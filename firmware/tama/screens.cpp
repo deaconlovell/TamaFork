@@ -2252,7 +2252,7 @@ struct MusicSyncScreen : Screen {
   int backdropDim() const override { return 90; }
   void enter() override { sel = 0; running = 0; sign.reset(); }
   static MusicSyncScreen *self;
-  static bool progress(const char *what, uint32_t done, uint32_t total) {   // the screen, every half second
+  static bool progress(const char *what, uint64_t done, uint64_t total) {   // the screen, every half second
     static uint32_t lastAt = 0;
     if (hal_millis() - lastAt > 500) {
       lastAt = hal_millis();

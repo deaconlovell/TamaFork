@@ -7,7 +7,7 @@
 #include "net.h"
 #include "music.h"
 
-static const uint8_t CFG_VERSION = 1, REPORT_VERSION = 1;
+static const uint8_t CFG_VERSION = 1, REPORT_VERSION = 2;   // 2: 64-bit byte counts
 static const char *CFG_KEY = "msync", *REPORT_KEY = "msyncr", *NEWS_KEY = "msyncn";
 static const char *DEFAULT_URL = "http://192.168.4.64:8484/";
 static const int MAX_GET = 2048;           // songs per night at most; the rest come the next night
@@ -99,7 +99,7 @@ uint32_t musicCrc32(uint32_t crc, const void *buf, int n) {
 static uint8_t *io = nullptr;   // 16 KB, for the network and the card
 static const int IO = 16 * 1024;
 static MSyncProgress prog = nullptr;
-static uint32_t progDone = 0, progTotal = 0;
+static uint64_t progDone = 0, progTotal = 0;   // 64 bits: a night can be more than 4 GB
 static const char *progWhat = "";
 static bool stopAsked = false;
 static bool keepGoing() {

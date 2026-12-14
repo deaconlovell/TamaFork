@@ -1891,7 +1891,7 @@ static void testMusicSync() {
   CHECK(cardHas("/music/tracks/2c/2cToneC0000000000000cc.mp3") && !cardHas("/music/tracks.tsv.new") && !emu.wifiOn);
   // stopped part way through the first song (a button): the old song is gone, the new one half there
   syncCalls = 0;
-  r = musicSyncRun(false, night, [](const char *w, uint32_t, uint32_t) { return strcmp(w, "Songs") || ++syncCalls < 2; });
+  r = musicSyncRun(false, night, [](const char *w, uint64_t, uint64_t) { return strcmp(w, "Songs") || ++syncCalls < 2; });
   CHECK(r.result == MS_STOPPED && !emu.wifiOn);
   CHECK(cardHas("/music/tracks/4d/4dNewOne00000000000dd.mp3.part", 32768) && !cardHas("/music/tracks/4d/4dNewOne00000000000dd.mp3"));
   CHECK(!cardHas("/music/tracks/2c/2cToneC0000000000000cc.mp3") && !cardHas("/music/art/alb2.565") && cardHas("/music/art/alb1.565"));

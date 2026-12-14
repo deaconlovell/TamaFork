@@ -204,11 +204,12 @@ static void handle(String s) {
     Serial.println("[net] network forgotten");
   } else if (s == "msync" || s.startsWith("msync ")) {
     String a = s.length() > 6 ? s.substring(6) : String("");
-    auto progress = [](const char *what, uint32_t done, uint32_t total) {
+    auto progress = [](const char *what, uint64_t done, uint64_t total) {
       static uint32_t lastAt = 0;
       if (millis() - lastAt > 2000) {
         lastAt = millis();
-        Serial.printf("[msync] %s %u / %u\n", what, (unsigned)done, (unsigned)total);
+        if (total > 100000) Serial.printf("[msync] %s %u / %u MB\n", what, (unsigned)(done >> 20), (unsigned)(total >> 20));
+        else Serial.printf("[msync] %s %u / %u\n", what, (unsigned)done, (unsigned)total);
       }
       return Serial.available() == 0;   // typing anything stops it
     };

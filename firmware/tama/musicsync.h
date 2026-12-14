@@ -37,12 +37,12 @@ struct MusicSyncReport {
   uint32_t at;             // dtSecs() when it ran
   int32_t serverVersion, cardVersion;
   int32_t toGet, toDelete; // what the walk found
-  uint32_t bytesToGet;
+  uint64_t bytesToGet;
   int32_t got, deleted, failed, art, playlists;
-  uint32_t bytesGot;
+  uint64_t bytesGot;
 };
 
-typedef bool (*MSyncProgress)(const char *what, uint32_t done, uint32_t total);   // false = stop
+typedef bool (*MSyncProgress)(const char *what, uint64_t done, uint64_t total);   // false = stop
 
 void musicSyncBegin();
 const MusicSyncCfg &musicSyncCfg();
