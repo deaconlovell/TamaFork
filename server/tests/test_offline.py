@@ -464,3 +464,41 @@ def test_books_api_actions(cfg):
         fixes.action_books(cfg, "seen", {"ids": "all"})
     assert fixes.action_books(cfg, "seen", {})["marked"] == 0
     assert fixes.action_books(cfg, "remove_list", {"url": LIST})["lists"] == []
+
+
+# ---------- non-Latin titles ----------
+
+def test_norm_keeps_other_scripts():
+    from tama_music.matcher import norm
+    assert norm("Танцевать") == "танцевать" and norm("二十歳の恋") == "二十歳の恋"
+    assert norm("Beyoncé – Halo (Remastered 2009)") == "beyonce halo" and norm("Grüße!") == "grusse"
+    assert norm("스마일리") != ""
+
+
+def test_non_latin_titles_match():
+    c = Candidate("v", "Танцевать", ["Molchat Doma"], 203, "song")
+    assert score("Танцевать", ["Molchat Doma"], 203, c) > 0.9
+    wrong = Candidate("w", "Судно", ["Molchat Doma"], 203, "song")
+    assert score("Танцевать", ["Molchat Doma"], 203, wrong) < 0.62
+
+
+def test_romanized_title_needs_artist_and_length():
+    rom = Candidate("r", "Hatachi no Koi", ["Lamp"], 194, "song")
+    assert score("二十歳の恋", ["Lamp"], 193, rom) >= 0.62
+    assert score("二十歳の恋", ["Lamp"], 199, Candidate("r", "Hatachi no Koi", ["Lamp"], 199 + 6, "song")) < 0.62
+    assert score("二十歳の恋", ["Lamp"], 193, Candidate("r", "Hatachi no Koi", ["Other Band"], 193, "song")) < 0.62
+    # both Latin, different words: no help
+    assert score("Insomnia", ["KALI"], 292, Candidate("x", "Something Else", ["KALI"], 292, "song")) < 0.62
+
+
+def test_matcher_upgrade_retries_no_match(cfg):
+    from tama_music.state import State
+    a, b = T(1, "Alpha", "Ann"), T(2, "Nothing Matches", "Zed", dur=999)
+    sp = FakeSpotify({"P": [a, b]})
+    sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=sp)
+    st = State(cfg.state_dir / "state.db")
+    st.db.execute("UPDATE tracks SET status='failed', attempts=5 WHERE id=?", (b.id,)); st.db.commit()
+    st.set_meta("matcher_version", 1)
+    sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=sp)
+    st = State(cfg.state_dir / "state.db")
+    assert st.get(b.id)["attempts"] == 1 and st.get_meta("matcher_version") == "2"   # was reset, tried again
