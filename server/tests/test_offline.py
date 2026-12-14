@@ -502,3 +502,47 @@ def test_matcher_upgrade_retries_no_match(cfg):
     sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=sp)
     st = State(cfg.state_dir / "state.db")
     assert st.get(b.id)["attempts"] == 1 and st.get_meta("matcher_version") == "2"   # was reset, tried again
+
+
+def test_sync_now_api(cfg):
+    import fcntl
+    import threading
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    from tama_music import fixes
+    cfg.ensure_dirs()
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), fixes.make_handler(cfg))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    post = lambda: json.loads(urllib.request.urlopen(urllib.request.Request(
+        f"http://127.0.0.1:{srv.server_address[1]}/api/sync", data=b"{}", method="POST")).read())
+    try:
+        sync.WAKE.clear()
+        assert post()["ok"] is True and sync.WAKE.is_set()
+        sync.WAKE.clear()
+        with open(cfg.state_dir / "sync.lock", "w") as lock:   # a sync is running
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            assert sync.is_running(cfg)
+            r = post()
+            assert r["ok"] is False and "already running" in r["msg"] and not sync.WAKE.is_set()
+        assert not sync.is_running(cfg)
+    finally:
+        srv.shutdown()
+
+
+def test_bot_checks_pause_then_stop(cfg, monkeypatch):
+    from tama_music.state import State
+    slept = []
+    monkeypatch.setattr(sync, "_sleep", lambda s: slept.append(s))
+    def bot(video_id, out_dir, cookies_file=""):
+        raise audio.BotCheck("Sign in to confirm you're not a bot")
+    monkeypatch.setattr(audio, "download_audio", bot)
+    tracks = [T(i, f"Song {i}", "Ann") for i in range(1, 11)]
+    r = sync.run(cfg, matcher=Matcher(ytm=FakeYTM()), sp=FakeSpotify({"P": tracks}))
+    assert r["result"] == "stopped_early" and r["failed"] == 6          # 3, pause, 3 more, stop
+    assert slept.count(sync.BOT_PAUSE_S) == 1
+    st = State(cfg.state_dir / "state.db")
+    assert st.get_meta("yt_signin") is None                              # not blamed on the sign-in
+    rows = [st.get(t.id) for t in tracks]
+    assert all(r["status"] == "pending" for r in rows)                   # all retry at the next sync
+    s = json.loads((cfg.public_dir / "status.json").read_text())
+    assert "stopped early" in s["warning"]
