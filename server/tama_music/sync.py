@@ -5,6 +5,7 @@ import fcntl
 import json
 import logging
 import shutil
+import threading
 import time
 from collections import deque
 from datetime import datetime, timedelta
@@ -224,8 +225,10 @@ def record_failure(cfg: Config, st: State, tid: str, e: Exception) -> str:
             msg = "age-restricted, and the YouTube sign-in didn't work (expired?): upload a fresh one"
         else:
             msg = "age-restricted: needs a YouTube sign-in (upload one on the dashboard)"
-    elif kind == "bot" and getattr(e, "with_signin", False):
-        st.set_meta("yt_signin", "expired")
+    elif kind == "bot":
+        # YouTube's "confirm you're not a bot" is a rate limit on this server, not a bad sign-in.
+        st.set_meta("yt_botcheck_at", time.time())
+        msg = "YouTube is rate-limiting this server (bot check); it will retry later"
     st.mark_failed(tid, msg if kind != "other" else f"{type(e).__name__}: {msg}", cfg.max_attempts, kind, give_up)
     return kind
 
@@ -259,7 +262,27 @@ def load_wanted(cfg: Config) -> set | None:
         return None
 
 
-def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) -> dict:
+BOT_STREAK = 3            # this many bot checks in a row = YouTube is rate-limiting us
+BOT_PAUSE_S = 30 * 60     # back off this long, once per run; a second streak ends the run (rest retries tonight)
+_sleep = time.sleep       # tests replace this
+
+WAKE = threading.Event()   # set by the dashboard's "Sync with Spotify now"
+
+
+def is_running(cfg: Config) -> bool:
+    p = cfg.state_dir / "sync.lock"
+    if not p.exists():
+        return False
+    with open(p, "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(f, fcntl.LOCK_UN)
+    return False
+
+
+def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None, trigger: str = "manual") -> dict:
     cfg.ensure_dirs()
     install_dashboard(cfg.public_dir)
     lock = open(cfg.state_dir / "sync.lock", "w")
@@ -270,17 +293,18 @@ def run(cfg: Config, matcher: Matcher | None = None, sp: Spotify | None = None) 
         lock.close()
         return {"result": "busy"}
     try:
-        return _run(cfg, matcher, sp)
+        return _run(cfg, matcher, sp, trigger)
     finally:
         fcntl.flock(lock, fcntl.LOCK_UN)
         lock.close()
 
 
-def _run(cfg: Config, matcher, sp) -> dict:
+def _run(cfg: Config, matcher, sp, trigger: str = "manual") -> dict:
 
     started = time.time()
     status = Status(cfg)
-    status.write(state="checking", run_started=_ts(started), next_sync=None, error=None)
+    status.write(state="checking", run_started=_ts(started), next_sync=None, error=None, trigger=trigger,
+                 downloaded_this_run=0, failed_this_run=0, current=None)
     st = State(cfg.state_dir / "state.db")
     from .matcher import MATCHER_VERSION
     if int(st.get_meta("matcher_version", 1) or 1) < MATCHER_VERSION:
@@ -371,6 +395,7 @@ def _run(cfg: Config, matcher, sp) -> dict:
     manifest = do_publish(final=False)  # manifest right away, so the dashboard has playlists from minute one
     c = counts()  # before this run's downloads; during the run ready = c["ready"] + done
     loop_start = time.time()
+    bot_streak, paused_once, stopped_early = 0, False, False
     status.write(state="downloading" if queue else "finishing", manifest_version=manifest["version"],
                  queue=len(queue), downloaded_this_run=0, failed_this_run=0, pending=len(queue),
                  rate_per_hour=None, eta_seconds=None, eta_at=None, current=None, **c)
@@ -387,6 +412,7 @@ def _run(cfg: Config, matcher, sp) -> dict:
             continue
         try:
             res = download_one(cfg, st, t, matcher, session, yt_id=ov or None)
+            bot_streak = 0
             done += 1
             ready_bytes += res["size"]
             gain, score = res["gain"], res["score"]
@@ -405,6 +431,24 @@ def _run(cfg: Config, matcher, sp) -> dict:
                                         "gave_up": row["status"] == "failed", "at": _ts(time.time())})
             log.warning("[%d/%d] FAIL %s — %s: [%s] %s", n, limit, t.artist, t.title, kind, e)
             fixes.write_problems(cfg, st, wanted)
+            bot_streak = bot_streak + 1 if kind == "bot" else 0
+            if bot_streak >= BOT_STREAK:
+                if paused_once:
+                    log.warning("YouTube is still rate-limiting; stopping this run, the rest retry tonight")
+                    status.write(warning="YouTube kept rate-limiting this server, so this sync stopped early. "
+                                         "The remaining songs retry at the next sync.")
+                    stopped_early = True
+                    break
+                paused_once, bot_streak = True, 0
+                resume = time.time() + BOT_PAUSE_S
+                log.warning("YouTube is rate-limiting (bot check %d× in a row); pausing %d min", BOT_STREAK,
+                            BOT_PAUSE_S // 60)
+                status.write(state="paused", resume_at=_ts(resume), current=None,
+                             warning=f"YouTube is rate-limiting this server, so downloads are paused until "
+                                     f"{time.strftime('%H:%M', time.localtime(resume))}. Nothing to do; it resumes by itself.")
+                _sleep(BOT_PAUSE_S)
+                status.write(state="downloading", resume_at=None, warning=warning)
+                continue
 
         elapsed = max(1.0, time.time() - loop_start)
         rate = n / elapsed * 3600
@@ -417,7 +461,7 @@ def _run(cfg: Config, matcher, sp) -> dict:
         if n % cfg.publish_every == 0:
             manifest = do_publish(final=False)
             status.write(manifest_version=manifest["version"])
-        time.sleep(cfg.delay_seconds)
+        _sleep(cfg.delay_seconds)
 
     # garbage-collect: delete files for tracks that are on no playlist any more
     status.write(state="finishing", current=None)
@@ -437,7 +481,7 @@ def _run(cfg: Config, matcher, sp) -> dict:
 
     manifest = do_publish(final=True)
     finished = time.time()
-    summary = {"result": "ok", "downloaded": done, "failed": failed, "removed": removed,
+    summary = {"result": "stopped_early" if stopped_early else "ok", "downloaded": done, "failed": failed, "removed": removed,
                "tracks": manifest["tracks"]["count"], "version": manifest["version"],
                "minutes": round((finished - started) / 60, 1), "spotify_retry_at": retry_at}
     nxt = next_run(cfg.sync_time).timestamp()

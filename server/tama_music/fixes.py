@@ -7,6 +7,7 @@ A tiny HTTP API (only reachable through the dashboard's web server, at /api/...)
   POST /api/retry   {"id": spotify id}
   POST /api/skip    {"id": spotify id}
   POST /api/signin  body = the cookies.txt file (Netscape format) exported from a signed-in browser
+  POST /api/sync    start a Spotify sync now (if none is running)
 
 Fixes are downloaded right away by one background worker, then the files the ESP32 reads are
 republished (unless the nightly sync is running; it publishes them itself).
@@ -191,11 +192,19 @@ def process_job(cfg: Config, st: State, tid: str, yt_id: str | None, ctx: _Ctx) 
 
 
 def _worker(cfg: Config) -> None:
+    from . import sync
     st = State(cfg.state_dir / "state.db")
     ctx = _Ctx()
     while True:
         tid, yt_id = _jobs.get()
+        # if YouTube rate-limited us recently, wait it out instead of making it worse
+        since = time.time() - float(st.get_meta("yt_botcheck_at", 0) or 0)
+        if since < sync.BOT_PAUSE_S:
+            _working[tid] = "queued"
+            write_problems(cfg, st)
+            time.sleep(sync.BOT_PAUSE_S - since)
         process_job(cfg, st, tid, yt_id, ctx)
+        time.sleep(cfg.delay_seconds)   # same pace as the nightly sync
 
 
 def drain(cfg: Config, st: State, matcher=None) -> int:
@@ -380,6 +389,12 @@ def make_handler(cfg: Config):
                     return self._send(200, action_retry(cfg, st, body.get("id")))
                 if path == "/api/skip":
                     return self._send(200, action_skip(cfg, st, body.get("id")))
+                if path == "/api/sync":
+                    from . import sync as _sync
+                    if _sync.is_running(cfg):
+                        return self._send(200, {"ok": False, "msg": "A sync is already running"})
+                    _sync.WAKE.set()
+                    return self._send(200, {"ok": True, "msg": "Sync starting"})
                 if path.startswith("/api/books/"):
                     return self._send(200, action_books(cfg, path[len("/api/books/"):], body))
                 self._send(404, {"error": "not found"})
@@ -395,6 +410,14 @@ def make_handler(cfg: Config):
 def start(cfg: Config) -> None:
     """Start the API server and the fix worker in background threads (serve mode)."""
     cfg.ensure_dirs()
+    try:  # one-time: bot checks used to be mislabelled as an expired sign-in
+        st0 = State(cfg.state_dir / "state.db")
+        if st0.get_meta("signin_label_fix") is None:
+            if st0.get_meta("yt_signin") == "expired":
+                st0.set_meta("yt_signin", "unused")
+            st0.set_meta("signin_label_fix", 1)
+    except Exception:
+        log.exception("sign-in label fix failed")
     threading.Thread(target=_worker, args=(cfg,), name="fix-worker", daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", cfg.api_port), make_handler(cfg))
     threading.Thread(target=srv.serve_forever, name="api", daemon=True).start()

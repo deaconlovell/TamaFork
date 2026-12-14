@@ -95,18 +95,24 @@ def cmd_serve(cfg: Config):
                 pass
             time.sleep(60)
             continue
+        trigger = "startup"
         if first and run_on_start:
             first = False
         else:
             first = False
             t = sync.next_run(cfg.sync_time)
+            trigger = "scheduled"
             if retry_at and datetime.fromtimestamp(retry_at) < t:
                 t = datetime.fromtimestamp(retry_at)  # Spotify's limit lifts before the nightly run
+                trigger = "spotify_retry"
             log.info("next sync at %s", t.strftime("%Y-%m-%d %H:%M"))
-            time.sleep(max(1, (t - datetime.now()).total_seconds()))
+            # sleep until then, or until the dashboard's "Sync now" button wakes us
+            if sync.WAKE.wait(timeout=max(1, (t - datetime.now()).total_seconds())):
+                trigger = "manual"
+            sync.WAKE.clear()
         retry_at = None
         try:
-            retry_at = sync.run(cfg).get("spotify_retry_at")
+            retry_at = sync.run(cfg, trigger=trigger).get("spotify_retry_at")
         except Exception:
             log.exception("sync failed — will try again at the next scheduled time")
 

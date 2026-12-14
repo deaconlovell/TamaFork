@@ -222,6 +222,8 @@ def write_public(cfg: Config, st: dict | None = None) -> None:
                   "url": f"https://fable.co/book-list/{i}"} for i in ids]
         _atomic_write(cfg.public_dir / "books.json", json.dumps({
             "updated": _ts(), "checked": st.get("checked"), "lists": lists,
+            "next_check": _ts(time.mktime(time.strptime(st["checked"], "%Y-%m-%d %H:%M:%S")) + interval_hours() * 3600)
+                          if st.get("checked") else None,
             "total": sum(1 for b in books if b.get("on_list")), "new_count": len(new_books),
             "books": new_books + rest}, ensure_ascii=False) + "\n")
 

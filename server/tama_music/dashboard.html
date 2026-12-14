@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tama Music</title>
+<title>Tama Helper</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 18c-6-6-20-4-20 12 0 14 10 26 20 26s20-12 20-26c0-16-14-18-20-12z' fill='%23d9483b'/%3E%3Cpath d='M32 18c0-6 3-10 8-12' stroke='%23556b2f' stroke-width='4' fill='none'/%3E%3C/svg%3E">
 <style>
   :root {
@@ -24,6 +24,7 @@
     border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); font-size: 13px; font-weight: 600; }
   .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); }
   .pill.downloading .dot, .pill.checking .dot, .pill.finishing .dot { background: var(--leaf); animation: pulse 1.4s infinite; }
+  .pill.paused .dot { background: var(--amber); }
   .pill.idle .dot { background: var(--blue); }
   .pill.error .dot, .pill.login_needed .dot { background: var(--red); }
   @keyframes pulse { 50% { opacity: .35; } }
@@ -49,7 +50,16 @@
   .stat .note { color: var(--dim); font-size: 12px; }
   .stat.bad .value { color: var(--red); }
 
-  .now { display: none; align-items: center; gap: 14px; margin-bottom: 16px; }
+  .now { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; flex-wrap: wrap; }
+  .now .meta { flex: 1; min-width: 200px; }
+  .now .act { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  .now .lines { margin-top: 6px; display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
+  .now .lines b { color: var(--text); font-weight: 600; }
+  .now .art.idle { display: grid; place-items: center; font-size: 30px; background: var(--panel2); }
+  .now .label.idle { color: var(--muted); }
+  .help .more-row { text-align: center; padding-top: 10px; }
+  .kinds .tag { cursor: pointer; }
+  .kinds .tag.on { background: var(--text); color: var(--bg); }
   .now .label { color: var(--leaf); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; }
   .now .t { font-size: 17px; font-weight: 650; }
   .art { width: 56px; height: 56px; border-radius: 8px; background: var(--panel2) center/cover; flex: none;
@@ -165,8 +175,8 @@
       <path d="M36 12c5-4 11-3 13 0-4 4-9 4-13 0z" fill="#8fb35a"/>
     </svg>
     <div>
-      <h1>Tama Music</h1>
-      <div class="sub">Spotify → 128 kbps MP3s for the Tama · <span id="updated">loading…</span></div>
+      <h1>Tama Helper</h1>
+      <div class="sub">Music and book requests for the Tama · <span id="updated">loading…</span></div>
     </div>
     <div class="pill" id="pill"><span class="dot"></span><span id="state">Loading</span></div>
   </header>
@@ -190,9 +200,14 @@
   <section class="card now" id="now">
     <div class="art" id="nowArt"></div>
     <div class="meta">
-      <div class="label">Downloading now</div>
-      <div class="t" id="nowTitle"></div>
+      <div class="label" id="nowLabel">What's happening</div>
+      <div class="t" id="nowTitle">Loading…</div>
       <div class="sub" id="nowArtist"></div>
+      <div class="lines" id="nowLines"></div>
+    </div>
+    <div class="act">
+      <button class="primary" id="syncBtn">Sync with Spotify now</button>
+      <span class="msg" id="syncMsg"></span>
     </div>
   </section>
 
@@ -229,7 +244,7 @@
       <h2>Needs your help <span class="count" id="probCount"></span></h2>
       <div class="kinds" id="kinds"></div>
       <div class="sub">Paste the right YouTube or YouTube Music link and it downloads right away. Songs that just failed
-        once retry by themselves tonight.</div>
+        once retry by themselves tonight. Click a tag to see only that kind.</div>
     </div>
     <div class="fixform" id="fixform">
       <div class="txt">Replace <b id="fixTitle"></b> with a different YouTube version:</div>
@@ -280,7 +295,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const MASTER = "tree sap";
-const STATES = { downloading: "Downloading", checking: "Checking Spotify", finishing: "Finishing up",
+const STATES = { downloading: "Downloading", checking: "Checking Spotify", finishing: "Finishing up", paused: "Paused (YouTube rate limit)",
                  idle: "Up to date", error: "Error", login_needed: "Needs Spotify login" };
 let playlists = [];
 
@@ -366,13 +381,7 @@ function renderStatus(s) {
   b.className = "card banner" + (s.error ? "" : " warn");
   if (msg) { b.style.display = "block"; b.textContent = "⚠ " + msg; } else b.style.display = "none";
 
-  const c = s.current;
-  $("now").style.display = c && state === "downloading" ? "flex" : "none";
-  if (c) {
-    $("nowTitle").textContent = c.title;
-    $("nowArtist").textContent = `${c.artist} · song ${fmtN(c.n)} of ${fmtN(c.of)} this run`;
-    $("nowArt").style.backgroundImage = c.album_id ? `url('${artUrl(c.album_id)}')` : "";
-  }
+  renderActivity(s, state);
 
   const rec = s.recent || [];
     $("recent").innerHTML = rec.length ? rec.map(r => `
@@ -407,10 +416,93 @@ function renderPlaylists() {
   }).join("") : `<div class="empty">${playlists.length ? "No match." : "No playlists yet."}</div>`;
 }
 
+// ---------- What's happening ----------
+const TRIGGER = { manual: "you clicked Sync now", scheduled: "the nightly schedule", startup: "the app starting up",
+                  spotify_retry: "Spotify's rate limit lifting" };
+function renderActivity(s, state) {
+  const c = s.current, lines = [];
+  const art = $("nowArt"), label = $("nowLabel");
+  const why = s.trigger ? ` · started by ${TRIGGER[s.trigger] || s.trigger}` : "";
+  art.className = "art"; art.style.backgroundImage = ""; art.textContent = ""; label.className = "label";
+  if (state === "checking") {
+    label.textContent = "Syncing with Spotify";
+    $("nowTitle").textContent = "Checking your playlists for changes…";
+    $("nowArtist").textContent = `Started ${fmtWhen(s.run_started)}${why}`;
+    art.className = "art idle"; art.textContent = "🔎";
+  } else if (state === "downloading" && c) {
+    label.textContent = `Downloading · song ${fmtN(c.n)} of ${fmtN(c.of)} in this sync`;
+    $("nowTitle").textContent = c.title;
+    $("nowArtist").textContent = c.artist;
+    if (c.album_id) art.style.backgroundImage = `url('${artUrl(c.album_id)}')`;
+    lines.push(`This sync: <b>+${fmtN(s.downloaded_this_run || 0)}</b> downloaded` +
+               (s.failed_this_run ? `, <b>${fmtN(s.failed_this_run)}</b> couldn't be matched` : "") +
+               (s.eta_at ? ` · done around <b>${esc(fmtWhen(s.eta_at))}</b>` : ""));
+    lines.push(`Started ${esc(fmtWhen(s.run_started))}${esc(why)}`);
+  } else if (state === "paused") {
+    label.textContent = "Paused";
+    $("nowTitle").textContent = `YouTube is rate-limiting this server; resuming around ${fmtWhen(s.resume_at)}`;
+    $("nowArtist").textContent = "This happens after a lot of downloads in a short time. Nothing to do; it resumes by itself.";
+    art.className = "art idle"; art.textContent = "⏸️";
+    lines.push(`This sync so far: <b>+${fmtN(s.downloaded_this_run || 0)}</b> downloaded · started ${esc(fmtWhen(s.run_started))}${esc(why)}`);
+  } else if (state === "finishing") {
+    label.textContent = "Syncing with Spotify";
+    $("nowTitle").textContent = "Saving the updated song list for the Tama…";
+    $("nowArtist").textContent = `+${fmtN(s.downloaded_this_run || 0)} songs this sync`;
+    art.className = "art idle"; art.textContent = "💾";
+  } else if (state === "login_needed" || state === "error") {
+    label.textContent = "Stopped";
+    $("nowTitle").textContent = state === "login_needed" ? "Needs a Spotify login" : "Last sync hit an error";
+    $("nowArtist").textContent = s.error || "";
+    art.className = "art idle"; art.textContent = "⚠️";
+  } else {
+    label.className = "label idle"; label.textContent = "Nothing downloading right now";
+    $("nowTitle").textContent = s.next_sync ? `Next sync: ${fmtWhen(s.next_sync)}` : "Idle";
+    $("nowArtist").textContent = "Checks Spotify for new or removed songs, downloads what's new, and updates the list the Tama pulls overnight.";
+    art.className = "art idle"; art.textContent = "🌙";
+    if (s.last_sync) {
+      const r = s.last_result || {};
+      const parts = [`${r.downloaded ? "+" + fmtN(r.downloaded) : "no"} new song${r.downloaded === 1 ? "" : "s"}`];
+      if (r.removed) parts.push(`${fmtN(r.removed)} removed`);
+      if (r.failed) parts.push(`${fmtN(r.failed)} couldn't be matched`);
+      const took = r.minutes == null ? "" : r.minutes < 1 ? " · took under a minute" : ` · took ${esc(fmtDur(r.minutes * 60))}`;
+      lines.push(`Last sync <b>${esc(fmtWhen(s.last_sync))}</b>: ${parts.join(", ")}${took}`);
+    }
+  }
+  // songs being fixed from "Needs your help"
+  const work = ((problems && problems.items) || []).filter(i => i.working);
+  if (work.length) {
+    const d = work.find(i => i.working === "downloading");
+    lines.push(`Fixing from <i>Needs your help</i>: <b>${work.length}</b> song${work.length > 1 ? "s" : ""}` +
+               (d ? ` · now <b>${esc(d.title)}</b> — ${esc(d.artist)}` : " queued"));
+  }
+  if (booksData && (booksData.lists || []).length) {
+    lines.push(`Book lists checked ${esc(fmtAgo(booksData.checked) || "–")}` +
+               (booksData.next_check ? ` · next check <b>${esc(fmtWhen(booksData.next_check))}</b>` : ""));
+  }
+  $("nowLines").innerHTML = lines.map(l => `<div>${l}</div>`).join("");
+  const busy = ["checking", "downloading", "finishing", "paused"].includes(state);
+  const btn = $("syncBtn");
+  if (!btn.dataset.pending) {
+    btn.disabled = busy || state === "login_needed";
+    btn.textContent = busy ? "Sync running…" : "Sync with Spotify now";
+  }
+}
+$("syncBtn").addEventListener("click", async () => {
+  const b = $("syncBtn"), m = $("syncMsg");
+  b.disabled = true; b.dataset.pending = "1"; b.textContent = "Starting…"; m.textContent = "";
+  try {
+    const r = await api("sync", {});
+    m.className = "msg " + (r.ok ? "good" : "bad"); m.textContent = r.ok ? "" : r.msg;
+  } catch (e) { m.className = "msg bad"; m.textContent = e.message; }
+  setTimeout(() => { delete b.dataset.pending; tick(); }, 3000);
+});
+
 // ---------- Needs your help ----------
-const KIND = { no_match: "No match", age: "Age-restricted", bot: "YouTube bot check",
+const KIND = { no_match: "No match", age: "Age-restricted", bot: "YouTube rate limit",
                unavailable: "Video unavailable", other: "Error" };
 let lastStatus = null, problemsLoaded = false, problems = null;
+const HELP_PREVIEW = 3;
+let helpOpen = false, helpKind = null;
 const drafts = {};   // id -> link typed but not sent yet (survives re-renders)
 const ytSearch = (title, artist) => "https://music.youtube.com/search?q=" + encodeURIComponent(`${artist} ${title}`);
 
@@ -476,12 +568,20 @@ function renderProblems(pr) {
   const bk = pr.by_kind || {};
   $("failNote").textContent = Object.keys(bk).length ? Object.entries(bk).map(([k, n]) => `${n} ${(KIND[k] || k).toLowerCase()}`).join(" · ") : "nothing to fix";
   $("probCount").textContent = open.length ? "(" + open.length + ")" : "";
-  $("kinds").innerHTML = Object.entries(bk).map(([k, n]) => `<span class="tag ${k}">${n} ${esc(KIND[k] || k)}</span>`).join("");
   renderSignin(pr.signin, bk.age || 0);
+  $("kinds").innerHTML = Object.entries(bk).map(([k, n]) =>
+    `<span class="tag ${k}${helpKind === k ? " on" : ""}" data-kind="${k}" title="Show only these">${n} ${esc(KIND[k] || k)}</span>`).join("");
   // don't wipe what the person is typing
   const box = $("probs");
   if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
-  box.innerHTML = items.length ? items.map(probHTML).join("") : `<div class="empty">No problems. 🎉</div>`;
+  // collapsed: songs being worked on + just-fixed + the first few; expanded: everything
+  let list = helpKind ? items.filter(i => i.kind === helpKind || i.working || i.result) : items;
+  const total = list.filter(i => i.status !== "ok").length;
+  const fresh = i => i.result && Date.now() - (parseTs(i.result.at) || 0) < 120000;
+  const shown = helpOpen ? list : list.filter((i, n) => n < HELP_PREVIEW || fresh(i));
+  box.innerHTML = (shown.length ? shown.map(probHTML).join("") : `<div class="empty">No problems. 🎉</div>`) +
+    (list.length > shown.length || helpOpen && list.length > HELP_PREVIEW
+      ? `<div class="more-row"><button id="helpMore">${helpOpen ? "Show fewer ▴" : `Show all ${fmtN(total)} songs ▾`}</button></div>` : "");
 }
 
 function renderProblemsFromStatus(s) {   // older server without problems.json
@@ -496,7 +596,14 @@ $("probs").addEventListener("input", e => {
 $("probs").addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.matches("[data-url]")) e.target.closest(".prob").querySelector('[data-act="link"]').click();
 });
+$("kinds").addEventListener("click", e => {
+  const t = e.target.closest("[data-kind]"); if (!t) return;
+  helpKind = helpKind === t.dataset.kind ? null : t.dataset.kind; helpOpen = true;
+  if (problems) renderProblems(problems);
+});
 $("probs").addEventListener("click", async e => {
+  if (e.target.id === "helpMore") { helpOpen = !helpOpen; if (!helpOpen) helpKind = null; renderProblems(problems);
+    if (!helpOpen) $("help").scrollIntoView({ behavior: "smooth" }); return; }
   const b = e.target.closest("button[data-act]"); if (!b) return;
   const row = b.closest(".prob"), id = row.dataset.id, act = b.dataset.act;
   const show = (txt, ok) => {
