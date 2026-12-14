@@ -100,6 +100,7 @@ static uint8_t *io = nullptr;   // 16 KB, for the network and the card
 static const int IO = 16 * 1024;
 static MSyncProgress prog = nullptr;
 static uint64_t progDone = 0, progTotal = 0;   // 64 bits: a night can be more than 4 GB
+static bool progBytes = false;                 // the progress counts bytes (the songs), not files
 static const char *progWhat = "";
 static bool stopAsked = false;
 static bool keepGoing() {
@@ -143,7 +144,7 @@ static Dl download(const char *url, const char *path, int64_t size, bool checkCr
       c = musicCrc32(c, io, n);
       got += n;
       bytes += n;
-      progDone += n;
+      if (progBytes) progDone += n;
       if (!keepGoing()) { r = DL_STOPPED; break; }
     }
     hal_fwclose(w);
@@ -280,6 +281,7 @@ static bool syncPlaylists(MusicSyncReport &r) {
   int total = 0;
   for (int i = 0; jsonAt(nb, i); i++) total++;
   progWhat = "Playlists";
+  progBytes = false;
   progDone = 0;
   progTotal = total;
   for (int i = 0; i < total && ok; i++) {
@@ -358,6 +360,7 @@ MusicSyncReport musicSyncRun(bool checkOnly, const DateTime &now, MSyncProgress 
 
   // 2. tracks.tsv, beside the card's, and the two walked together
   progWhat = "Song list";
+  progBytes = true;
   uint32_t bytes = 0;
   Dl d = downloadTwice(at("tracks.tsv"), "/music/tracks.tsv.new", -1, false, 0, bytes);
   r.bytesGot += bytes;
@@ -374,6 +377,8 @@ MusicSyncReport musicSyncRun(bool checkOnly, const DateTime &now, MSyncProgress 
   nextN();
   int nGet = 0, nOld = 0, nNew = 0, nBad = 0, rows = 0;
   progWhat = "Comparing";
+  progBytes = false;
+  progDone = progTotal = 0;
   while (haveO || haveN) {
     int c = !haveO ? 1 : !haveN ? -1 : strcmp(o.id, n.id);
     if (c < 0) {   // gone from the server: delete it
@@ -417,6 +422,7 @@ MusicSyncReport musicSyncRun(bool checkOnly, const DateTime &now, MSyncProgress 
 
   // 3. the songs and their art
   progWhat = "Songs";
+  progBytes = true;
   progDone = 0;
   progTotal = 0;
   for (int i = 0; i < nGet; i++) progTotal += gets[i].size;
