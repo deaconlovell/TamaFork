@@ -1,4 +1,4 @@
-# tama-music: Spotify → MP3 mirror for the Tama
+# Tama Helper (tama-music): Spotify → MP3 mirror and book requests for the Tama
 
 Runs on Ber's TrueNAS (192.168.4.64). Every night it reads **all of Ber's own Spotify playlists**,
 downloads any new songs as **128 kbps MP3s** (volume-levelled), makes **album art**, deletes songs that
@@ -70,7 +70,7 @@ if Fable changes it, the section shows a warning and keeps the last good copy. D
 | See counts and failures | `python -m tama_music status` |
 | List every failed song with its Spotify id | `python -m tama_music failures` |
 | Retry all failed songs on the next run | `python -m tama_music retry` |
-| Run a sync right now | `python -m tama_music run` |
+| Run a sync right now | **Sync with Spotify now** on the dashboard, or `python -m tama_music run` |
 | Check the Fable lists right now | `python -m tama_music books` |
 | Fix a wrong match by hand | Edit `/mnt/DataTank/tama-music/config/overrides.json`: `{"<spotify track id>": "<youtube video id>"}` (the dashboard writes this file too) |
 | Never download a song | `{"<spotify track id>": "skip"}` in the same file |
