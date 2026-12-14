@@ -282,6 +282,15 @@ def _run(cfg: Config, matcher, sp) -> dict:
     status = Status(cfg)
     status.write(state="checking", run_started=_ts(started), next_sync=None, error=None)
     st = State(cfg.state_dir / "state.db")
+    from .matcher import MATCHER_VERSION
+    if int(st.get_meta("matcher_version", 1) or 1) < MATCHER_VERSION:
+        n = 0
+        for r in st.all():
+            if r["error_kind"] == "no_match" and r["status"] in ("failed", "pending"):
+                st.reset(r["id"])
+                n += 1
+        st.set_meta("matcher_version", MATCHER_VERSION)
+        log.info("matcher improved (v%d): retrying %d songs that had no match", MATCHER_VERSION, n)
     overrides = load_overrides(cfg)
     warning = None
     retry_at = None

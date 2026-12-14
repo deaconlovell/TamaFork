@@ -16,6 +16,9 @@ BAD_WORDS = ("live", "remix", "cover", "karaoke", "instrumental", "sped up", "sl
 # Censored versions. Checked on the raw title, because norm() strips "(... Edit)" parentheticals.
 CLEAN_WORDS = ("clean", "radio edit", "radio version", "edited", "censored", "clean version", "explicit removed")
 
+# Bump when matching improves: songs that failed with "no match" get a fresh try.
+MATCHER_VERSION = 2
+
 SONG_THRESHOLD = 0.62
 VIDEO_THRESHOLD = 0.72
 
@@ -32,12 +35,22 @@ class Candidate:
 
 
 def norm(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    """Lowercase, fold accents (é→e), drop punctuation. Keeps every script: Cyrillic, kana, kanji, hangul..."""
+    s = unicodedata.normalize("NFKD", s or "")
+    s = "".join(ch for ch in s if not unicodedata.combining(ch)).casefold()
     s = re.sub(r"\s*[\(\[][^\)\]]*(feat|ft\.|with|remaster|version|edit|mono|stereo|from)[^\)\]]*[\)\]]", " ", s)
     s = re.sub(r"\s+-\s+.*(remaster|version|edit|mono|stereo|from).*$", " ", s)
     s = re.sub(r"\b(feat|ft)\.?\b.*$", " ", s)
-    s = re.sub(r"[^a-z0-9]+", " ", s)
+    s = re.sub(r"[\W_]+", " ", s)
     return " ".join(s.split())
+
+
+def _latin(s: str) -> bool | None:
+    """True if mostly Latin letters, False if mostly another script, None if no letters."""
+    letters = [ch for ch in unicodedata.normalize("NFKD", s or "") if ch.isalpha()]
+    if not letters:
+        return None
+    return sum(ch.isascii() for ch in letters) / len(letters) >= 0.5
 
 
 def _sim(a: str, b: str) -> float:
@@ -73,6 +86,14 @@ def score(track_title: str, track_artists: list[str], track_dur: int, c: Candida
                    for a in track_artists) if track_artists else 0.0
     if c.kind == "video":
         artist_s = max(artist_s, 1.0 if any(norm(a) and norm(a) in norm(yt_artist_text) for a in track_artists) else 0.0)
+
+    # Same song, title in another script (二十歳の恋 vs "Hatachi no Koi", Танцевать vs "Tantsevat"):
+    # trust it only when the artist matches and the length is within 3 s.
+    lat_t, lat_c = _latin(track_title), _latin(c.title)
+    if title_s < 0.6 and lat_t is not None and lat_c is not None and lat_t != lat_c and artist_s >= 0.9 and d <= 3:
+        title_s = 0.6
+    if title_s < 0.45:
+        return 0.0  # right artist and length isn't enough: a different song by them is still wrong
 
     pen = 0.0
     lt, ct = norm(track_title), norm(c.title)

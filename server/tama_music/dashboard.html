@@ -571,7 +571,7 @@ function renderBooks() {
   $("bkTools").style.display = lists.length ? "flex" : "none";
   if (!lists.length) $("bkAdd").style.display = "flex";
   $("bkSub").textContent = lists.length
-    ? `From your Fable list${lists.length > 1 ? "s" : ""} · checked ${fmtAgo(d.checked) || "–"} · new books show up here within a few hours`
+    ? `From your Fable list${lists.length > 1 ? "s" : ""} · checked ${fmtAgo(d.checked) || "–"} · updates once a day`
     : "Paste a Fable list link to start watching it.";
   $("bkLists").innerHTML = lists.map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">Fable list ${esc(listName(l))}… ↗</a>
      ${l.count != null ? fmtN(l.count) + " books" : "not checked yet"}

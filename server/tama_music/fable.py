@@ -28,7 +28,7 @@ log = logging.getLogger("tama_music")
 FEED = "https://fable.co/api/lists/{list_id}/books"
 PAGE = 100
 MAX_PAGES = 60            # 6,000 books: a safety stop, not a real limit
-UA = "tama-music/1.0 (personal list watcher; checks a few times a day)"
+UA = "tama-music/1.0 (personal list watcher; checks once a day)"
 LIST_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 _lock = threading.RLock()
 
@@ -243,7 +243,7 @@ def mark_seen(cfg: Config, ids: list[str] | None = None) -> int:
 # ---------- background ----------
 
 def interval_hours() -> float:
-    return float(os.environ.get("FABLE_INTERVAL_HOURS", "6"))
+    return float(os.environ.get("FABLE_INTERVAL_HOURS", "24"))
 
 
 _wake = threading.Event()

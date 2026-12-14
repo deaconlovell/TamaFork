@@ -79,7 +79,7 @@ def cmd_serve(cfg: Config):
         from . import fixes
         fixes.start(cfg)   # dashboard actions: paste a link, retry, skip, upload YouTube sign-in
         from . import fable
-        fable.start(cfg)   # watch Fable book lists (every FABLE_INTERVAL_HOURS, default 6)
+        fable.start(cfg)   # watch Fable book lists (every FABLE_INTERVAL_HOURS, default 24)
     except Exception:
         log.exception("dashboard API failed to start; syncing continues without it")
     while True:
