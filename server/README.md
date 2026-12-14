@@ -60,7 +60,7 @@ It is saved to `config/youtube_cookies.txt` (mode 600).
 
 ## Book requests (Fable)
 The dashboard's **Book requests** section watches Fable lists (e.g. your *Want to Read*): paste a list link under
-**+ Fable list**. It checks every 6 hours (`FABLE_INTERVAL_HOURS`) and on **Check now**. The first check is a baseline;
+**+ Fable list**. It checks once a day (`FABLE_INTERVAL_HOURS`, default 24) and on **Check now**. The first check is a baseline;
 after that, books added on Fable show up as **new** until you mark them seen. Books taken off the list show under
 *Removed*. It reads the public feed behind Fable's list page (`fable.co/api/lists/<id>/books`, 100 per request);
 if Fable changes it, the section shows a warning and keeps the last good copy. Data: `public/books.json`.
