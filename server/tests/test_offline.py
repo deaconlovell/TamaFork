@@ -673,3 +673,17 @@ def test_request_not_shown_as_queued_after_it_finishes(cfg, monkeypatch):
     assert json.loads((cfg.public_dir / "books.json").read_text())["shelfarr"]["queued"] == ["b10"]
     shelfarr.drain(cfg, fake)
     assert json.loads((cfg.public_dir / "books.json").read_text())["shelfarr"]["queued"] == []
+
+
+def test_shelfarr_author_matching_handles_classics():
+    from tama_music.shelfarr import MATCH_MIN, _author_sim, _match_score
+    book = lambda t, a: {"title": t, "authors": a}
+    res = lambda t, a: {"title": t, "author": a}
+    assert _match_score(book("Anna Karenina", ["Leo Tolstoy", "Rosamund Bartlett"]), res("Anna Karenina", "Lev Nikolaevič Tolstoj")) >= MATCH_MIN
+    assert _match_score(book("Anna Karenina", ["Leo Tolstoy"]), res("Anna Karenina", "Лев Толстой")) >= MATCH_MIN
+    assert _match_score(book("The Brothers Karamazov", ["Fyodor Dostoevsky"]), res("The Brothers Karamazov", "Fyodor Dostoyevsky")) >= MATCH_MIN
+    assert _match_score(book("The Master and Margarita", ["Mikhail Bulgakov"]), res("The Master and Margarita", "Bulgakov, Mikhail")) >= MATCH_MIN
+    # same title, different author: still rejected
+    assert _match_score(book("Lie With Me", ["Philippe Besson"]), res("Lie With Me", "Sabine Durrant")) < MATCH_MIN
+    assert _match_score(book("Beloved", ["Toni Morrison"]), res("Beloved", "Danielle Steel")) < MATCH_MIN
+    assert _author_sim("Ursula Parrott", "Ursula Parrott") == 1.0
