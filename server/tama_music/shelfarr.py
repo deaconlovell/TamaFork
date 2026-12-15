@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import queue
+import re
 import threading
 import time
 
@@ -132,8 +133,25 @@ def _author_sim(a: str, b: str) -> float:
     return max(full, 0.9 * surname if surname >= 0.75 else 0.0)
 
 
+_EXTRAS = re.compile(r"\s*[:\-–]\s*(a novel|a memoir|a read with jenna pick|a reese'?s book club pick|"
+                     r"a good morning america book club pick|an oprah'?s book club pick|a gma book club pick)\s*$", re.I)
+
+
+def clean_title(t: str) -> str:
+    """Drop series/edition tags and book-club blurbs: "Dungeon Crawler Carl (Dungeon Crawler Carl Book 1)" -> "Dungeon Crawler Carl"."""
+    t = (t or "").strip()
+    for _ in range(3):
+        t2 = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]\s*$", "", t)        # trailing "(...)" / "[...]"
+        t2 = _EXTRAS.sub("", t2).strip()
+        if t2 == t or not t2:
+            break
+        t = t2
+    return t
+
+
 def _match_score(book: dict, res: dict) -> float:
-    t = _sim(book.get("title", ""), res.get("title") or "")
+    rt = res.get("title") or ""
+    t = max(_sim(book.get("title", ""), rt), _sim(clean_title(book.get("title", "")), clean_title(rt)))
     sub = book.get("subtitle")
     if sub:  # Fable keeps subtitles separate; Shelfarr's metadata often has "Title: Subtitle"
         t = max(t, _sim(f"{book['title']}: {sub}", res.get("title") or ""))
@@ -148,7 +166,9 @@ def find_work(conf: dict, book: dict, session=None) -> tuple[dict | None, float]
     if book.get("isbn"):
         queries.append(book["isbn"])
     first = (book.get("authors") or [""])[0]
-    queries.append(f"{book.get('title', '')} {first}".strip())
+    title = clean_title(book.get("title", "")) or book.get("title", "")
+    queries.append(f"{title} {first}".strip())
+    queries.append(title)                       # bare title, in case the author spelling throws search off
     best, best_s = None, 0.0
     for q in queries:
         code, data = _call(conf, "GET", "/api/v1/search", session, params={"q": q, "limit": 5})
@@ -157,8 +177,7 @@ def find_work(conf: dict, book: dict, session=None) -> tuple[dict | None, float]
         if code != 200:
             continue
         for res in data.get("results") or []:
-            if res.get("has_ebook") is False:
-                continue
+            # (has_ebook is ignored: Shelfarr's Hardcover source always reports false)
             s = _match_score(book, res)
             if s > best_s:
                 best, best_s = res, s
