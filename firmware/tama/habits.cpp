@@ -1,4 +1,5 @@
 #include "habits.h"
+#include "sound.h"
 #include "hal.h"
 #include "sprite.h"
 #include <string.h>
@@ -181,6 +182,7 @@ void habitLog(HabitID h, const DateTime &now, uint16_t amount) {
   if (h == HABIT_SHOWER) { st.lastShower = dtSecs(now); smelly = false; }
   if (h == HABIT_TIDY) { st.lastTidy = dtSecs(now); messy = false; }
   if (h == HABIT_ENTERTAIN) st.bored = 0;
+  soundPlay(due[h] ? SFX_NEED_MET : SFX_LOG);   // a need that was showing: met
   due[h] = false;  // re-checked on the next update
   saveState();
   hal_log("[habit] %s +%u (today %u)\n", HABIT_NAMES[h], amount, st.today[h]);

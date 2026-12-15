@@ -1,4 +1,5 @@
 #include "wallet.h"
+#include "sound.h"
 #include <string.h>
 #include "hal.h"
 #include "habits.h"
@@ -34,6 +35,7 @@ uint32_t walletCoins() { return w.coins; }
 static void change(int n) {
   if (!n) return;
   if (n > 0) {
+    soundPlay(SFX_COIN);
     w.coins += n;
     w.lifetimeEarned += n;
     w.earnedThisCycle += n;

@@ -3,6 +3,7 @@
 #include "net.h"
 #include "music.h"
 #include "musicsync.h"
+#include "sound.h"
 #include "checkin_ui.h"
 #include "games.h"
 #include "settings.h"
@@ -722,6 +723,7 @@ struct EvolveScreen : Screen {
     before.load(petSpecies(), toStage - 1);
     t0 = 0;
     lastKey = -1;
+    soundPlay(SFX_EVOLVE);
   }
   void leave() override { before.unload(); }
   bool event(Ev e) override {
@@ -3273,7 +3275,7 @@ Screen *scrNowPlaying = &jukeboxScreen;
 
 // ---------------------------------------------------------------- Settings
 struct SettingsScreen : Screen {
-  enum { NAME, HABITS, BRIGHT, SLEEP, BKEY, CLOCK, SETTIME, WIFI, CYCLE, ABOUT, RESET, COUNT };
+  enum { NAME, HABITS, BRIGHT, SOUND, SLEEP, BKEY, CLOCK, SETTIME, WIFI, CYCLE, ABOUT, RESET, COUNT };
   int sel = 0;
   bool editing = false;
   SettingsScreen() : Screen("Attic: Settings") {}
@@ -3288,6 +3290,12 @@ struct SettingsScreen : Screen {
         int b = settings.brightness + dir * 10;
         settings.brightness = b < 10 ? 10 : b > 100 ? 100 : b;
         hal_backlight(settingsBacklight());  // see it change straight away
+        break;
+      }
+      case SOUND: {
+        int s = settings.sound + dir;
+        settings.sound = s < 0 ? 0 : s > 10 ? 10 : s;
+        soundPlay(SFX_LOG);   // hear how loud
         break;
       }
       case SLEEP: settings.sleepIdx = (settings.sleepIdx + SLEEP_COUNT + dir) % SLEEP_COUNT; break;
@@ -3326,6 +3334,9 @@ struct SettingsScreen : Screen {
     sign.row(g, y, NAME, sel == NAME, false, "Pet name", petAlive() ? petName() : "-");
     sign.row(g, y += R, HABITS, sel == HABITS, false, "Habits", ">");
     sign.row(g, y += R, BRIGHT, sel == BRIGHT, editing, "Brightness", v);
+    char snd[8];
+    if (settings.sound) snprintf(snd, sizeof snd, "%d", settings.sound); else snprintf(snd, sizeof snd, "off");
+    sign.row(g, y += R, SOUND, sel == SOUND, editing, "Sounds", snd);
     sign.row(g, y += R, SLEEP, sel == SLEEP, editing, "Screen off", SLEEP_NAMES[settings.sleepIdx]);
     sign.row(g, y += R, BKEY, sel == BKEY, editing, "B button", B_ACTION_NAMES[settings.bAction]);
     sign.row(g, y += R, CLOCK, sel == CLOCK, editing, "Clock", settings.clock24 ? "24 h" : "12 h");

@@ -1,6 +1,7 @@
 // The carnival: high scores, the outdoor area, the roulette and the screen every game runs in
 // (pre-game, playing, paused, results, leaderboard). Spec 14.9-14.11, 16, 17.
 #include "games.h"
+#include "sound.h"
 #include "market.h"
 #include <stdio.h>
 #include <string.h>
@@ -249,6 +250,7 @@ struct GameScreen : Screen {
     phase = POST;
     postAt = hal_millis();
     sel = 0;
+    soundPlay(SFX_GAME_OVER);   // over the coin and log sounds just now
   }
 
   bool event(Ev e) override {

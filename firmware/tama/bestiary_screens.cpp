@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "app.h"
+#include "sound.h"
 #include "bestiary.h"
 #include "checkin.h"
 #include "checkin_items.h"
@@ -748,6 +749,7 @@ struct FarewellScreen : Screen {
     }
     if (ok) bestiarySummary(id, *sum);
     t0 = hal_millis();
+    soundPlay(SFX_CYCLE_END);
     go(ok ? GROWN : DONE, t0);
     app_block_sleep(true);   // it plays to the end without a touch
   }

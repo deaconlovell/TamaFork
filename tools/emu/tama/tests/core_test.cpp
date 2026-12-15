@@ -31,6 +31,7 @@
 #include "net.h"
 #include "music.h"
 #include "musicsync.h"
+#include "sound.h"
 #include <filesystem>
 #include "weather_fx.h"
 #include "json.h"
@@ -333,7 +334,7 @@ static void testApp() {
 
   // About shows the version and the card; Reset asks first (No is the default), then resets
   openSettings();
-  turn(9);                         // to "About"
+  turn(10);                        // to "About"
   press(BTN_PUSH);
   run(400);
   shot("6f-about");
@@ -376,7 +377,7 @@ static void testApp() {
 
   // Set the clock: Attic > Settings > Date & time, year +1, then click through to save
   openSettings();
-  turn(6);                         // down to "Date & time"
+  turn(7);                         // down to "Date & time"
   press(BTN_PUSH);
   CHECK(app_top() == scrSetClock);
   turn(1);                         // 2027
@@ -403,7 +404,7 @@ static void testApp() {
   CHECK(emu.backlight == settingsBacklight());
 
   // Any input wakes to Home, even from deep in a menu
-  openSettings(); turn(6); press(BTN_PUSH);
+  openSettings(); turn(7); press(BTN_PUSH);
   CHECK(app_top() == scrSetClock);
   run(31000);
   CHECK(app_asleep());
@@ -451,7 +452,7 @@ static void testApp() {
   backHome();
 
   // B can be set to open Settings instead
-  openSettings(); turn(4); press(BTN_PUSH); turn(1); press(BTN_PUSH);
+  openSettings(); turn(5); press(BTN_PUSH); turn(1); press(BTN_PUSH);
   CHECK(settings.bAction == B_SETTINGS);
   backHome();
   press(BTN_B);
@@ -1772,7 +1773,7 @@ static void testNet() {
   onboard();
   run(500);
   openScreen(scrSettings);
-  turn(7);
+  turn(8);
   run(600);
   shot("28a-settings-wifi");
   press(BTN_PUSH);
@@ -2002,6 +2003,85 @@ static void testNightlyScreenOff() {
   musicSyncSetNightly(false);
   musicSyncSetUrl("http://192.168.4.64:8484/");
   netForget();
+}
+
+// UI sounds (spec 25): each jingle, saved as shots/sfx-*.wav to listen to
+static int pullSound(std::vector<int16_t> *keep) {   // the whole sound, as the audio thread would take it
+  static int16_t buf[1024 * 2];
+  int total = 0, n;
+  while ((n = emuAudioPull(buf, 1024)) > 0 && total < 44100 * 10) {
+    total += n;
+    if (keep) keep->insert(keep->end(), buf, buf + n * 2);
+  }
+  return total;
+}
+static void saveWav(const char *path, const std::vector<int16_t> &lr) {
+  FILE *f = fopen(path, "wb");
+  if (!f) return;
+  uint32_t data = (uint32_t)lr.size() * 2, rate = 44100, br = rate * 4, sz = 36 + data, fmt = 16;
+  uint16_t pcm = 1, ch = 2, align = 4, bits = 16;
+  fwrite("RIFF", 1, 4, f); fwrite(&sz, 4, 1, f); fwrite("WAVEfmt ", 1, 8, f); fwrite(&fmt, 4, 1, f);
+  fwrite(&pcm, 2, 1, f); fwrite(&ch, 2, 1, f); fwrite(&rate, 4, 1, f); fwrite(&br, 4, 1, f);
+  fwrite(&align, 2, 1, f); fwrite(&bits, 2, 1, f); fwrite("data", 1, 4, f); fwrite(&data, 4, 1, f);
+  fwrite(lr.data(), 2, lr.size(), f);
+  fclose(f);
+}
+static void testSounds() {
+  emu = EmuState();
+  emu.manualTime = true;
+  emuClearStore();
+  playerStop();                    // (the music test before may have left a song on)
+  run(100);
+  settingsLoad();
+  CHECK(settings.sound == 5);   // on, halfway, to start with
+  settings.sleepIdx = SLEEP_COUNT - 1;   // (the app from the test before is still running: keep it awake)
+  for (int k = 0; k < SFX_COUNT; k++) {
+    emu.audioPeak = 0;
+    soundPlay((Sfx)k);
+    CHECK(emu.audioOn);
+    std::vector<int16_t> lr;
+    int frames = pullSound(&lr);
+    int ms = frames * 1000 / 44100;
+    CHECK(emu.audioPeak > 1000 && emu.audioPeak < 20000);   // heard, not too loud
+    CHECK(ms + 40 >= (int)soundLengthMs((Sfx)k) && ms <= (int)soundLengthMs((Sfx)k) + 40);
+    char path[64];
+    snprintf(path, sizeof path, "shots/sfx-%d-%s.wav", k, SFX_NAMES[k]);
+    for (char *c = path; *c; c++) if (*c == ' ') *c = '-';
+    saveWav(path, lr);
+    run(5000);
+  }
+  // a click doesn't cut off a jingle; a jingle does cut off a click
+  soundPlay(SFX_NEED_MET);
+  pullSound(nullptr);   // (the thread would take it bit by bit; here it's all at once)
+  soundPlay(SFX_CLICK);
+  CHECK(pullSound(nullptr) == 0);
+  run(1000);
+  soundPlay(SFX_CLICK);
+  soundPlay(SFX_COIN);
+  CHECK(pullSound(nullptr) * 1000 / 44100 + 40 >= (int)soundLengthMs(SFX_COIN));
+  // the headphone output goes off a few seconds after the last sound
+  run(1000);
+  CHECK(emu.audioOn);
+  run(3000);
+  CHECK(!emu.audioOn);
+  // louder and quieter; off is silent
+  settings.sound = 10;
+  emu.audioPeak = 0;
+  soundPlay(SFX_LOG);
+  pullSound(nullptr);
+  int loud = emu.audioPeak;
+  settings.sound = 1;
+  run(2000);
+  emu.audioPeak = 0;
+  soundPlay(SFX_LOG);
+  pullSound(nullptr);
+  CHECK(emu.audioPeak * 5 < loud);
+  run(5000);
+  settings.sound = 0;
+  soundPlay(SFX_COIN);
+  CHECK(!emu.audioOn);
+  settings.sound = 5;
+  if (app_asleep()) { press(BTN_A); run(300); }
 }
 
 static void testMusic() {
@@ -2669,7 +2749,7 @@ static void testCheckinScreens() {
   shot("24k-home-nudge");
   // the Attic: Cycle settings and the history calendar
   openSettings();
-  turn(8); press(BTN_PUSH);
+  turn(9); press(BTN_PUSH);
   shot("24l-attic-cycle");
   press(BTN_PUSH);                    // fertility info on
   CHECK(cycleCfg().fertility == 1);
@@ -3314,6 +3394,7 @@ int main(int argc, char **argv) {
   testLibraryDen();
   testNet();
   testMusic();
+  testSounds();
   testMusicSync();
   testNightlyScreenOff();
   testCheckinScreens();

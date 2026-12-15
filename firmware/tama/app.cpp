@@ -12,6 +12,7 @@
 #include "net.h"
 #include "music.h"
 #include "musicsync.h"
+#include "sound.h"
 
 static InputDecoder input;
 static Screen *stack[8];
@@ -176,6 +177,8 @@ static void zoomInput(Ev e) {
 static void dispatch(Ev e) {
   if (e == EV_ZOOM_STEP_IN || e == EV_ZOOM_STEP_OUT || e == EV_ZOOM_END) { zoomInput(e); dirty = true; return; }
   Screen *top = app_top();
+  if (e == EV_CLICK) soundPlay(SFX_CLICK);
+  else if (e == EV_A) soundPlay(SFX_BACK);
   if (top->event(e)) { dirty = true; return; }
   if (e == EV_LONG_CLICK) { dispatch(EV_CLICK); return; }  // screens without a long click: a normal click
   switch (e) {
@@ -275,6 +278,7 @@ void app_loop() {
   input.update(t, clicks, raw);
   bool activity = clicks != 0 || raw != 0;
   musicService();   // the music reads ahead from the card, screen on or off
+  soundService(t);
 
   if (asleep) {
     readClock(t);  // the day, habits and the pet's bedtime timer go on with the screen off

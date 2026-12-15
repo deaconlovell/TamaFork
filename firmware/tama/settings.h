@@ -11,7 +11,8 @@ struct Settings {
   uint8_t bAction;      // what button B does when the screen doesn't use it
   uint8_t clock24;      // 1 = 24-hour clock
   uint8_t setupDone;    // first setup finished (spec 8.1)
-  uint8_t reserved[2];
+  uint8_t sound;        // UI sounds: 0 off, 1..10 how loud
+  uint8_t soundSet;     // 1 once sound was saved (older records had 0 here: they get the default)
 };
 
 extern Settings settings;

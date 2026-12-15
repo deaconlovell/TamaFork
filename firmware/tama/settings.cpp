@@ -20,6 +20,8 @@ void settingsDefaults() {
   settings.sleepIdx = 1;  // 30 s
   settings.bAction = B_SCREEN_OFF;
   settings.clock24 = 1;
+  settings.sound = 5;
+  settings.soundSet = 1;
 }
 
 void settingsLoad() {
@@ -32,6 +34,7 @@ void settingsLoad() {
     if (s.bAction < B_ACTION_COUNT) settings.bAction = s.bAction;
     settings.clock24 = s.clock24 ? 1 : 0;
     settings.setupDone = s.setupDone ? 1 : 0;
+    if (s.soundSet && s.sound <= 10) settings.sound = s.sound;
   }
   saved = settings;
 }
@@ -40,8 +43,8 @@ void settingsSave() {
   if (memcmp(&saved, &settings, sizeof settings) == 0) return;
   hal_save(KEY, &settings, sizeof settings);
   saved = settings;
-  hal_log("[settings] saved: brightness %d%%, screen off %s, B = %s, %s clock\n", settings.brightness,
-          SLEEP_NAMES[settings.sleepIdx], B_ACTION_NAMES[settings.bAction], settings.clock24 ? "24 h" : "12 h");
+  hal_log("[settings] saved: brightness %d%%, screen off %s, B = %s, %s clock, sounds %d\n", settings.brightness,
+          SLEEP_NAMES[settings.sleepIdx], B_ACTION_NAMES[settings.bAction], settings.clock24 ? "24 h" : "12 h", settings.sound);
 }
 
 uint8_t settingsBacklight() { return (uint8_t)(settings.brightness * 255 / 100); }
