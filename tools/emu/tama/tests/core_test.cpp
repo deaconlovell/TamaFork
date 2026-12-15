@@ -1971,6 +1971,39 @@ static void testMusicSync() {
   fs::remove_all("msync_card", ec);
 }
 
+// The nightly sync starts with the screen off: left alone 10 minutes when it's due, the screen goes off for it
+static void testNightlyScreenOff() {
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emu.ntpUtc = 0;                    // no internet clock: it would set the real time
+  emu.sdPath = "sdcard";
+  emuClearStore();
+  app_setup();
+  onboard();
+  emu.rtcOffset = 0;                   // (setting up set the clock)
+  emu.rtcFixedTime = dtSecs(DateTime{2026, 12, 12, 0, 20, 0}) - hal_millis() / 1000;   // 00:20 now
+  run(100);
+  settings.sleepIdx = SLEEP_COUNT - 1;   // the screen-off timer: never
+  netSetWifi("Ber's Wi-Fi", "tama1234");
+  musicSyncSetUrl("http://10.0.0.9:8484/");   // nobody there: nothing is fetched
+  musicSyncSetNightly(true);
+  run(5 * 60 * 1000);                  // 00:25: not yet
+  CHECK(!app_asleep() && musicSyncLast().result == MS_NEVER);
+  run(4 * 60 * 1000);                  // 00:29
+  press(BTN_PUSH);                     // someone's about
+  run(8 * 60 * 1000);                  // 00:37, but touched 8 minutes ago
+  CHECK(!app_asleep() && musicSyncLast().result == MS_NEVER);
+  run(3 * 60 * 1000);                  // 10 minutes alone: off, and it tries
+  CHECK(app_asleep() && musicSyncLast().result == MS_NO_SERVER);
+  press(BTN_PUSH);
+  run(500);
+  CHECK(!app_asleep());
+  musicSyncSetNightly(false);
+  musicSyncSetUrl("http://192.168.4.64:8484/");
+  netForget();
+}
+
 static void testMusic() {
   char a[64];
   musicAscii(a, sizeof a, "Beyonc\xC3\xA9 \xE2\x80\x9CHalo\xE2\x80\x9D \xE2\x80\x93 Mot\xC3\xB6rhead \xE6\x97\xA5");
@@ -3282,6 +3315,7 @@ int main(int argc, char **argv) {
   testNet();
   testMusic();
   testMusicSync();
+  testNightlyScreenOff();
   testCheckinScreens();
   testCarnival();
   testItems();

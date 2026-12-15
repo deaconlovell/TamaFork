@@ -1366,6 +1366,8 @@ The device ignores `index.html`, `status.json` and `problems.json` (the dashboar
   - Settings → Wi-Fi → **Music sync**: Each night (on/off), Battery at least (30/50/70/90%, default 50), **Check now**
     (asks the server and compares the song lists: "N new (MB), M gone"; it downloads only `tracks.tsv` and changes
     nothing on the card), **Sync now** (the whole thing, with progress on the screen; hold A to stop).
+  - Nightly: when it's due and nobody has touched the device for 10 minutes, the screen goes off for it (even with
+    the screen-off timer off).
   - Nightly: 00:30 to 5 am with the screen off, a network saved, the clock set, no music on; charging or the battery
     at the threshold. Any button stops it (the device wakes at once) and it carries on the next time the screen is off
     that night; after a failure it tries again 20 minutes later. It stops by itself if the battery falls 10% under

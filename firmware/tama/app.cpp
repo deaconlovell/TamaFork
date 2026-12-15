@@ -326,6 +326,13 @@ void app_loop() {
     app_sleep_now();
     return;
   }
+  // The nightly music sync runs with the screen off: left alone 10 minutes when it's due, the screen goes off
+  // (even with the screen-off timer off), and the sleep branch above starts it.
+  static uint32_t syncLookAt = 0;
+  if (!sleepBlocked && t - lastInput >= 10 * 60 * 1000UL && t - syncLookAt >= 30000) {
+    syncLookAt = t;
+    if (musicSyncDue(now, timeOk, t)) { app_sleep_now(); return; }
+  }
   if (timeOk && walletHabitsUpdate()) dirty = true;  // a log just now: its coins show at once
   if (hudAnimating(t)) dirty = true;
   if (app_top()->animate(t)) dirty = true;
