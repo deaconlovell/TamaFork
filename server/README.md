@@ -65,6 +65,16 @@ after that, books added on Fable show up as **new** until you mark them seen. Bo
 *Removed*. It reads the public feed behind Fable's list page (`fable.co/api/lists/<id>/books`, 100 per request);
 if Fable changes it, the section shows a warning and keeps the last good copy. Data: `public/books.json`.
 
+## Shelfarr requests
+Connect Shelfarr under **Book requests → Connect Shelfarr**: its address (e.g. `http://192.168.4.64:5056`) and a
+user API token from Shelfarr's **Profile → API tokens** with `search:read`, `requests:read` and `requests:write`.
+The token is stored in `config/shelfarr.json` (mode 600). Requests are made as that token's user.
+- Books that appear on a watched Fable list after it's connected are requested automatically (can be switched off).
+  The books already on the list are not requested in bulk; each has a **Request** button.
+- Matching: Shelfarr's search by ISBN, then title + author; only a confident match (≥ 0.72) is requested. Otherwise
+  the book shows "No match in Shelfarr ↻" so you can request it from Shelfarr yourself or retry.
+- Request statuses (searching, downloading, in library, not found, buy DRM-free…) refresh every 15 min.
+
 | Task | How (in the sync container's Shell) |
 |---|---|
 | See counts and failures | `python -m tama_music status` |
