@@ -1932,6 +1932,19 @@ static void testMusicSync() {
   r = musicSyncRun(false, night, nullptr);
   CHECK(r.result == MS_UP_TO_DATE && r.got == 0);
   CHECK(musicSyncTakeNews() == 3 && musicSyncTakeNews() == 0);   // "+3 new songs", once
+  // verify: every song the card lists is there, the right size and CRC
+  MusicVerify v = musicSyncVerify(true, nullptr);
+  CHECK(!v.noList && v.songs == 5 && !v.missing && !v.wrongSize && !v.badCrc && !v.stopped);
+  if (FILE *f = fopen("msync_card/music/tracks/4d/4dNewOne00000000000dd.mp3", "r+b")) { fputc(0x55, f); fclose(f); }   // one byte spoilt
+  fs::remove("msync_card/music/tracks/5e/5eLate0000000000000ee.mp3", ec);
+  v = musicSyncVerify(false, nullptr);
+  CHECK(v.songs == 5 && v.missing == 1 && !v.wrongSize && !v.badCrc);   // sizes only: the spoilt byte isn't seen
+  v = musicSyncVerify(true, nullptr);
+  CHECK(v.songs == 5 && v.missing == 1 && v.badCrc == 1);
+  // the card lists a song it doesn't have: the next sync fetches it (and the spoilt one stays, its size is right)
+  r = musicSyncRun(false, night, nullptr);
+  CHECK(r.result == MS_DONE && r.toGet == 1 && r.got == 1 && cardHas("/music/tracks/5e/5eLate0000000000000ee.mp3", 33255));
+  CHECK(musicSyncTakeNews() == 1);
   // the server can't be reached
   musicSyncSetUrl("http://10.0.0.9:8484");
   CHECK(!strcmp(musicSyncCfg().url, "http://10.0.0.9:8484/"));

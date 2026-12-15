@@ -57,4 +57,8 @@ bool musicSyncDue(const DateTime &now, bool timeOk, uint32_t ms);
 const MusicSyncReport &musicSyncLast();
 const char *musicSyncResultText(uint8_t r);
 int musicSyncTakeNews();   // songs added since this was last asked (for "+N new songs"), then 0
+// Checks each song the card's tracks.tsv lists: there, the right size and (crc) the right CRC32.
+// Reads nothing from the network. progress counts songs.
+struct MusicVerify { int32_t songs, missing, wrongSize, badCrc; bool stopped, noList; };
+MusicVerify musicSyncVerify(bool crc, MSyncProgress progress);
 uint32_t musicCrc32(uint32_t crc, const void *buf, int n);   // zlib's CRC-32 (the server's crc32 column)

@@ -82,6 +82,7 @@ void hal_fclose(HalFile *f);
 struct HalWFile;
 HalWFile *hal_fcreate(const char *path, bool append);
 bool hal_fwrite(HalWFile *f, const void *buf, int n);
+void hal_ls(const char *dir, int max);   // debugging: logs a folder's first max entries and how many there are
 void hal_fwclose(HalWFile *f);
 bool hal_fremove(const char *path);                    // true if it's gone (or wasn't there)
 bool hal_frename(const char *from, const char *to);    // replaces `to`

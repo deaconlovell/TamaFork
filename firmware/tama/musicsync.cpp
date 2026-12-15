@@ -356,7 +356,8 @@ MusicSyncReport musicSyncRun(bool checkOnly, const DateTime &now, MSyncProgress 
     hal_file_free(lm);
     r.cardVersion = (int32_t)jsonNum(jsonKey(b, "version"), -1);
   }
-  if (r.cardVersion == r.serverVersion && hal_file_exists("/music/tracks.tsv")) { finish(r, MS_UP_TO_DATE, now); return r; }
+  // The same version isn't taken on trust: the walk below also looks for each song's file (a card can be
+  // copied with its lists but not all its songs). It costs the list (about 1 MB) and a few minutes.
 
   // 2. tracks.tsv, beside the card's, and the two walked together
   progWhat = "Song list";
@@ -391,7 +392,8 @@ MusicSyncReport musicSyncRun(bool checkOnly, const DateTime &now, MSyncProgress 
     if (nNew < MAX_ALBUMS) memcpy(newAlbums[nNew++], n.album, sizeof(AlbumId));
     bool want;
     if (c > 0) want = !fileIs(card(n.path), n.size);   // new (or fetched on a night cut short)
-    else want = o.size != n.size || o.crc != n.crc;     // changed
+    else want = o.size != n.size || o.crc != n.crc      // changed,
+                || !fileIs(card(n.path), n.size);       // or listed but not on the card (copied without its file)
     if (c == 0 && nOld < MAX_ALBUMS) memcpy(oldAlbums[nOld++], o.album, sizeof(AlbumId));
     if (want) {
       r.toGet++;
@@ -480,6 +482,46 @@ MusicSyncReport musicSyncRun(bool checkOnly, const DateTime &now, MSyncProgress 
     hal_fwclose(m);
     if (ok) hal_frename("/music/manifest.json.part", "/music/manifest.json");
   }
-  finish(r, nBad ? MS_PARTLY : MS_DONE, now);
+  finish(r, nBad ? MS_PARTLY : !r.toGet && !r.toDelete && !r.playlists ? MS_UP_TO_DATE : MS_DONE, now);
   return r;
+}
+
+// ---------------------------------------------------------------- checking what's on the card
+MusicVerify musicSyncVerify(bool crc, MSyncProgress progress) {
+  MusicVerify v = {};
+  prog = progress;
+  stopAsked = false;
+  progBytes = false;
+  progWhat = crc ? "Checking songs (CRC)" : "Checking songs";
+  progDone = progTotal = 0;
+  static Lines L;
+  if (!L.open("/music/tracks.tsv")) { v.noList = true; return v; }
+  while (L.next()) if (L.line[0] && L.line[0] != '#') progTotal++;
+  L.close();
+  if (crc && !io) io = (uint8_t *)hal_big_alloc(IO);
+  L.open("/music/tracks.tsv");
+  Row r;
+  while (L.next() && !stopAsked) {
+    if (!parseRow(L.line, r)) continue;
+    v.songs++;
+    progDone++;
+    HalFile *f = hal_fopen(card(r.path));
+    if (!f) { v.missing++; hal_log("[msync] missing: %s\n", r.path); keepGoing(); continue; }
+    if (hal_fsize(f) != r.size) {
+      v.wrongSize++;
+      hal_log("[msync] wrong size: %s (%u, should be %u)\n", r.path, (unsigned)hal_fsize(f), (unsigned)r.size);
+    } else if (crc && io) {
+      uint32_t c = 0;
+      int n;
+      while ((n = hal_fread(f, io, IO)) > 0) { c = musicCrc32(c, io, n); if (!keepGoing()) break; }
+      if (!stopAsked && c != r.crc) { v.badCrc++; hal_log("[msync] bad CRC: %s\n", r.path); }
+    }
+    hal_fclose(f);
+    keepGoing();
+  }
+  L.close();
+  v.stopped = stopAsked;
+  hal_log("[msync] verify: %d songs, %d missing, %d wrong size, %d bad CRC%s\n", (int)v.songs, (int)v.missing,
+          (int)v.wrongSize, (int)v.badCrc, v.stopped ? " (stopped part way)" : "");
+  return v;
 }

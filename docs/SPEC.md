@@ -1375,6 +1375,10 @@ The device ignores `index.html`, `status.json` and `problems.json` (the dashboar
     supports it). Playlists are fetched only when their `snapshot` changed. The card's `tracks.tsv` lists only songs
     the card has, and `manifest.json` is written only when nothing was missed, so a song that failed (or a 404) is
     tried again the next night. Art no song uses is deleted.
+  - The same library version isn't taken on trust: each sync also looks for every listed song's file at the right
+    size and fetches what's missing (the first card had been copied with its lists but only a few of its songs).
+  - Serial: `msync verify` checks every song the card lists is there at the right size; `msync verify crc` also
+    reads each one and checks its CRC32 (slow: the whole library). `ls PATH [N]` lists a folder on the card.
   - "+N new songs" shows in the jukebox's readout on the next visit (the device has no toast on screen-on).
   - Serial: `msync` (settings and the last result), `msync check`, `msync now` (typing anything stops it),
     `msync on|off`, `msync url U`, `msync battery N`.

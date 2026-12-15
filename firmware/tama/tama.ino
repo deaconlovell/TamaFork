@@ -46,6 +46,7 @@ static void help() {
       "  weather KIND | weather real             show clear partly cloudy fog drizzle rain snow storm\n"
       "  music | listen N | pause | next | prev | stop | vol N   music (N: playlist number)\n"
       "  msync | msync check | msync now | msync on|off | msync url U | msync battery N   the music sync\n"
+      "  msync verify | msync verify crc         check the card's songs: there and the right size (and CRC)\n"
       "  LS                                      list the sprites on the card\n"
       "  state                                   what is on screen, settings, battery\n"
       "  SHOT                                    send the screen as raw pixels (tools/remote/screen.py)");
@@ -199,6 +200,10 @@ static void handle(String s) {
       bool ok = netTryJoin(ssid.c_str(), pass.c_str());
       Serial.printf("[net] saved \"%s\"; joining %s\n", ssid.c_str(), ok ? "worked" : "failed");
     }
+  } else if (s.startsWith("ls ")) {   // ls PATH [N]: a folder on the card
+    String a = s.substring(3);
+    int sp = a.indexOf(' ');
+    hal_ls(sp < 0 ? a.c_str() : a.substring(0, sp).c_str(), sp < 0 ? 20 : a.substring(sp + 1).toInt());
   } else if (s == "wifi forget") {
     netForget();
     Serial.println("[net] network forgotten");
@@ -218,6 +223,7 @@ static void handle(String s) {
     else if (a == "on" || a == "off") musicSyncSetNightly(a == "on");
     else if (a.startsWith("url ")) musicSyncSetUrl(a.substring(4).c_str());
     else if (a.startsWith("battery ")) musicSyncSetMinBattery(a.substring(8).toInt());
+    else if (a == "verify" || a == "verify crc") { musicSyncVerify(a == "verify crc", progress); return; }
     const MusicSyncCfg &c = musicSyncCfg();
     const MusicSyncReport &r = musicSyncLast();
     Serial.printf("[msync] nightly %s, %s, battery >= %d%% unless charging\n", c.nightly ? "on" : "off", c.url, c.minBattery);

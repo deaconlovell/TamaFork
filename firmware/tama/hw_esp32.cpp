@@ -249,6 +249,20 @@ HalWFile *hal_fcreate(const char *path, bool append) {
 }
 bool hal_fwrite(HalWFile *f, const void *buf, int n) { return f && f->f.write((const uint8_t *)buf, n) == (size_t)n; }
 void hal_fwclose(HalWFile *f) { if (f) { f->f.close(); delete f; } }
+void hal_ls(const char *dir, int max) {
+  File d = sdOk ? SD.open(dir) : File();
+  if (!d || !d.isDirectory()) { hal_log("[ls] no folder %s\n", dir); return; }
+  int n = 0, dirs = 0;
+  uint64_t bytes = 0;
+  for (File f = d.openNextFile(); f; f = d.openNextFile()) {
+    if (n < max) hal_log("[ls] %s%s %u\n", f.name(), f.isDirectory() ? "/" : "", (unsigned)f.size());
+    if (f.isDirectory()) dirs++; else bytes += f.size();
+    n++;
+    f.close();
+  }
+  hal_log("[ls] %s: %d entries (%d folders), %u MB in files; card %u of %u MB used\n", dir, n, dirs, (unsigned)(bytes >> 20),
+          (unsigned)(SD.usedBytes() >> 20), (unsigned)(SD.totalBytes() >> 20));
+}
 bool hal_fremove(const char *path) { return !sdOk ? false : !SD.exists(path) || SD.remove(path); }
 bool hal_frename(const char *from, const char *to) {
   if (!sdOk) return false;

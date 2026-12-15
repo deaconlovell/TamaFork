@@ -348,6 +348,7 @@ bool hal_wifi_connect(const char *ssid, const char *pass, uint32_t) {
   hal_log("[wifi] %s %s\n", ok ? "connected to" : "could not join", ssid);
   return ok;
 }
+void hal_ls(const char *, int) {}
 void hal_wifi_off() { emu.wifiOn = false; emu.wifiJoined.clear(); }
 static bool served(const char *url, std::string &path);
 static bool is404(const char *url);
