@@ -193,24 +193,47 @@ def request_book(conf: dict, book: dict, session=None) -> dict:
         return {"state": "error", "at": now, "error": str(e)}
 
 
+REFRESH_ONE_BY_ONE = 80   # open requests checked individually per refresh (the list endpoint caps at 100)
+
+
 def refresh_statuses(cfg: Config, conf: dict, session=None) -> int:
-    """Update the Shelfarr status of every book we requested. Returns how many changed."""
+    """Update the Shelfarr status of every book we requested. Returns how many changed.
+
+    GET /api/v1/requests returns at most the 100 newest, so open requests outside that window
+    are checked one by one with GET /api/v1/requests/:id (oldest-checked first, capped per run)."""
     from . import fable
     code, data = _call(conf, "GET", "/api/v1/requests", session, params={"limit": 100})
     if code != 200:
         raise ShelfarrError(f"Shelfarr answered {code} when listing requests")
     by_id = {r.get("id"): r.get("status") for r in data.get("requests") or []}
+    with fable._lock:
+        st = fable._load_state(cfg)
+        missing = sorted(((b["shelfarr"].get("status_at") or "", b["shelfarr"]["request_id"])
+                          for b in st["books"].values()
+                          if (b.get("shelfarr") or {}).get("request_id") and b["shelfarr"]["request_id"] not in by_id
+                          and b["shelfarr"].get("status") not in ("completed", "failed")))
+    for _, rid in missing[:REFRESH_ONE_BY_ONE]:
+        try:
+            c, one = _call(conf, "GET", f"/api/v1/requests/{rid}", session)
+        except ShelfarrError:
+            break
+        if c == 200:
+            by_id[rid] = one.get("status")
+        elif c == 404:
+            by_id[rid] = "cancelled"   # deleted/cancelled in Shelfarr
     changed = 0
+    now = _ts()
     with fable._lock:
         st = fable._load_state(cfg)
         for b in st["books"].values():
             sh = b.get("shelfarr") or {}
             rid = sh.get("request_id")
-            if rid in by_id and by_id[rid] != sh.get("status"):
-                sh["status"] = by_id[rid]
-                sh["status_at"] = _ts()
-                changed += 1
-        st["shelfarr_refreshed"] = _ts()
+            if rid in by_id:
+                sh["status_at"] = now
+                if by_id[rid] != sh.get("status"):
+                    sh["status"] = by_id[rid]
+                    changed += 1
+        st["shelfarr_refreshed"] = now
         fable._save_state(cfg, st)
         fable.write_public(cfg, st)
     return changed
