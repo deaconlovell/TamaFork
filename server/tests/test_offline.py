@@ -719,3 +719,15 @@ def test_status_refresh_reaches_older_requests(cfg, monkeypatch):
     shelfarr.refresh_statuses(cfg, shelfarr.load_conf(cfg), fake)      # the rest next time
     books = json.loads((cfg.state_dir / "fable.json").read_text())["books"].values()
     assert all(b["shelfarr"].get("status") == "completed" for b in books)
+
+
+def test_shelfarr_title_cleanup_and_has_ebook_ignored():
+    from tama_music.shelfarr import MATCH_MIN, _match_score, clean_title
+    assert clean_title("Dungeon Crawler Carl (Dungeon Crawler Carl Book 1)") == "Dungeon Crawler Carl"
+    assert clean_title("God of Fury (Legacy of Gods, 5)") == "God of Fury"
+    assert clean_title("Good Material: A Read with Jenna Pick") == "Good Material"
+    assert clean_title("The Wizard in Indigo (alpha) (Colors of Magic, #2)") == "The Wizard in Indigo"
+    assert clean_title("(Untitled)") == "(Untitled)"
+    b = {"title": "Dungeon Crawler Carl (Dungeon Crawler Carl Book 1)", "authors": ["Matt Dinniman"]}
+    assert _match_score(b, {"title": "Dungeon Crawler Carl", "author": "Matt Dinniman", "has_ebook": False}) >= MATCH_MIN
+    assert _match_score(b, {"title": "Carl's Doomsday Scenario", "author": "Matt Dinniman"}) < MATCH_MIN
