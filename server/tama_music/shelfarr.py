@@ -25,7 +25,7 @@ import time
 import requests
 
 from .config import Config
-from .matcher import _sim
+from .matcher import _sim, norm
 from .publish import _atomic_write
 
 log = logging.getLogger("tama_music")
@@ -113,13 +113,32 @@ def test(conf: dict, session=None) -> None:
 
 # ---------- matching ----------
 
+_CYR = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+                ["a", "b", "v", "g", "d", "e", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t",
+                 "u", "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya"]))
+
+
+def _translit(s: str) -> str:
+    return "".join(_CYR.get(ch, ch) for ch in (s or "").lower())
+
+
+def _author_sim(a: str, b: str) -> float:
+    """Same person? Tolerates initials, "Surname, First", transliteration (Tolstoy/Tolstoj/Толстой)."""
+    full = _sim(a, b)
+    ta, tb = norm(_translit(a)).split(), norm(_translit(b)).split()
+    if not ta or not tb:
+        return full
+    surname = max(_sim(ta[-1], t) for t in tb if len(t) > 1) if any(len(t) > 1 for t in tb) else 0.0
+    return max(full, 0.9 * surname if surname >= 0.75 else 0.0)
+
+
 def _match_score(book: dict, res: dict) -> float:
     t = _sim(book.get("title", ""), res.get("title") or "")
     sub = book.get("subtitle")
     if sub:  # Fable keeps subtitles separate; Shelfarr's metadata often has "Title: Subtitle"
         t = max(t, _sim(f"{book['title']}: {sub}", res.get("title") or ""))
     authors = book.get("authors") or []
-    a = max((_sim(x, res.get("author") or "") for x in authors), default=0.5)
+    a = max((_author_sim(x, res.get("author") or "") for x in authors), default=0.5)
     return 0.6 * t + 0.4 * a
 
 
