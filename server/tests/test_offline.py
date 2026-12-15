@@ -546,3 +546,130 @@ def test_bot_checks_pause_then_stop(cfg, monkeypatch):
     assert all(r["status"] == "pending" for r in rows)                   # all retry at the next sync
     s = json.loads((cfg.public_dir / "status.json").read_text())
     assert "stopped early" in s["warning"]
+
+
+# ---------- Shelfarr ----------
+
+class FakeShelfarr:
+    """Mimics Shelfarr /api/v1 search + requests (shapes from its requests/search controllers)."""
+    def __init__(self, token="shf_good", catalog=None):
+        self.token = token
+        self.catalog = catalog or {}          # lowercase query fragment -> list of results
+        self.requests = []
+        self.posts = 0
+
+    def request(self, method, url, params=None, json=None, headers=None, timeout=None):
+        fake = self
+        path = url.split("/api/v1", 1)[1]
+
+        class R:
+            def __init__(self, code, data):
+                self.status_code, self._d = code, data
+            def json(self):
+                return self._d
+        if headers.get("Authorization") != f"Bearer {self.token}":
+            return R(401, {"errors": ["Unauthorized"]})
+        if method == "GET" and path == "/search":
+            q = params["q"].lower()
+            res = [r for k, rs in self.catalog.items() if k in q for r in rs]
+            return R(200, {"results": res[: params.get("limit", 10)]})
+        if method == "GET" and path == "/requests":
+            return R(200, {"requests": [{"id": r["id"], "status": r["status"]} for r in self.requests]})
+        if method == "POST" and path == "/requests":
+            fake.posts += 1
+            if any(r["work_id"] == json["work_id"] for r in self.requests):
+                return R(422, {"requests": [], "errors": [f"{json['title']} Ebook: Already requested"]})
+            r = {"id": len(self.requests) + 1, "work_id": json["work_id"], "status": "pending"}
+            self.requests.append(r)
+            return R(201, {"requests": [{"id": r["id"], "status": "pending"}], "errors": []})
+        return R(404, {"errors": ["not found"]})
+
+
+def shelf_catalog():
+    return {
+        "9780000000251": [{"work_id": "openlibrary:OL251W", "title": "Shiny New Book", "author": "Author 251", "has_ebook": True}],
+        "book 10 author 10": [{"work_id": "openlibrary:OL10W", "title": "Book 10", "author": "Author 10", "has_ebook": True},
+                              {"work_id": "openlibrary:OLxW", "title": "Book 10 Companion", "author": "Someone", "has_ebook": True}],
+        "book 11": [{"work_id": "hardcover:99", "title": "Totally Different", "author": "Nobody", "has_ebook": True}],
+    }
+
+
+def test_shelfarr_connect_rejects_bad_token(cfg, monkeypatch):
+    from tama_music import shelfarr
+    cfg.ensure_dirs()
+    fake = FakeShelfarr()
+    monkeypatch.setattr(shelfarr.requests, "request", fake.request)
+    with pytest.raises(shelfarr.ShelfarrError, match="rejected the API token"):
+        shelfarr.save_conf(cfg, "http://nas:5056", "shf_wrong", True)
+    with pytest.raises(shelfarr.ShelfarrError, match="http://"):
+        shelfarr.save_conf(cfg, "nas:5056", "shf_good", True)
+    conf = shelfarr.save_conf(cfg, "http://nas:5056/", "shf_good", True)
+    assert conf["url"] == "http://nas:5056" and (cfg.config_dir / "shelfarr.json").stat().st_mode & 0o777 == 0o600
+    # saving again without a token keeps the stored one
+    assert shelfarr.save_conf(cfg, "http://nas:5056", "", False)["token"] == "shf_good"
+
+
+def test_fable_new_books_become_shelfarr_requests(cfg, monkeypatch):
+    from tama_music import fable, shelfarr
+    cfg.ensure_dirs()
+    fake = FakeShelfarr(catalog=shelf_catalog())
+    monkeypatch.setattr(shelfarr.requests, "request", fake.request)
+    shelfarr.save_conf(cfg, "http://nas:5056", "shf_good", True)
+    fable.set_lists(cfg, [LIST])
+    f = FakeFable(20)
+    fable.check(cfg, f, sleep=lambda x: None)               # baseline: nothing requested
+    assert shelfarr.drain(cfg, fake) == 0 and fake.posts == 0
+
+    f.items.insert(0, fable_book(251, "Shiny New Book"))     # added on Fable -> auto request (matched by ISBN)
+    fable.check(cfg, f, sleep=lambda x: None)
+    assert shelfarr.drain(cfg, fake) == 1
+    pub = json.loads((cfg.public_dir / "books.json").read_text())
+    new = pub["books"][0]
+    assert new["shelfarr"]["state"] == "requested" and new["shelfarr"]["work_id"] == "openlibrary:OL251W"
+    assert "token" not in json.dumps(pub) and pub["shelfarr"]["connected"] is True
+
+    # manual requests from the dashboard: one good match, one bad match
+    from tama_music import fixes
+    assert fixes.action_books(cfg, "request", {"ids": ["b10", "b11"]})["queued"] == 2
+    shelfarr.drain(cfg, fake)
+    st = json.loads((cfg.state_dir / "fable.json").read_text())["books"]
+    assert st["b10"]["shelfarr"]["work_id"] == "openlibrary:OL10W"           # not the "Companion"
+    assert st["b11"]["shelfarr"]["state"] == "no_match"                       # wrong book is never requested
+    assert fake.posts == 2
+
+    # asking again for b10 -> Shelfarr says duplicate; we record it, not an error
+    st_all = json.loads((cfg.state_dir / "fable.json").read_text())
+    st_all["books"]["b10"].pop("shelfarr")
+    (cfg.state_dir / "fable.json").write_text(json.dumps(st_all))
+    fixes.action_books(cfg, "request", {"ids": ["b10"]}); shelfarr.drain(cfg, fake)
+    assert json.loads((cfg.state_dir / "fable.json").read_text())["books"]["b10"]["shelfarr"]["state"] == "duplicate"
+
+    # status refresh
+    fake.requests[0]["status"] = "completed"
+    assert shelfarr.refresh_statuses(cfg, shelfarr.load_conf(cfg), fake) == 1
+    pub = json.loads((cfg.public_dir / "books.json").read_text())
+    assert pub["books"][0]["shelfarr"]["status"] == "completed" and pub["shelfarr"]["counts"]["completed"] == 1
+
+    # a later Fable check keeps the request info
+    fable.check(cfg, f, sleep=lambda x: None)
+    assert json.loads((cfg.state_dir / "fable.json").read_text())["books"]["b251"]["shelfarr"]["status"] == "completed"
+
+
+def test_request_needs_connection_and_valid_ids(cfg):
+    from tama_music import fixes
+    cfg.ensure_dirs()
+    with pytest.raises(fixes.BadRequest, match="Connect Shelfarr"):
+        fixes.action_books(cfg, "request", {"ids": ["b1"]})
+
+
+def test_request_not_shown_as_queued_after_it_finishes(cfg, monkeypatch):
+    from tama_music import fable, fixes, shelfarr
+    cfg.ensure_dirs()
+    fake = FakeShelfarr(catalog=shelf_catalog())
+    monkeypatch.setattr(shelfarr.requests, "request", fake.request)
+    shelfarr.save_conf(cfg, "http://nas:5056", "shf_good", False)
+    fable.set_lists(cfg, [LIST]); fable.check(cfg, FakeFable(12), sleep=lambda x: None)
+    fixes.action_books(cfg, "request", {"ids": ["b10"]})
+    assert json.loads((cfg.public_dir / "books.json").read_text())["shelfarr"]["queued"] == ["b10"]
+    shelfarr.drain(cfg, fake)
+    assert json.loads((cfg.public_dir / "books.json").read_text())["shelfarr"]["queued"] == []
