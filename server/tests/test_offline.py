@@ -574,7 +574,15 @@ class FakeShelfarr:
             res = [r for k, rs in self.catalog.items() if k in q for r in rs]
             return R(200, {"results": res[: params.get("limit", 10)]})
         if method == "GET" and path == "/requests":
-            return R(200, {"requests": [{"id": r["id"], "status": r["status"]} for r in self.requests]})
+            newest = list(reversed(self.requests))[: min(int(params.get("limit", 50)), 100)]
+            return R(200, {"requests": [{"id": r["id"], "status": r["status"]} for r in newest]})
+        if method == "GET" and path.startswith("/requests/"):
+            rid = int(path.rsplit("/", 1)[1])
+            fake.one_calls = getattr(fake, "one_calls", 0) + 1
+            for r in self.requests:
+                if r["id"] == rid:
+                    return R(200, {"id": rid, "status": r["status"]})
+            return R(404, {"errors": ["not found"]})
         if method == "POST" and path == "/requests":
             fake.posts += 1
             if any(r["work_id"] == json["work_id"] for r in self.requests):
@@ -687,3 +695,27 @@ def test_shelfarr_author_matching_handles_classics():
     assert _match_score(book("Lie With Me", ["Philippe Besson"]), res("Lie With Me", "Sabine Durrant")) < MATCH_MIN
     assert _match_score(book("Beloved", ["Toni Morrison"]), res("Beloved", "Danielle Steel")) < MATCH_MIN
     assert _author_sim("Ursula Parrott", "Ursula Parrott") == 1.0
+
+
+def test_status_refresh_reaches_older_requests(cfg, monkeypatch):
+    from tama_music import fable, fixes, shelfarr
+    cfg.ensure_dirs()
+    cat = {f"book {i} author {i}": [{"work_id": f"ol:W{i}", "title": f"Book {i}", "author": f"Author {i}", "has_ebook": True}]
+           for i in range(1, 151)}
+    fake = FakeShelfarr(catalog=cat)
+    monkeypatch.setattr(shelfarr.requests, "request", fake.request)
+    shelfarr.save_conf(cfg, "http://nas:5056", "shf_good", False)
+    fable.set_lists(cfg, [LIST]); fable.check(cfg, FakeFable(150), sleep=lambda x: None)
+    for i in range(0, 150, 50):
+        fixes.action_books(cfg, "request", {"ids": [f"b{n}" for n in range(i + 1, i + 51)]})
+    shelfarr.drain(cfg, fake)
+    assert len(fake.requests) == 150
+    for r in fake.requests:
+        r["status"] = "completed"
+    monkeypatch.setattr(shelfarr, "REFRESH_ONE_BY_ONE", 30)
+    shelfarr.refresh_statuses(cfg, shelfarr.load_conf(cfg), fake)      # 100 via the list + 30 one by one
+    books = json.loads((cfg.state_dir / "fable.json").read_text())["books"].values()
+    assert sum(1 for b in books if b["shelfarr"].get("status") == "completed") == 130
+    shelfarr.refresh_statuses(cfg, shelfarr.load_conf(cfg), fake)      # the rest next time
+    books = json.loads((cfg.state_dir / "fable.json").read_text())["books"].values()
+    assert all(b["shelfarr"].get("status") == "completed" for b in books)
