@@ -174,7 +174,7 @@ def check(cfg: Config, session=None, sleep=time.sleep) -> dict:
                     st["books"][b["id"]] = {**b, "lists": sorted(lists), "status": status,
                                            "first_seen": _ts(now), "on_list": True}
                 else:
-                    keep = {k: old[k] for k in ("status", "first_seen") if k in old}
+                    keep = {k: old[k] for k in ("status", "first_seen", "shelfarr") if k in old}
                     if keep.get("status") == "removed":
                         keep["status"] = "seen"
                     st["books"][b["id"]] = {**b, **keep, "lists": sorted(lists), "on_list": True}
@@ -202,7 +202,15 @@ def check(cfg: Config, session=None, sleep=time.sleep) -> dict:
         st["checked"] = _ts(now)
         _save_state(cfg, st)
         write_public(cfg, st)
-        return summary
+    # new books → Shelfarr requests (only books detected as new; never the baseline list)
+    from . import shelfarr
+    conf = shelfarr.load_conf(cfg)
+    if conf and conf.get("auto"):
+        todo = [bid for bid, b in st["books"].items()
+                if b.get("status") == "new" and b.get("on_list") and not b.get("shelfarr")]
+        if todo:
+            log.info("Shelfarr: requesting %d new book(s) from Fable", shelfarr.enqueue(todo))
+    return summary
 
 
 def write_public(cfg: Config, st: dict | None = None) -> None:
@@ -220,7 +228,17 @@ def write_public(cfg: Config, st: dict | None = None) -> None:
         rest = seen + gone
         lists = [{"id": i, **{k: v for k, v in st["lists"].get(i, {}).items()},
                   "url": f"https://fable.co/book-list/{i}"} for i in ids]
+        from . import shelfarr
+        sconf = shelfarr.load_conf(cfg)
+        reqd = [b for b in books if b.get("shelfarr")]
+        counts: dict[str, int] = {}
+        for b in reqd:
+            sh = b["shelfarr"]
+            k = sh.get("status") or sh.get("state")
+            counts[k] = counts.get(k, 0) + 1
         _atomic_write(cfg.public_dir / "books.json", json.dumps({
+            "shelfarr": {**shelfarr.public_conf(sconf), "counts": counts, "queued": shelfarr.queued_ids(),
+                         "refreshed": st.get("shelfarr_refreshed")},
             "updated": _ts(), "checked": st.get("checked"), "lists": lists,
             "next_check": _ts(time.mktime(time.strptime(st["checked"], "%Y-%m-%d %H:%M:%S")) + interval_hours() * 3600)
                           if st.get("checked") else None,

@@ -335,6 +335,45 @@ def action_books(cfg: Config, what: str, body: dict) -> dict:
         fable.write_public(cfg)
         fable.check_soon()
         return {"ok": True, "lists": ids}
+    if what == "shelfarr_connect":
+        from . import shelfarr
+        try:
+            conf = shelfarr.save_conf(cfg, str(body.get("url", "")), body.get("token"), bool(body.get("auto", True)))
+        except shelfarr.ShelfarrError as e:
+            raise BadRequest(str(e))
+        fable.write_public(cfg)
+        return {"ok": True, "shelfarr": shelfarr.public_conf(conf)}
+    if what == "shelfarr_disconnect":
+        p = cfg.config_dir / "shelfarr.json"
+        if p.exists():
+            p.unlink()
+        fable.write_public(cfg)
+        return {"ok": True}
+    if what == "request":
+        from . import shelfarr
+        if not shelfarr.load_conf(cfg):
+            raise BadRequest("Connect Shelfarr first")
+        ids = body.get("ids")
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids) or len(ids) > 50:
+            raise BadRequest("ids must be a list of 1–50 book ids")
+        with fable._lock:
+            st = fable._load_state(cfg)
+            for i in ids:   # a manual (re)request replaces an earlier no-match/error result
+                if i in st["books"] and (st["books"][i].get("shelfarr") or {}).get("state") in ("no_match", "error"):
+                    st["books"][i].pop("shelfarr")
+            fable._save_state(cfg, st)
+        n = shelfarr.enqueue([i for i in ids if i in st["books"]])
+        fable.write_public(cfg)
+        return {"ok": True, "queued": n}
+    if what == "shelfarr_refresh":
+        from . import shelfarr
+        conf = shelfarr.load_conf(cfg)
+        if not conf:
+            raise BadRequest("Connect Shelfarr first")
+        try:
+            return {"ok": True, "changed": shelfarr.refresh_statuses(cfg, conf)}
+        except shelfarr.ShelfarrError as e:
+            raise BadRequest(str(e))
     raise BadRequest("unknown books action")
 
 
