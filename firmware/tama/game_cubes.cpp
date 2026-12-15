@@ -2,6 +2,7 @@
 // Turn to set how many there are, click to answer. Right = a green flash, wrong = a shake,
 // then the next pile. 25 seconds; 2 coins for each right answer.
 #include "games.h"
+#include "sound.h"
 #include <stdio.h>
 #include "hal.h"
 #include "ui.h"
@@ -48,6 +49,7 @@ struct CubeGame : Game {
     else if (e == EV_CLICK) {
       fbRight = guess == answer;
       if (fbRight) { score++; coins += 2; }
+      soundPlay(fbRight ? SFX_G_RIGHT : SFX_G_WRONG);
       fb = true;
       fbAt = t;
     }

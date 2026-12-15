@@ -3,6 +3,7 @@
 // the nearest coin. A sword that hits one already there ends the game.
 // Score = swords placed, 1 coin each.
 #include "games.h"
+#include "sound.h"
 #include <math.h>
 #include <stdio.h>
 #include "hal.h"
@@ -51,15 +52,16 @@ struct SwordGame : Game {
   }
 
   void input(Ev e, uint32_t t) override {
-    if (e == EV_CLICK && !flying && !dead) { flying = true; flyAt = t; }
+    if (e == EV_CLICK && !flying && !dead) { flying = true; flyAt = t; soundPlay(SFX_G_THROW); }
   }
 
   void land(uint32_t t) {
     flying = false;
     float local = wrap(PI_F / 2 - angle);   // the bottom of the wheel, in the wheel's angle
     for (int i = 0; i < n; i++)
-      if (gap(local, swords[i]) < HIT) { dead = true; deadAt = t; return; }
+      if (gap(local, swords[i]) < HIT) { dead = true; deadAt = t; soundPlay(SFX_G_CLANG); return; }
     if (n < MAXS) swords[n++] = local;
+    soundPlay(SFX_G_THUNK);
     score++;
     coins++;
     int best = -1;

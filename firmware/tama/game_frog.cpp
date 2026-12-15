@@ -6,6 +6,7 @@
 // underneath. Spikes and the spiky balls finish it; falling off the bottom too. It can leap
 // again in the air once the meter has refilled. Coins sit by the hazards: score = coins, 1 each.
 #include "games.h"
+#include "sound.h"
 #include <math.h>
 #include <stdio.h>
 #include "hal.h"
@@ -125,7 +126,7 @@ struct FrogGame : Game {
   bool grounded() const { return stand >= 0 || (y <= FR && vy == 0); }
   bool ready(uint32_t t) const { return grounded() || t - jumpAt >= REFILL_MS; }
 
-  void die(uint32_t t) { dead = true; endAt = t; held = false; }
+  void die(uint32_t t) { if (!dead) soundPlay(SFX_G_CRASH); dead = true; endAt = t; held = false; }
 
   bool update(uint32_t t) override {
     uint32_t dt = t - lastT;
@@ -145,6 +146,7 @@ struct FrogGame : Game {
       stand = -1;
       y += 0.5f;
       jumpAt = t;
+      soundPlay(SFX_G_JUMP);
     }
     float fdt = held ? dt / (float)SLOW : (float)dt;
     int steps = (int)(fdt / 4) + 1;   // small steps: a fast leap can't pass through a block
@@ -164,8 +166,8 @@ struct FrogGame : Game {
       if (vy < -FALL_MAX) vy = -FALL_MAX;
       x += vx * sdt;
       y += vy * sdt;
-      if (x < WALL_L + FR) { x = WALL_L + FR; vx = -vx * 0.85f; }
-      if (x > WALL_R - FR) { x = WALL_R - FR; vx = -vx * 0.85f; }
+      if (x < WALL_L + FR) { x = WALL_L + FR; vx = -vx * 0.85f; if (fabsf(vx) > 0.05f) soundPlay(SFX_G_BOUNCE); }
+      if (x > WALL_R - FR) { x = WALL_R - FR; vx = -vx * 0.85f; if (fabsf(vx) > 0.05f) soundPlay(SFX_G_BOUNCE); }
       if (y <= FR && camY < 1) { y = FR; vx = vy = 0; }   // the floor, while it's still on screen
     }
     // the camera follows the frog up, never down
@@ -179,6 +181,7 @@ struct FrogGame : Game {
         r.coin = false;
         score++;
         coins++;
+        soundPlay(SFX_G_POINT);
       }
       if (r.kind == K_SPIKE_L && x - FR < WALL_L + 14 && y > r.a - FR && y < r.b + FR) die(t);
       if (r.kind == K_SPIKE_R && x + FR > WALL_R - 14 && y > r.a - FR && y < r.b + FR) die(t);
@@ -198,6 +201,7 @@ struct FrogGame : Game {
             y = bot - FR; if (vy > 0) vy = -vy * 0.3f;
           } else {                                         // a side: bounces off
             x = x < r.b ? left - FR : right + FR; vx = -vx * 0.85f;
+            if (fabsf(vx) > 0.05f) soundPlay(SFX_G_BOUNCE);
           }
         }
       } else if (r.kind >= K_PLAT) {

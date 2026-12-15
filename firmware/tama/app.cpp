@@ -164,6 +164,7 @@ static void zoomInput(Ev e) {
     bool pictured = zoomPictured(zoomIdx, zoomP);
     float end = zoomP > 0 ? 1.f : 0.f;
     if (!pictured) zoomHide();
+    soundPlay(to > zoomIdx ? SFX_ZOOM_IN : SFX_ZOOM_OUT);
     setZoom(to, false, true);
     if (pictured) zoomGlide(end, end);  // the last step glides there too, then the zoom leaves itself
     zoomP = 0;
@@ -177,7 +178,8 @@ static void zoomInput(Ev e) {
 static void dispatch(Ev e) {
   if (e == EV_ZOOM_STEP_IN || e == EV_ZOOM_STEP_OUT || e == EV_ZOOM_END) { zoomInput(e); dirty = true; return; }
   Screen *top = app_top();
-  if (e == EV_CLICK) soundPlay(SFX_CLICK);
+  if (e == EV_CW || e == EV_CCW) soundPlay(SFX_TICK);
+  else if (e == EV_CLICK && !top->wantsPress()) soundPlay(SFX_CLICK);   // (a game playing makes its own)
   else if (e == EV_A) soundPlay(SFX_BACK);
   if (top->event(e)) { dirty = true; return; }
   if (e == EV_LONG_CLICK) { dispatch(EV_CLICK); return; }  // screens without a long click: a normal click

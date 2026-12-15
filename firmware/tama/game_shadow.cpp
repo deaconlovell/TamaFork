@@ -2,6 +2,7 @@
 // pick the one that casts it, click to answer. 25 seconds; 2 coins for each right answer.
 // The creatures come off the card (adults, from the ones still in the game).
 #include "games.h"
+#include "sound.h"
 #include <stdio.h>
 #include "hal.h"
 #include "ui.h"
@@ -48,6 +49,7 @@ struct ShadowGame : Game {
     else if (e == EV_CLICK) {
       fbRight = sel == answer;
       if (fbRight) { score++; coins += 2; }
+      soundPlay(fbRight ? SFX_G_RIGHT : SFX_G_WRONG);
       fb = true;
       fbAt = t;
     }

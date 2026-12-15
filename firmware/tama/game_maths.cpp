@@ -2,6 +2,7 @@
 // click to answer. Right = a green flash, wrong = a shake; either way the next one comes.
 // 2 coins for each right answer.
 #include "games.h"
+#include "sound.h"
 #include <stdio.h>
 #include <math.h>
 #include "hal.h"
@@ -60,6 +61,7 @@ struct MathsGame : Game {
     else if (e == EV_CLICK) {
       fbRight = choices[sel] == answer;
       if (fbRight) { score++; coins += 2; }
+      soundPlay(fbRight ? SFX_G_RIGHT : SFX_G_WRONG);
       fb = true;
       fbAt = t;
     }

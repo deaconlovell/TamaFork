@@ -6,6 +6,7 @@
 // mirror image), the far scenery drifting slowly and the sand moving with the runner, and five
 // PixelLab obstacles (hurdle, cone, rock, cactus, gumdrop) in two sizes.
 #include "games.h"
+#include "sound.h"
 #include <stdio.h>
 #include "hal.h"
 #include "ui.h"
@@ -61,7 +62,7 @@ struct DinoGame : Game {
 
   void input(Ev e, uint32_t t) override {
     if (e != EV_CLICK || dead) return;
-    if (y == 0 && vy == 0) vy = JUMP_V;
+    if (y == 0 && vy == 0) { vy = JUMP_V; soundPlay(SFX_G_JUMP); }
     else { want = true; wantAt = t; }
   }
 
@@ -92,7 +93,7 @@ struct DinoGame : Game {
       if (y >= 0) {
         y = 0;
         vy = 0;
-        if (want && t - wantAt <= BUFFER_MS) vy = JUMP_V;   // pressed just before landing
+        if (want && t - wantAt <= BUFFER_MS) { vy = JUMP_V; soundPlay(SFX_G_JUMP); }   // pressed just before landing
         want = false;
       }
     }
@@ -103,8 +104,8 @@ struct DinoGame : Game {
       // the runner's box against the hurdle's (a little forgiving)
       int rx0 = RX + hl + 3, rx1 = RX + hr - 3, ry1 = GROUND + (int)y;
       bool overlapX = o.x < rx1 && o.x + o.w > rx0;
-      if (overlapX && ry1 > GROUND - o.h + 2) { dead = true; deadAt = t; return true; }
-      if (!o.cleared && o.x + o.w < rx0) { o.cleared = true; score++; coins++; }
+      if (overlapX && ry1 > GROUND - o.h + 2) { dead = true; deadAt = t; soundPlay(SFX_G_CRASH); return true; }
+      if (!o.cleared && o.x + o.w < rx0) { o.cleared = true; score++; coins++; soundPlay(SFX_G_POINT); }
       if (o.x + o.w < -10) o.on = false;
     }
     return true;

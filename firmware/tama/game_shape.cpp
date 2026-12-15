@@ -3,6 +3,7 @@
 // When the outline is full the next comes. 60 seconds; 2 coins for each shape finished, and a
 // wrong piece takes a shape off.
 #include "games.h"
+#include "sound.h"
 #include <stdio.h>
 #include "hal.h"
 #include "ui.h"
@@ -131,11 +132,12 @@ struct ShapeGame : Game {
         filled[k] = true;
         bool all = true;
         for (int i = 0; i < need; i++) all &= filled[i];
-        if (all) { done = true; doneAt = t; score++; coins = 2 * score; }
-        else input(EV_CW, t);
+        if (all) { done = true; doneAt = t; score++; coins = 2 * score; soundPlay(SFX_G_RIGHT); }
+        else { soundPlay(SFX_G_PLACE); input(EV_CW, t); }
       } else {            // a wrong piece costs a point (Ber: a teensy bit more punishing)
         shaking = true;
         shakeAt = t;
+        soundPlay(SFX_G_WRONG);
         if (score > 0) score--;
         coins = 2 * score;
       }

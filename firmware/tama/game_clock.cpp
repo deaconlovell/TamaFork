@@ -3,6 +3,7 @@
 // (turning fast moves 15 minutes a click, since 6:30 is 78 clicks away). Click to answer: right
 // or wrong, the next time comes straight away. As many as you can in 40 s; 3 coins each right.
 #include "games.h"
+#include "sound.h"
 #include <math.h>
 #include <stdio.h>
 #include "hal.h"
@@ -41,6 +42,7 @@ struct ClockGame : Game {
       tries++;
       right = ((pos % 144) + 144) % 144 == target;
       if (right) { score++; coins += 3; }
+      soundPlay(right ? SFX_G_RIGHT : SFX_G_WRONG);
       showing = true;
       resultAt = t;
     }

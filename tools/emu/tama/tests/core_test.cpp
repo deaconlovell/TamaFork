@@ -2059,6 +2059,14 @@ static void testSounds() {
   soundPlay(SFX_CLICK);
   soundPlay(SFX_COIN);
   CHECK(pullSound(nullptr) * 1000 / 44100 + 40 >= (int)soundLengthMs(SFX_COIN));
+  // a game's sounds take over from each other; the dial's tick gives way to them
+  run(1000);
+  soundPlay(SFX_G_THROW);
+  soundPlay(SFX_G_CLANG);
+  CHECK(pullSound(nullptr) * 1000 / 44100 + 40 >= (int)soundLengthMs(SFX_G_CLANG));
+  soundPlay(SFX_G_CRASH);
+  soundPlay(SFX_TICK);
+  CHECK(pullSound(nullptr) * 1000 / 44100 + 40 >= (int)soundLengthMs(SFX_G_CRASH));
   // the headphone output goes off a few seconds after the last sound
   run(1000);
   CHECK(emu.audioOn);

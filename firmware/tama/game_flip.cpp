@@ -2,6 +2,7 @@
 // (a quarter, half or three-quarter turn); hold the click to spin it, let go to stop, and it
 // must come down upright. A good landing is a coin and another bounce; a bad one ends it.
 #include "games.h"
+#include "sound.h"
 #include <math.h>
 #include <stdio.h>
 #include "hal.h"
@@ -23,6 +24,7 @@ struct FlipGame : Game {
 
   void takeOff(uint32_t t) {
     upAt = t;
+    soundPlay(SFX_G_BOUNCE);
     rot = 90.0f * (1 + hal_random(3));
   }
   void start(uint32_t t) override {
@@ -45,7 +47,9 @@ struct FlipGame : Game {
       if (t - endAt >= SPLAT_MS) over = true;
       return true;
     }
+    bool was = held;
     held = (hal_buttons() & BTN_PUSH) != 0;
+    if (held && !was) soundPlay(SFX_G_SPIN);
     if (held) rot = fmodf(rot + SPIN * dt, 360.0f);
     if (t - upAt >= AIR_MS) {
       float off = fmodf(rot, 360.0f);
@@ -56,9 +60,11 @@ struct FlipGame : Game {
         landedOk = true;
         okAt = t;
         takeOff(t);
+        soundPlay(SFX_G_POINT);   // over the bounce: the landing counted
       } else {
         splat = true;
         endAt = t;
+        soundPlay(SFX_G_CRASH);
       }
     }
     return true;

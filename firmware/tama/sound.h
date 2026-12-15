@@ -4,16 +4,33 @@
 #pragma once
 #include <stdint.h>
 
-// In order of importance: a sound isn't cut off by a less important one while it plays.
+// A sound isn't cut off by a less important one while it plays (SFX_PRIO in sound.cpp): the dial's tick
+// and the click give way to everything, a game's sounds to each other, the jingles to nothing smaller.
 enum Sfx : uint8_t {
-  SFX_CLICK,       // the knob's click
+  SFX_TICK,        // the dial turning, a click each detent
+  SFX_CLICK,       // the knob pressed: a switch's click
   SFX_BACK,        // A
+  SFX_ZOOM_IN,     // hold and turn: floor plan > home > forms
+  SFX_ZOOM_OUT,
   SFX_COIN,        // coins came in
   SFX_LOG,         // a habit logged
   SFX_NEED_MET,    // ...and that met the need
   SFX_GAME_OVER,
   SFX_EVOLVE,      // the pet grows up
   SFX_CYCLE_END,   // the goodbye at the end of a cycle
+  // in the games
+  SFX_G_RIGHT,     // a right answer, a round done
+  SFX_G_WRONG,
+  SFX_G_JUMP,
+  SFX_G_POINT,     // a hurdle cleared, a coin picked up, a good landing
+  SFX_G_THROW,     // Sword Shoot's sword flies
+  SFX_G_THUNK,     // ...and sticks
+  SFX_G_CLANG,     // ...or hits another
+  SFX_G_CRASH,     // the end of a run: a hurdle, spikes, a wreck, a splat
+  SFX_G_BOUNCE,
+  SFX_G_SPIN,      // Oh Flip: the spin starts
+  SFX_G_PLACE,     // a piece put in
+  SFX_G_CHOO,      // Train Turn's train sets off
   SFX_COUNT
 };
 extern const char *const SFX_NAMES[SFX_COUNT];

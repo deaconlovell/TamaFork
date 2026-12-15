@@ -4,6 +4,7 @@
 // lost), and so does running out of time. Rounds 1-3 miss one piece, 4-6 two, then three, and
 // the tray grows. Coins per round: 1 per piece plus a bonus for time left (spec's table).
 #include "games.h"
+#include "sound.h"
 #include <stdio.h>
 #include <math.h>
 #include "hal.h"
@@ -104,16 +105,18 @@ struct TrainGame : Game {
     else if (e == EV_CCW) sel = (sel + trayN - 1) % trayN;
     else if (e == EV_CLICK) {
       put[pathR[gaps[gapAt]]][pathC[gaps[gapAt]]] = tray[sel];
+      soundPlay(SFX_G_PLACE);
       if (++gapAt >= gapN) {
         lastPlaceLeft = ROUND_MS - (t - roundAt);
         phase = RUN;
         runAt = t;
+        soundPlay(SFX_G_CHOO);   // all in: off it goes
       }
     }
   }
 
   bool update(uint32_t t) override {
-    if (phase == PICK && t - roundAt >= ROUND_MS) { phase = WRECK; endAt = t; train = -1; }
+    if (phase == PICK && t - roundAt >= ROUND_MS) { phase = WRECK; endAt = t; train = -1; soundPlay(SFX_G_CRASH); }
     if (phase == RUN) {
       float p = (t - runAt) / (float)STEP_MS;
       int k = (int)p;
@@ -125,10 +128,11 @@ struct TrainGame : Game {
         phase = DONE;
         endAt = t;
         trainP = pathN - 0.001f;
+        soundPlay(SFX_G_RIGHT);
       } else {
         train = k;
         trainP = p;
-        if (put[pathR[k]][pathC[k]] != grid[pathR[k]][pathC[k]]) { phase = WRECK; endAt = t; trainP = (float)k; }  // stops at its edge
+        if (put[pathR[k]][pathC[k]] != grid[pathR[k]][pathC[k]]) { phase = WRECK; endAt = t; trainP = (float)k; soundPlay(SFX_G_CRASH); }  // stops at its edge
       }
     }
     if (phase == DONE && t - endAt >= 700) newRound(t);

@@ -3,7 +3,11 @@
 #include "settings.h"
 #include "music.h"
 
-const char *const SFX_NAMES[SFX_COUNT] = {"click", "back", "coin", "log", "need met", "game over", "evolve", "cycle end"};
+const char *const SFX_NAMES[SFX_COUNT] = {"tick", "click", "back", "zoom in", "zoom out", "coin", "log", "need met",
+                                          "game over", "evolve", "cycle end", "right", "wrong", "jump", "point", "throw",
+                                          "thunk", "clang", "crash", "bounce", "spin", "place", "choo"};
+// Who gives way to whom (see sound.h)
+static const uint8_t SFX_PRIO[SFX_COUNT] = {0, 1, 1, 1, 1, 3, 4, 5, 6, 7, 8, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2};
 
 // ---------------------------------------------------------------- the sound chip
 // Two pulse voices and a noise voice with retro volume envelopes, as in Tamanimals' gbsynth.cpp (MIT),
@@ -13,22 +17,27 @@ const uint32_t RATE = 44100, ENV_SAMPLES = RATE / 64;   // the envelope steps at
 const uint32_t DUTY[4] = {0x2000u, 0x4000u, 0x8000u, 0xC000u};   // 12.5, 25, 50, 75 %
 struct Voice {
   uint32_t phase = 0, step = 0, envCount = 0, left = 0;
+  float stepF = 0, slideF = 0;   // a pulse voice's step, and its change each block of 32 samples (a slide)
   uint8_t duty = 2, vol = 0, envPeriod = 0;
   int8_t envDir = 0;
   bool noise = false;
   uint16_t lfsr = 0x7FFF;
 };
 Voice v[3];
-void voiceStart(int ch, uint16_t hz, uint8_t duty, uint8_t vol, int8_t envDir, uint8_t envPeriod, uint16_t ms) {
+// The envelope's step: envPeriod 1..99 in 64ths of a second (the old chip's), 100 + n in milliseconds (a click's).
+uint32_t envSamples(uint8_t p) { return p >= 100 ? (p - 100) * (RATE / 1000) + 1 : p * ENV_SAMPLES; }
+void voiceStart(int ch, uint16_t hz, uint8_t duty, uint8_t vol, int8_t envDir, uint8_t envPeriod, uint16_t ms, int16_t slide) {
   Voice &g = v[ch];
   g.noise = ch == 2;
   g.lfsr = 0x7FFF;
   g.step = g.noise ? (hz ? 65536u / hz : 0) : (uint32_t)((uint64_t)hz * 65536u / RATE);   // noise: hz is samples a clock
+  g.stepF = (float)g.step;
+  g.slideF = g.noise ? 0 : slide * 32.0f / (RATE / 10) * 65536.0f / RATE;   // slide: Hz per 100 ms
   g.duty = duty & 3;
   g.vol = vol > 15 ? 15 : vol;
   g.envDir = envDir;
   g.envPeriod = envPeriod;
-  g.envCount = envPeriod ? envPeriod * ENV_SAMPLES : 0;
+  g.envCount = envPeriod ? envSamples(envPeriod) : 0;
   g.left = (uint32_t)ms * RATE / 1000;
   g.phase = 0;
 }
@@ -53,7 +62,7 @@ int16_t sample(int32_t scale) {
     if (g.envPeriod && g.envDir && g.envCount && --g.envCount == 0) {
       int nv = g.vol + g.envDir;
       g.vol = nv < 0 ? 0 : nv > 15 ? 15 : nv;
-      g.envCount = g.envPeriod * ENV_SAMPLES;
+      g.envCount = envSamples(g.envPeriod);
     }
     g.left--;
   }
@@ -63,14 +72,26 @@ int16_t sample(int32_t scale) {
 
 // ---------------------------------------------------------------- the jingles
 // Each is up to three tracks (pulse, pulse, noise) of notes played one after another.
-struct Note { uint16_t hz; uint8_t duty, vol; int8_t envDir; uint8_t envPeriod; uint16_t ms; };
+struct Note { uint16_t hz; uint8_t duty, vol; int8_t envDir; uint8_t envPeriod; uint16_t ms; int16_t slide; };
+// Fast envelopes for clicks: 100 + n steps the volume every n ms.
+enum : uint8_t { MS1 = 101, MS2 = 102, MS3 = 103, MS5 = 105 };
 enum : uint16_t { G3 = 196, C4 = 262, D4 = 294, E4 = 330, F4 = 349, G4 = 392, A4 = 440, B4 = 494, C5 = 523, D5 = 587,
                   E5 = 659, F5 = 698, G5 = 784, A5 = 880, B5 = 988, C6 = 1047, D6 = 1175, E6 = 1319, G6 = 1568, C7 = 2093 };
 #define N(hz, ms) {hz, 1, 10, -1, 2, ms}    // a plucked lead: 25 %, fading
 #define S(hz, ms) {hz, 2, 6, -1, 4, ms}     // a soft square under it
 #define R(ms) {0, 0, 0, 0, 0, ms}            // a rest
-const Note CLICK[] = {{G6, 1, 6, -1, 1, 22}};
-const Note BACK[] = {{C6, 1, 5, -1, 1, 18}, {G5, 1, 5, -1, 1, 30}};
+// The knob: a switch's click is a crack of noise over a low knock, and a smaller one as it springs back
+const Note TICK0[] = {{2600, 1, 3, -1, MS1, 3}};
+const Note TICK2[] = {{1, 0, 7, -1, MS1, 5}};
+const Note CLICK0[] = {{240, 2, 10, -1, MS1, 16, -1200}};
+const Note CLICK2[] = {{2, 0, 12, -1, MS1, 9}, {0, 0, 0, 0, 0, 34}, {1, 0, 6, -1, MS1, 5}};
+const Note BACK0[] = {{170, 2, 10, -1, MS1, 18, -900}};
+const Note BACK2[] = {{4, 0, 11, -1, MS1, 9}, {0, 0, 0, 0, 0, 26}, {3, 0, 6, -1, MS1, 6}};
+// Zooming: a breath of air rising (in) or falling (out), and a faint tone sliding with it
+const Note ZIN0[] = {{320, 1, 3, 0, 0, 210, 330}};
+const Note ZIN2[] = {{14, 0, 3, 0, 0, 40}, {10, 0, 5, 0, 0, 40}, {7, 0, 6, 0, 0, 40}, {5, 0, 6, 0, 0, 40}, {4, 0, 5, -1, MS5, 70}};
+const Note ZOUT0[] = {{950, 1, 3, 0, 0, 210, -330}};
+const Note ZOUT2[] = {{4, 0, 3, 0, 0, 40}, {5, 0, 5, 0, 0, 40}, {7, 0, 6, 0, 0, 40}, {10, 0, 6, 0, 0, 40}, {14, 0, 5, -1, MS5, 70}};
 const Note COIN[] = {{B5, 1, 9, 0, 0, 60}, {E6, 1, 9, -1, 3, 280}};
 const Note LOG[] = {N(E5, 55), N(G5, 55), N(C6, 140)};
 const Note MET1[] = {N(C6, 70), N(E6, 70), N(G6, 70), {C7, 1, 10, -1, 4, 320}};
@@ -83,14 +104,42 @@ const Note EVO2[] = {S(C4, 225), S(G4, 225), {C5, 2, 7, -1, 7, 750}};
 const Note EVO3[] = {R(450), {3, 0, 4, -1, 4, 400}};      // a shimmer as it lands
 const Note END1[] = {N(E5, 320), N(G5, 320), N(A5, 320), N(G5, 320), N(E5, 320), N(D5, 320), {C5, 1, 10, -1, 7, 1100}};
 const Note END2[] = {S(C4, 640), S(F4, 640), S(C4, 640), {G3, 2, 6, -1, 7, 1180}};
+// The games
+const Note RIGHT0[] = {{C6, 1, 10, 0, 0, 55}, {G6, 1, 10, -1, 3, 200}};
+const Note RIGHT1[] = {{0, 0, 0, 0, 0, 55}, {C6, 2, 5, -1, 3, 200}};
+const Note WRONG0[] = {{150, 3, 10, 0, 0, 110}, R(30), {120, 3, 10, -1, 4, 200}};
+const Note WRONG1[] = {{156, 2, 6, 0, 0, 110}, R(30), {125, 2, 6, -1, 4, 200}};
+const Note JUMP0[] = {{280, 1, 9, -1, 4, 150, 1100}};
+const Note POINT0[] = {{B5, 1, 7, 0, 0, 40}, {E6, 1, 7, -1, 2, 110}};
+const Note THROW0[] = {{500, 1, 4, 0, 0, 110, 1100}};
+const Note THROW2[] = {{8, 0, 4, 0, 0, 30}, {5, 0, 6, 0, 0, 30}, {3, 0, 7, 0, 0, 30}, {2, 0, 5, -1, MS3, 30}};
+const Note THUNK0[] = {{130, 2, 11, -1, MS3, 60, -500}};
+const Note THUNK2[] = {{6, 0, 12, -1, MS1, 16}};
+const Note CLANG0[] = {{1800, 1, 10, -1, 3, 420}};
+const Note CLANG1[] = {{2450, 1, 8, -1, 2, 360}};
+const Note CLANG2[] = {{1, 0, 10, -1, MS2, 30}};
+const Note CRASH0[] = {{110, 2, 10, -1, 4, 320, -400}};
+const Note CRASH2[] = {{9, 0, 13, -1, 3, 380}};
+const Note BOUNCE0[] = {{190, 2, 8, -1, MS5, 70, 900}};
+const Note SPIN0[] = {{600, 1, 6, -1, MS5, 80, 1600}};
+const Note PLACE0[] = {{330, 2, 8, -1, MS2, 30}};
+const Note PLACE2[] = {{3, 0, 9, -1, MS1, 10}};
+const Note CHOO0[] = {{E6, 2, 8, 0, 0, 230}, R(50), {D6, 2, 8, -1, 4, 330}};
+const Note CHOO1[] = {{C6, 2, 6, 0, 0, 230}, R(50), {B5, 2, 6, -1, 4, 330}};
+const Note CHOO2[] = {{6, 0, 4, 0, 0, 230}, R(50), {6, 0, 4, -1, 4, 330}};
 #undef N
 #undef S
 #undef R
 struct Track { const Note *n; uint8_t count; };
 #define T(a) {a, (uint8_t)(sizeof a / sizeof a[0])}
 const Track TRACKS[SFX_COUNT][3] = {
-  {T(CLICK), {}, {}}, {T(BACK), {}, {}}, {T(COIN), {}, {}}, {T(LOG), {}, {}}, {T(MET1), T(MET2), {}},
+  {T(TICK0), {}, T(TICK2)}, {T(CLICK0), {}, T(CLICK2)}, {T(BACK0), {}, T(BACK2)}, {T(ZIN0), {}, T(ZIN2)},
+  {T(ZOUT0), {}, T(ZOUT2)}, {T(COIN), {}, {}}, {T(LOG), {}, {}}, {T(MET1), T(MET2), {}},
   {T(OVER1), T(OVER2), T(OVER3)}, {T(EVO1), T(EVO2), T(EVO3)}, {T(END1), T(END2), {}},
+  {T(RIGHT0), T(RIGHT1), {}}, {T(WRONG0), T(WRONG1), {}}, {T(JUMP0), {}, {}}, {T(POINT0), {}, {}},
+  {T(THROW0), {}, T(THROW2)}, {T(THUNK0), {}, T(THUNK2)}, {T(CLANG0), T(CLANG1), T(CLANG2)},
+  {T(CRASH0), {}, T(CRASH2)}, {T(BOUNCE0), {}, {}}, {T(SPIN0), {}, {}}, {T(PLACE0), {}, T(PLACE2)},
+  {T(CHOO0), T(CHOO1), T(CHOO2)},
 };
 #undef T
 
@@ -116,11 +165,17 @@ int fill(int16_t *lr, int n) {
       const Track &t = TRACKS[playing][c];
       if (!v[c].left && at[c] < t.count) {
         const Note &k = t.n[at[c]++];
-        voiceStart(c, k.hz, k.duty, k.vol, k.envDir, k.envPeriod, k.ms);
+        voiceStart(c, k.hz, k.duty, k.vol, k.envDir, k.envPeriod, k.ms, k.slide);
       }
       if (v[c].left) any = true;
     }
     if (!any) { playing = -1; break; }
+    for (Voice &g : v)   // slides move once a block
+      if (g.left && g.slideF != 0) {
+        g.stepF += g.slideF;
+        if (g.stepF < 0) g.stepF = 0;
+        g.step = (uint32_t)g.stepF;
+      }
     int m = n - done < 32 ? n - done : 32;
     for (int i = 0; i < m; i++, done++) lr[2 * done] = lr[2 * done + 1] = sample(scale);
   }
@@ -145,7 +200,8 @@ uint32_t soundLengthMs(Sfx s) {
 void soundPlay(Sfx s) {
   if (s >= SFX_COUNT || !settings.sound || playerActive()) return;
   uint32_t now = hal_millis();
-  if (lastSfx > s && (int32_t)(until - now) > 0 && until - now < 10000) return;   // something more important is playing
+  if (lastSfx >= 0 && SFX_PRIO[lastSfx] > SFX_PRIO[s] && (int32_t)(until - now) > 0 && until - now < 10000)
+    return;   // something more important is playing
   level = settings.sound;
   lastSfx = s;
   until = now + soundLengthMs(s) + 60;
