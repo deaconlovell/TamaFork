@@ -38,6 +38,8 @@ def _atomic_bytes(path, data: bytes) -> None:
 log = logging.getLogger("tama_music")
 
 SCAN_EVERY_S = 30 * 60
+OTHER_FORMATS = (".mobi", ".azw3", ".azw", ".kfx", ".pdf", ".fb2", ".cbz", ".cbr", ".docx", ".rtf", ".txt", ".lit",
+                 ".pdb", ".djvu", ".m4b", ".mp3")
 _lock = threading.RLock()
 _wake = threading.Event()
 _status: dict = {"state": "idle"}
@@ -99,11 +101,11 @@ def _write_outputs(cfg: Config, tbk: bytes, meta: dict, thumb: bytes | None, cov
 
 def publish_catalog(cfg: Config, idx: dict) -> dict:
     rows = sorted(idx["books"].values(), key=lambda b: (sort_key(b["title"]), b["author"].lower(), b["id"]))
-    lines = ["#id\ttitle\tauthor\tseries\tseries_index\twords\tsize\tadded"]
+    lines = ["#id\ttitle\tauthor\tseries\tseries_index\twords\tsize\tadded\tsubtitle"]
     for b in rows:
         lines.append("\t".join(_clean(x) for x in (b["id"], b["title"], b["author"], b.get("series"),
                                                      b.get("series_index"), b.get("words"), b.get("size"),
-                                                     (b.get("added") or "")[:10])))
+                                                     (b.get("added") or "")[:10], b.get("subtitle"))))
     tsv = ("\n".join(lines) + "\n").encode("utf-8")
     sha = hashlib.sha1(tsv).hexdigest()
     bd = books_dir(cfg)
@@ -129,7 +131,11 @@ def scan(cfg: Config, limit: int | None = None) -> dict:
         return {"error": "no library folder"}
     with _lock:
         idx = load_index(cfg)
+        if idx.get("converter") != ebook.CONVERTER:      # converter improved: convert everything again
+            idx["files"] = {}
+            idx["converter"] = ebook.CONVERTER
         seen, added, failed, unsupported, n = set(), 0, 0, 0, 0
+        unsupported_files: list[str] = []
         _status.update(state="scanning", started=_ts(), done=0)
         for root, dirs, files in os.walk(lib):
             dirs[:] = [d for d in dirs if not d.startswith(".")]
@@ -138,8 +144,9 @@ def scan(cfg: Config, limit: int | None = None) -> dict:
                 rel = str(p.relative_to(lib))
                 low = f.lower()
                 if not low.endswith(".epub"):
-                    if low.endswith((".mobi", ".azw3", ".azw", ".pdf", ".fb2", ".cbz", ".cbr")):
+                    if low.endswith(OTHER_FORMATS):
                         unsupported += 1
+                        unsupported_files.append(rel)
                     continue
                 seen.add(rel)
                 try:
@@ -187,10 +194,12 @@ def scan(cfg: Config, limit: int | None = None) -> dict:
                         for sub, ext in (("tbk", "tbk"), ("thumbs", "565"), ("web", "jpg")):
                             (books_dir(cfg) / sub / f"{bid}.{ext}").unlink(missing_ok=True)
         idx["unsupported"] = unsupported
+        idx["unsupported_files"] = sorted(unsupported_files)
         idx["errors"] = {rel: v["error"] for rel, v in idx["files"].items() if v.get("error")}
         idx["scanned"] = _ts()
         _save_index(cfg, idx)
-        cat = publish_catalog(cfg, {"books": {k: v for k, v in idx["books"].items() if not v.get("gone")}})
+        cat = publish_catalog(cfg, {"books": {k: v for k, v in idx["books"].items()
+                                              if not v.get("gone") and not v.get("picture_book")}})
         _status.update(state="idle", finished=_ts(), count=cat["count"])
         try:
             loans.write_public(cfg)
@@ -207,9 +216,12 @@ def get_book(cfg: Config, bid: str) -> dict | None:
 
 def status(cfg: Config) -> dict:
     idx = load_index(cfg)
-    return {**_status, "count": len([b for b in idx["books"].values() if not b.get("gone")]),
+    return {**_status, "count": len([b for b in idx["books"].values() if not b.get("gone") and not b.get("picture_book")]),
             "scanned": idx.get("scanned"), "unsupported": idx.get("unsupported", 0),
             "errors": len(idx.get("errors", {})), "error_list": list((idx.get("errors") or {}).items())[:20],
+            "unsupported_list": (idx.get("unsupported_files") or [])[:100],
+            "picture_books": sorted(f'{b["title"]} — {b["author"]}' for b in idx["books"].values()
+                                    if b.get("picture_book") and not b.get("gone"))[:100],
             "library_dir": str(cfg.library_dir), "mounted": cfg.library_dir.is_dir()}
 
 

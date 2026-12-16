@@ -891,11 +891,12 @@ function renderReading() {
       <div class="d">${note}${b.minutes ? ` · ${b.minutes} min` : ""}${b.last_read ? ` · read ${fmtAgo(b.last_read)}` : ""}${fab}</div>
       <div class="bar"><i style="width:${pct}%"></i></div></div></div>`;
   }).join("") || `<div class="sub">Nothing borrowed yet. Pick a book in the Tama's Library.</div>`;
-  const errs = (lib.error_list || []);
-  $("rdErr").innerHTML = (errs.length || lib.unsupported)
-    ? `${lib.unsupported ? `${lib.unsupported} non-EPUB file${lib.unsupported > 1 ? "s" : ""} skipped (the Tama reads EPUB only). ` : ""}` +
-      (errs.length ? `${lib.errors} EPUB${lib.errors > 1 ? "s" : ""} couldn't be converted:<ul>${errs.map(([f, e]) => `<li>${esc(f)} — ${esc(e)}</li>`).join("")}</ul>` : "")
-    : "";
+  const errs = lib.error_list || [], other = lib.unsupported_list || [], pics = lib.picture_books || [];
+  const det = (n, label, items) => n ? `<details><summary>${n} ${label}</summary><ul>${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : "";
+  $("rdErr").innerHTML =
+    det(errs.length, `EPUB${errs.length > 1 ? "s" : ""} couldn't be converted`, errs.map(([f, e]) => `${f} — ${e}`)) +
+    det(lib.unsupported, `file${lib.unsupported > 1 ? "s" : ""} in another format (the Tama reads EPUB only)`, other) +
+    det(pics.length, `comic${pics.length > 1 ? "s" : ""} / picture book${pics.length > 1 ? "s" : ""} left out (mostly images)`, pics);
   $("fwOnOff").style.display = $("fwOff").style.display = fw.connected ? "" : "none";
   $("fwOnOff").textContent = fw.enabled ? "Turn off" : "Turn on";
   if (fw.last_error && !$("fwMsg").textContent) { $("fwMsg").className = "msg bad"; $("fwMsg").textContent = fw.last_error; }

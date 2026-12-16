@@ -16,7 +16,7 @@ TBK v1 (all integers little-endian):
   36      28    reserved (0)
   64      ...   meta JSON, then text, then cover
 
-meta JSON: {"id","title","author","authors":[...],"series","series_index","language","isbn",
+meta JSON: {"id","title","subtitle","full_title","author","authors":[...],"images","picture_book","series","series_index","language","isbn",
             "words","text_len","chapters":[{"title","start","len"}],"replaced_chars":N}
   chapter "start" is a byte offset into the text blob. Chapters are contiguous and cover the whole text.
 
@@ -50,6 +50,7 @@ from xml.etree import ElementTree as ET
 ITALIC, BOLD, HEADING, SCENE, QUOTE, IMAGE = "\x01", "\x02", "\x03", "\x04", "\x05", "\x07"
 COVER_W, COVER_H = 120, 180
 THUMB_W, THUMB_H = 60, 90
+CONVERTER = 2          # bump to re-convert the whole library after a converter change
 HEADER = struct.Struct("<4sHHIIIIIHHI28x")
 assert HEADER.size == 64
 
@@ -446,6 +447,32 @@ def book_id(text: str) -> str:
     return hashlib.sha1(core.encode("utf-8")).hexdigest()[:12]
 
 
+_TITLE_JUNK = re.compile(
+    r"\s*[\(\[](?:(?:ISBN[:\s]*)?97[89][\d-]{10,14}|[^()\[\]]*\b(?:classics?|edition|ed\.|anniversary|"
+    r"unabridged|illustrated|annotated|reprint|paperback|hardcover|ebook|e-book|kindle)\b[^()\[\]]*)[\)\]]\s*$", re.I)
+_SERIES_TAG = re.compile(r"\s*[\(\[]([^()\[\]]+?),?\s+(?:Book|Vol\.?|Volume|Part|No\.|#)\s*(\d+(?:\.\d+)?)[\)\]]\s*$", re.I)
+_SUB_JUNK = re.compile(r"^(?:a|the)\s+(?:novel|memoir|novella|thriller|romance|novel in stories)$", re.I)
+
+
+def tidy_title(title: str) -> tuple[str, str]:
+    """'Milk Fed (9781982142513)' -> ('Milk Fed', ''); 'Just Mercy: A Story of Justice' -> ('Just Mercy', 'A Story of Justice').
+    Strips ISBNs and edition tags; splits off a subtitle so list rows stay short."""
+    t = re.sub(r"\s+", " ", title or "").strip()
+    for _ in range(3):
+        t2 = _TITLE_JUNK.sub("", t)
+        if t2 == t:
+            break
+        t = t2
+    t = re.sub(r"\s+:\s*", ": ", t)
+    main, sub = t, ""
+    m = re.match(r"^(.{2,}?)(?::\s+| - | — )(.+)$", t)
+    if m and len(m.group(1)) >= 3:
+        main, sub = m.group(1).strip(), m.group(2).strip()
+    if _SUB_JUNK.match(sub):
+        sub = ""
+    return (main or title or "").strip(), sub
+
+
 def build_tbk(b: Book) -> tuple[bytes, dict, bytes | None]:
     """Returns (tbk bytes, meta dict, thumbnail rgb565 or None)."""
     parts, chapters, replaced, pos, words = [], [], 0, 0, 0
@@ -467,10 +494,21 @@ def build_tbk(b: Book) -> tuple[bytes, dict, bytes | None]:
             thumb = rgb565(b.cover, THUMB_W, THUMB_H)
         except Exception:
             cover = thumb = None
-    title, _ = fold_text(unicodedata.normalize("NFC", b.title))
+    full_title, _ = fold_text(unicodedata.normalize("NFC", b.title))
+    series, series_index = b.series, b.series_index
+    m = _SERIES_TAG.search(full_title)
+    if m:
+        full_title = full_title[:m.start()].rstrip()
+        if not series:
+            series, series_index = m.group(1).strip(), m.group(2)
+    title, subtitle = tidy_title(full_title)
     authors = [fold_text(unicodedata.normalize("NFC", a))[0] for a in b.authors]
-    meta = {"id": book_id(text.decode("utf-8")), "title": title, "author": ", ".join(authors), "authors": authors,
-            "series": b.series, "series_index": b.series_index, "language": b.language, "isbn": b.isbn,
+    images = sum(1 for _, paras in b.chapters for p in paras if p == IMAGE)
+    # comics / picture books: mostly images, so a text reader can't do them justice
+    picture_book = (images >= 5 and words < 1500) or (images >= 20 and words < images * 150)
+    meta = {"id": book_id(text.decode("utf-8")), "title": title, "subtitle": subtitle, "full_title": full_title,
+            "author": ", ".join(authors), "authors": authors, "images": images, "picture_book": picture_book,
+            "series": series, "series_index": series_index, "language": b.language, "isbn": b.isbn,
             "words": words, "text_len": len(text), "chapters": chapters, "replaced_chars": replaced}
     mj = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     meta_off = HEADER.size
