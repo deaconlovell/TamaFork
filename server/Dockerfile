@@ -1,5 +1,5 @@
 # Tama music sync: Spotify playlists -> 128 kbps MP3s + playlists + album art for the ESP32
-FROM python:3.12-slim
+FROM mirror.gcr.io/library/python:3.12-slim
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg ca-certificates tzdata \
