@@ -376,3 +376,94 @@ def test_unplaced_pictures_are_not_stored():
     chapters = [("", "<p>Copyright.</p><img src='pic.png'/>"), ("One", "<p>" + "Real text. " * 60 + "</p>")]
     tbk, meta, _ = ebook.convert(make_epub(chapters=chapters))
     assert ebook.read_pictures(tbk) == [] and meta["pictures"] == 0
+
+
+class FakeGrimmory:
+    """Just enough of Grimmory v3.6's API: login, refresh-on-401, books list, progress, reading sessions."""
+    def __init__(self, files):
+        self.files = files          # [(grimmory id, fileSubPath, fileName)]
+        self.calls, self.progress, self.sessions = [], [], []
+        self.token_ok = "t1"
+
+    def post(self, url, json=None, timeout=None):
+        return self.request("POST", url, json=json)
+
+    def request(self, method, url, headers=None, json=None, timeout=None):
+        path = url.split("6060", 1)[1]
+        self.calls.append((method, path))
+
+        class R:
+            def __init__(s, code, body=None): s.status_code, s._b = code, body
+            def json(s): return s._b
+        if path == "/api/v1/auth/login":
+            if json != {"username": "ber", "password": "pw"}:
+                return R(401)
+            return R(200, {"accessToken": self.token_ok, "refreshToken": "r", "expires": 0})
+        if (headers or {}).get("Authorization") != f"Bearer {self.token_ok}":
+            return R(401)
+        if path == "/api/v1/books":
+            return R(200, [{"id": gid, "title": "x", "primaryFile": {"fileName": name, "fileSubPath": sub,
+                                                                    "filePath": f"/books/{sub}/{name}"}}
+                           for gid, sub, name in self.files])
+        if path == "/api/v1/books/progress":
+            self.progress.append(json); return R(204)
+        if path == "/api/v1/reading-sessions":
+            self.sessions.append(json); return R(200)
+        return R(404)
+
+
+def test_grimmory_progress_and_sessions(cfg):
+    from tama_music import grimmory
+    (cfg.library_dir / "Ann Author" / "A Test Book").mkdir(parents=True)
+    (cfg.library_dir / "Ann Author" / "A Test Book" / "A Test Book.epub").write_bytes(make_epub())
+    library.scan(cfg)
+    bid = next(iter(library.load_index(cfg)["books"]))
+    fake = FakeGrimmory([(77, "Ann Author/A Test Book", "A Test Book.epub"), (78, "Other", "Other.epub")])
+    with pytest.raises(grimmory.GrimmoryError, match="didn't accept"):
+        grimmory.connect(cfg, "http://nas:6060", "ber", "wrong", session=fake)
+    st = grimmory.connect(cfg, "http://nas:6060/", "ber", "pw", session=fake)
+    assert st["matched"] == 1 and (cfg.config_dir / "grimmory.json").stat().st_mode & 0o777 == 0o600
+    assert "pw" not in json.dumps(grimmory.public_status(cfg))
+    loans.checkout(cfg, {"device": "tama", "id": bid, "have": []})
+    _, text, _ = ebook.read_tbk((cfg.public_dir / "books" / "tbk" / f"{bid}.tbk").read_bytes())
+    ch2 = text.encode().index(b"\x03Chapter Two")
+    sess = {"id": bid, "start": "2026-12-16 21:00:00", "end": "2026-12-16 21:30:00", "seconds": 1500,
+            "start_pos": 0, "end_pos": ch2 + 5, "start_percent": 0, "end_percent": 55}
+    loans.progress(cfg, {"device": "tama", "books": [{"id": bid, "position": ch2 + 5, "percent": 55}],
+                         "reading_sessions": [sess, sess]})                       # duplicate in one post
+    assert loans.load(cfg)["sessions"]["2026-12-16"][bid] == 25                  # minutes from the real session
+    client = grimmory.Client(cfg, fake)
+    r = grimmory.push_book(cfg, bid, client)
+    assert r == {"ok": True, "grimmory_id": 77, "sessions": 1, "progress": 55.0}
+    p = fake.progress[-1]
+    assert p["bookId"] == 77 and p["epubProgress"]["percentage"] == 55.0
+    assert p["epubProgress"]["href"] == "text/c1.xhtml" and p["epubProgress"]["cfi"].startswith("epubcfi(/6/")
+    s = fake.sessions[-1]
+    assert s["bookType"] == "EPUB" and s["durationSeconds"] == 1500 and s["progressDelta"] == 55.0
+    assert s["startTime"].endswith("Z") and s["endLocation"] == p["epubProgress"]["cfi"]
+    # nothing new: nothing re-sent; the same session posted again later isn't re-sent either
+    n = len(fake.calls)
+    loans.progress(cfg, {"device": "tama", "books": [{"id": bid, "position": ch2 + 5, "percent": 55}],
+                         "reading_sessions": [sess]})
+    assert grimmory.push_book(cfg, bid, client) == {"ok": True, "grimmory_id": 77, "sessions": 0}
+    assert all(c[1] not in ("/api/v1/books/progress", "/api/v1/reading-sessions") for c in fake.calls[n:])
+    # finishing marks it read, with a finished date; an expired token signs in again once
+    fake.token_ok = "t2"
+    loans.return_book(cfg, {"device": "tama", "id": bid, "position": len(text.encode()) - 3, "percent": 100,
+                            "finished": True})
+    grimmory.push_book(cfg, bid, client)
+    assert fake.progress[-1]["epubProgress"]["percentage"] == 100.0 and fake.progress[-1]["dateFinished"].endswith("Z")
+    assert len(fake.sessions) == 1
+    # a book Grimmory doesn't have is skipped, not an error
+    (cfg.library_dir / "loose.epub").write_bytes(make_epub(title="Loose", chapters=[("One", "<p>" + "Loose. " * 80 + "</p>")]))
+    library.scan(cfg)
+    other = next(k for k in library.load_index(cfg)["books"] if k != bid)
+    assert grimmory.push_book(cfg, other, client)["skipped"]
+
+
+def test_unlabelled_cover_page_becomes_the_cover():
+    chapters = [("", "<img src='p.png'/>"), ("One", "<p>" + "Real text. " * 60 + "</p>")]
+    tbk, meta, thumb = ebook.convert(make_epub(cover=False, chapters=chapters))
+    m, text, cover = ebook.read_tbk(tbk)
+    assert cover is not None and thumb is not None and meta["pictures"] == 0      # cover, not a picture page
+    assert text.startswith("\x03One")
