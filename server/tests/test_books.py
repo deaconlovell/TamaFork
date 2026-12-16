@@ -203,3 +203,26 @@ def test_real_epubs_if_available():
         tbk, meta, _ = ebook.convert(open(f, "rb").read())
         m, text, _ = ebook.read_tbk(tbk)
         assert len(m["chapters"]) > 20 and m["words"] > 50000
+
+
+def test_titles_series_and_picture_books(cfg):
+    assert ebook.tidy_title("Milk Fed (9781982142513)") == ("Milk Fed", "")
+    assert ebook.tidy_title("Beloved (Vintage Classics)") == ("Beloved", "")
+    assert ebook.tidy_title("The Lost Apothecary: A Novel") == ("The Lost Apothecary", "")
+    assert ebook.tidy_title("Just Mercy: A Story of Justice") == ("Just Mercy", "A Story of Justice")
+    assert ebook.tidy_title("Catch-22") == ("Catch-22", "")
+    _, meta, _ = ebook.convert(make_epub(title="Dune (Dune Chronicles, Book 1)", isbn="9780000000002"))
+    assert meta["title"] == "Dune" and meta["full_title"] == "Dune"
+    assert meta["series"] == "Tests"                      # the OPF's own series wins
+    comic = make_epub(title="A Comic", author="Artist",
+                      chapters=[(f"Page {i}", "<img src='p.png'/><p>Pow.</p>") for i in range(30)])
+    _, cm, _ = ebook.convert(comic)
+    assert cm["picture_book"] and cm["images"] == 30
+    (cfg.library_dir / "comic.epub").write_bytes(comic)
+    (cfg.library_dir / "novel.epub").write_bytes(make_epub())
+    (cfg.library_dir / "old.mobi").write_bytes(b"x")
+    library.scan(cfg)
+    st = library.status(cfg)
+    assert st["count"] == 1 and st["picture_books"] == ["A Comic — Artist"] and st["unsupported_list"] == ["old.mobi"]
+    tsv = (cfg.public_dir / "books" / "catalog.tsv").read_text().splitlines()
+    assert tsv[0].endswith("\tsubtitle") and len(tsv) == 2
