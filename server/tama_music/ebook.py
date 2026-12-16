@@ -53,7 +53,7 @@ PIC_W, PIC_H = 240, 320          # full-screen picture pages
 PIC_QUALITY = 85
 COVER_W, COVER_H = 120, 180
 THUMB_W, THUMB_H = 60, 90
-CONVERTER = 5          # bump to re-convert the whole library after a converter change
+CONVERTER = 6          # bump to re-convert the whole library after a converter change
 HEADER = struct.Struct("<4sHHIIIIIHHIIH22x")
 assert HEADER.size == 64
 PIC_ENTRY = struct.Struct("<IIHHIIHH")   # offset, len, w, h, side_offset, side_len, side_w, side_h (side = 0 if none)
@@ -484,6 +484,9 @@ def prepare_pictures(raw: list) -> list:
     from PIL import Image, ImageOps
     out = []
     for data in raw:
+        if data is None:                         # not placed anywhere in the text (e.g. folded front matter)
+            out.append(("drop", None))
+            continue
         try:
             im = Image.open(io.BytesIO(data))
             im = ImageOps.exif_transpose(im)
@@ -564,7 +567,8 @@ def tidy_title(title: str) -> tuple[str, str]:
 
 def build_tbk(b: Book) -> tuple[bytes, dict, bytes | None]:
     """Returns (tbk bytes, meta dict, thumbnail rgb565 or None)."""
-    prepared = prepare_pictures(b.images)
+    used = {int(p[1:]) for _, paras in b.chapters for p in paras if p.startswith(IMAGE) and p[1:].isdigit()}
+    prepared = prepare_pictures([d if i in used else None for i, d in enumerate(b.images)])
     pics: list[dict] = []
     renum: dict[int, str] = {}
     for i, (kind, entry) in enumerate(prepared):
