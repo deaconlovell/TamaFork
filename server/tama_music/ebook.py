@@ -50,7 +50,7 @@ from xml.etree import ElementTree as ET
 ITALIC, BOLD, HEADING, SCENE, QUOTE, IMAGE = "\x01", "\x02", "\x03", "\x04", "\x05", "\x07"
 COVER_W, COVER_H = 120, 180
 THUMB_W, THUMB_H = 60, 90
-CONVERTER = 2          # bump to re-convert the whole library after a converter change
+CONVERTER = 3          # bump to re-convert the whole library after a converter change
 HEADER = struct.Struct("<4sHHIIIIIHHI28x")
 assert HEADER.size == 64
 
@@ -243,6 +243,7 @@ class Book:
     isbn: str = ""
     series: str = ""
     series_index: str = ""
+    image_files: int = 0
     chapters: list = field(default_factory=list)     # [(title, [paragraphs])]
     cover: bytes | None = None                       # image file bytes
 
@@ -371,6 +372,7 @@ def read_epub(data: bytes) -> Book:
         manifest[it.get("id")] = {"path": posixpath.normpath(posixpath.join(opf_dir, unquote(href))),
                                   "rel": posixpath.normpath(unquote(href)),
                                   "type": it.get("media-type") or "", "props": it.get("properties")}
+    b.image_files = sum(1 for m in manifest.values() if m["type"].startswith("image/"))
     spine = opf.find("opf:spine", NS)
     if spine is None:
         raise EpubError("EPUB has no spine")
@@ -505,7 +507,8 @@ def build_tbk(b: Book) -> tuple[bytes, dict, bytes | None]:
     authors = [fold_text(unicodedata.normalize("NFC", a))[0] for a in b.authors]
     images = sum(1 for _, paras in b.chapters for p in paras if p == IMAGE)
     # comics / picture books: mostly images, so a text reader can't do them justice
-    picture_book = (images >= 5 and words < 1500) or (images >= 20 and words < images * 150)
+    pics = max(images, b.image_files - (1 if b.cover else 0))   # comics often use SVG pages, so count image files too
+    picture_book = (pics >= 5 and words < 1500) or (pics >= 20 and words < pics * 150)
     meta = {"id": book_id(text.decode("utf-8")), "title": title, "subtitle": subtitle, "full_title": full_title,
             "author": ", ".join(authors), "authors": authors, "images": images, "picture_book": picture_book,
             "series": series, "series_index": series_index, "language": b.language, "isbn": b.isbn,
