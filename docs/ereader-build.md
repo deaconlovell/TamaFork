@@ -19,8 +19,10 @@
   styling marks, and pictures sized for the screen.
 - **Pictures get their own page**, as big as the screen allows.
 - **Reading controls (Dec 16):** A = previous page, B = next page. The page is **saved automatically the moment it
-  shows**; there's no save button. **Clicking the dial opens the reader menu** (font, size, colours, dictionary,
-  highlighter, bookmark, …). **Dictionary** and **highlighter** pick words with the dial (§6.4, §6.5).
+  shows**; there's no save button. **Turning the dial moves a reading ruler** through the lines (or sentences) of the
+  page and flips the page at the end (§6.2a). **Clicking the dial opens the reader menu** (font, size, colours,
+  dictionary, highlighter, bookmark, …). **Dictionary** and **highlighter** pick words with the dial (§6.4, §6.5).
+- Fonts and colour themes have presets **plus a Custom option** Ber can set to anything (§5).
 - **Reading counts toward the Focus habit.** **Finishing a book earns coins.**
 - Fable: the server can mark books *Currently reading* / *Finished* (experimental). Reading % can't be sent (§10).
 
@@ -51,7 +53,7 @@ anything if no token is configured there).
 | `books/thumbs/<id>.565` | 60×90 RGB565 little-endian, raw (10,800 bytes). Missing if the book has no cover: draw a placeholder (title on a coloured block). |
 | `books/tbk/<id>.tbk` | The book (§4). Download it only after a successful checkout. |
 | `books/dict/dict.json` | `{"file":"en.tdx","size","crc32","edition":"2025","build","keys","entries","source","license"}` |
-| `books/dict/en.tdx` | The offline dictionary (§6.6), ~17 MB. |
+| `books/dict/en.tdx` | The offline dictionary (§6.4), ~19 MB. |
 
 - `id` = 12 lowercase hex chars, from the book's own words. Re-tagging the file, renaming it, or a converter change that
   only moves pictures or formatting doesn't change it.
@@ -120,18 +122,31 @@ The server folds everything to this set (anything else becomes `?`, which is rar
 Basic Latin U+0020–007E, Latin-1 U+00A0–00FF, Latin Extended-A U+0100–017F, U+2010–2027 (dashes, curly quotes,
 bullet, ellipsis), U+2030–203A (‰, primes, ‹ ›), € U+20AC, ™ U+2122. That's ~420 glyphs.
 
-- **Typefaces [TBD]:** **Literata** (serif, made for long-form reading) and **Atkinson Hyperlegible** (sans, very
-  clear at small sizes). Both SIL OFL. 4 styles each: Regular, Italic, Bold, Bold Italic.
-- **Sizes [TBD]:** 5 steps, e.g. 14 / 16 / 18 / 21 / 24 px. Default 18.
+- **Typefaces:** **Literata** (serif, made for long-form reading) and **Atkinson Hyperlegible** (sans, very clear at
+  small sizes). Both SIL OFL. 4 styles each: Regular, Italic, Bold, Bold Italic.
+- **Custom typeface:** any font Ber likes. `tools/fontgen` takes a TTF/OTF (one file per style; a missing italic/bold
+  falls back to slanting/emboldening Regular) and writes a font set to the SD card under
+  `/books/fonts/custom/<name>/`. Every set found there appears in Font after the presets. The font's licence is Ber's
+  business; fontgen just prints it.
+- **Sizes:** 5 steps, e.g. 14 / 16 / 18 / 21 / 24 px, default 18; **Custom** = any whole pixel size 10–40 (fontgen
+  renders it on demand for custom sizes, or ships a wider set of sizes **[TBD]**).
 - Write a desktop tool `tools/fontgen/` (Python + freetype-py) that renders these glyphs to a simple binary font:
   4-bit antialiased bitmaps, per-glyph advance/offset/size, a codepoint → glyph lookup, and kerning pairs (optional).
   Output to the SD card at `/books/fonts/<face>-<style>-<size>.tfn`. ~40–80 KB per style per size, ~2 MB total.
   Load the current face and size (4 styles) into PSRAM when the reader opens.
 - Draw text antialiased against the page background (blend with a 16-step lookup per colour theme). Put the OFL
   licence files in the repo.
-- **Colour themes [TBD]:** Day (near-black on warm white), Sepia (brown on cream), Night (light grey on black),
-  Low light (dim amber on black, for bed). Each theme also defines the highlight tint, the word-cursor colour and the
-  picture-page background (black for Night/Low light, the paper colour otherwise).
+- **Colour themes:** Day (near-black on warm white), Sepia (brown on cream), Night (light grey on black), Low light
+  (dim amber on black, for bed), and **Custom**. Each theme defines 6 colours: **text, background, highlight tint,
+  ruler tint, word cursor, picture-page background** (black for Night/Low light, the paper colour otherwise).
+- **Custom theme:** Colours → Custom → pick any of the 6 colours. The colour editor shows a swatch and the RGB values;
+  rotate changes the selected channel (R 0–31, G 0–63, B 0–31 for RGB565), click moves to the next channel, a long
+  click saves; a row of 16 quick swatches comes first for speed. A live preview line shows text on the background with
+  a highlighted word. Starting point = the theme that was active. Stored in `/books/state.json` (§11).
+- **Custom layout** (Settings → Books → Layout, also in the reader menu under Size): side margins 0–24 px, line spacing
+  1.0–1.8, paragraph indent on/off, space between paragraphs on/off, justified text on/off **[TBD: justification
+  is optional for v1]**. Each change rebuilds the page index for that layout (the index file name includes a short hash
+  of face + size + layout).
 
 ## 6. Reader
 
@@ -155,8 +170,8 @@ offset is the next page's start. Previous page is the hard part. Suggested appro
 |---|---|
 | **B** | **Next page** |
 | **A** | **Previous page** (on the first page: nothing) |
+| **Rotate CW / CCW** | **Reading ruler** forward / back through the lines or sentences (§6.2a); flips the page at the ends |
 | **Click** | **Reader menu** (§6.3) |
-| Rotate CW / CCW | Also next / previous page **[TBD: or nothing, to avoid accidental turns]** |
 | Hold + rotate CCW | Close the book, back to My Books (the zoom-out gesture) |
 
 - In the reader, **B is not the global shortcut** and **A is not "back"**; they only turn pages (SPEC §4.3 override).
@@ -166,6 +181,24 @@ offset is the next page's start. Previous page is the hard part. Suggested appro
 - Screen timeout: while in the reader, use **3 min** instead of the normal setting **[TBD]**.
 - Reaching the **last page** shows an end card: "The End · You finished *Title*!" plus the coin reward if earned (§8),
   then marks the book finished.
+
+### 6.2a Reading ruler
+- A page opens with **no ruler**. The first CW detent puts the ruler on the **first** line (or sentence) of the page;
+  each further CW detent moves it to the next one, CCW to the previous one.
+- **Lines mode:** the ruler is a tinted band (theme ruler colour) behind one whole text line.
+  **Sentences mode:** the tint covers exactly the words of one sentence, across as many lines as it takes; a sentence
+  that started on the previous page counts as the first sentence here (only its part on this page is tinted).
+- **One more CW detent on the last line/sentence flips to the next page** with the ruler on its first line/sentence.
+  CCW on the first one flips to the previous page with the ruler on its **last** line/sentence. (A picture page in
+  between: the ruler skips it on its own detent, i.e. one detent shows the picture page, the next lands on the first
+  line after it.)
+- **A / B** page turns clear the ruler (the new page opens without one). Opening the menu, dictionary or highlighter
+  keeps the ruler where it was and it's back when you return.
+- Setting: **Settings → Books → Reading ruler: Lines / Sentences** (default Lines), also in the reader menu.
+- Sentences: split at `. ! ? …` (and those followed by a closing quote or bracket) followed by a space and the next
+  word, or at a paragraph end. Don't split after common abbreviations (Mr. Mrs. Ms. Dr. St. Mt. vs. etc. e.g. i.e.
+  a.m. p.m. No.) or a single capital letter + period (initials). Headings count as one sentence.
+- The ruler position isn't saved; autosave stays the page start. Ruler moves count as reading activity for Focus (§8).
 
 ### 6.2 Pictures
 - A picture paragraph (`0x07` + number) **always starts a new page**: the text before it ends its page early.
@@ -184,12 +217,13 @@ A list over the page (rotate to move, click to choose, A = close the menu):
 | **Dictionary** | Start word picking for the dictionary (§6.4) |
 | **Highlighter** | Start word picking for a highlight (§6.5) |
 | **Bookmark this page** / **Remove bookmark** | Toggles a bookmark on the current page (toast: "Bookmarked") |
+| **Reading ruler: Lines / Sentences** | Switches the ruler mode (same as the setting) |
 | **Bookmarks & highlights** | One list, in book order: bookmarks (chapter + %) and highlights (first words). Click = jump there. Long click = delete (confirm). |
 | **Chapters** | List; click to jump |
 | **Go to %** | Number picker, 1% steps |
-| **Font** | Literata / Atkinson Hyperlegible |
-| **Size** | Number picker over the size steps, with a live preview line |
-| **Colours** | Day / Sepia / Night / Low light |
+| **Font** | Literata / Atkinson Hyperlegible / any custom font sets on the card |
+| **Size** | The size steps + Custom (any size), and Layout (margins, spacing…), with a live preview line |
+| **Colours** | Day / Sepia / Night / Low light / Custom (edit the 6 colours) |
 | **Book info** | Title, author, words, %, time read, highlights count |
 | **Return this book** | The return flow (§7.2) |
 | **Close book** | Back to My Books |
@@ -197,8 +231,8 @@ A list over the page (rotate to move, click to choose, A = close the menu):
 Font, size and colours apply to every book (Settings → Books holds the same values).
 
 ### 6.4 Dictionary
-1. Menu → **Dictionary**. The page stays; a **word cursor** (theme cursor colour box) appears on the first word of the
-   page **[TBD: or the word nearest the middle]**.
+1. Menu → **Dictionary**. The page stays; a **word cursor** (theme cursor colour box) appears on the **first word of
+   the page**.
 2. **Rotate** moves the cursor one word at a time. Past the last word it turns to the next page; before the first word,
    to the previous page. A word = a run of letters, digits, apostrophes and inner hyphens; punctuation is skipped.
 3. **Click** looks the word up and opens the **entry** full screen.
@@ -208,7 +242,7 @@ Font, size and colours apply to every book (Settings → Books holds the same va
    - No entry: a toast "No entry for 'xyz'" and stay in word picking.
 4. **A** while picking words = back to normal reading.
 
-**Dictionary file:** `/books/dict/en.tdx` (TDX v1, ~17 MB, from Open English WordNet 2025, CC BY 4.0; credit it on
+**Dictionary file:** `/books/dict/en.tdx` (TDX v1, ~19 MB, from Open English WordNet 2025, CC BY 4.0; credit it on
 the About screen). Layout:
 
 | Offset | Size | Field |
@@ -223,9 +257,24 @@ the About screen). Layout:
 | 32 | … | meta JSON, key records, offsets table, entries |
 
 - Key record: the key (UTF-8, lower case, NUL-terminated), `u8 n`, then `n × u32` entry offsets (from `entries_off`).
-- Entry: `u32 length`, then text in **the same codes as a book** (so the reader's layout engine draws it):
-  `0x03` headword line, `0x02noun0x02` part-of-speech line, `1. definition`, `0x01example0x01` in italics,
-  `Also: synonyms`. Show all entries a key points to, in order.
+- Entry: `u32 length`, then text in **the same codes as a book** (so the reader's layout engine draws it): a `0x03`
+  headword line, then for each part of speech (commonest first) a `0x02noun0x02` line and its numbered meanings, each
+  followed by up to 2 example sentences in italics (`0x01…0x01`) and a `Synonyms: …` line for that meaning. Show all
+  entries a key points to, in order. Example (`melancholy`):
+  ```
+  melancholy
+  noun
+  1. a feeling of thoughtful sadness
+  2. a constitutional tendency to be gloomy and depressed
+  3. a humor that was once believed to be secreted by the kidneys or spleen and to cause sadness and melancholy
+  Synonyms: black bile
+  adjective
+  1. characterized by or causing or expressing sadness
+  growing more melancholy every hour            (italic)
+  her melancholic smile                          (italic)
+  Synonyms: melancholic
+  2. grave or even gloomy in character …
+  ```
 - Keys include inflected forms (running → run, mice → mouse, cried → cry, happier → happy) and common contractions
   (didn't → do). 203,525 keys, 74,441 entries.
 - **Lookup:** lower-case the word, turn ’ into ', strip surrounding punctuation and a trailing `'s`; binary search the
@@ -234,7 +283,7 @@ the About screen). Layout:
   the next sync (or copy books/dict/en.tdx to the card)".
 
 ### 6.5 Highlighter
-1. Menu → **Highlighter**. The word cursor appears as in §6.4.
+1. Menu → **Highlighter**. The word cursor appears on the first word of the page, as in §6.4.
 2. **Rotate** to the first word, **click** to set the start.
 3. **Rotate** to extend (the selection is drawn live and can run onto following pages; rotating back before the start
    word does nothing), **click** to save. Toast: "Highlighted".
@@ -288,8 +337,8 @@ Borrow ─► slots free? ── yes ──────────────�
 ## 8. Focus minutes and coins
 
 **Focus (HABIT_FOCUS):** reading time adds to `todayCount` minutes, like the Focus Timer.
-- Count time only while the reader is open and active: the time between inputs (page turns, dictionary, highlighter,
-  menu), with each gap **capped at 3 min** (idle cutoff). Accumulate seconds; add whole minutes to Focus as they
+- Count time only while the reader is open and active: the time between inputs (page turns, ruler moves, dictionary,
+  highlighter, menu), with each gap **capped at 3 min** (idle cutoff). Accumulate seconds; add whole minutes to Focus as they
   complete (so a 90 s read doesn't round to 0 over several sessions).
 - Log each day's reading minutes per book in `/books/sessions.json` for the server (§9).
 - Today's total shows on the Focus Timer screen as "Today's sessions: 45 min total (incl. 20 min reading)" **[TBD]**.
@@ -329,7 +378,7 @@ All responses are JSON. Errors: HTTP 400 `{"error":"human-readable message"}` (s
 3. GET `books/catalog.json`. If `version` changed: download `catalog.tsv` to `.part`, rename; then fetch thumbnails
    for ids that are new, and delete thumbnails for ids that are gone.
 4. GET `books/dict/dict.json`. If the local copy's `crc32` differs or there is none: download `en.tdx` to `.part`
-   (Range resume across nights; ~17 MB, so only while charging **[TBD]**), check size and CRC, rename.
+   (Range resume across nights; ~19 MB, so only while charging **[TBD]**), check size and CRC, rename.
 5. Show nothing unless something changed ("12 new books in the library").
 Browse also offers **Refresh catalog** in its menu for when Ber wants new arrivals now.
 
@@ -350,16 +399,19 @@ Browse also offers **Refresh catalog** in its menu for when Ber wants new arriva
 /books/thumbs/<id>.565           60×90 thumbnails
 /books/lib/<id>.tbk              borrowed books (at most N)
 /books/lib/<id>.notes.json       {"highlights":[…],"bookmarks":[…]} for that book
-/books/lib/<id>.pg<face><size>   page-start index per face and size (cache, safe to delete)
+/books/lib/<id>.pg<hash>         page-start index per face + size + layout (cache, safe to delete)
 /books/fonts/*.tfn               reader fonts (from tools/fontgen)
 /books/dict/en.tdx, dict.json    offline dictionary
-/books/state.json                {"max":3,"face":0,"size":18,"theme":0,"sideways":true,
+/books/fonts/custom/<name>/      custom font sets from tools/fontgen
+/books/state.json                {"max":3,"face":"literata","size":18,"theme":"day","ruler":"lines","sideways":true,
+                                  "custom_theme":{"text","bg","highlight","ruler","cursor","picture_bg"} (RGB565),
+                                  "layout":{"margin":10,"line_spacing":1.3,"indent":true,"para_space":false,"justify":false},
                                   "books":{id:{"position","anchor","percent","finished","last_read","seconds_read"}}}
 /books/sessions.json             unsent {date:{id:minutes}}
 /books/rewarded.txt              book ids that already paid coins, one per line
 ```
 Settings → **Books** (new row in §14.8): **Max books on the Tama** (1–10, default 3), **Font**, **Size**, **Colours**,
-**Turn wide pictures sideways** (on), **Reading counts toward Focus** (on), **Dictionary** (status: downloaded /
+**Layout**, **Reading ruler** (Lines / Sentences), **Turn wide pictures sideways** (on), **Reading counts toward Focus** (on), **Dictionary** (status: downloaded /
 not yet, size). The server and token come from Music Sync. Settings → Storage shows the book count.
 
 ## 12. Data model additions (§22)
@@ -377,11 +429,16 @@ struct BookSlot {             // mirrors /books/state.json; current book's posit
 };
 struct Highlight { uint32_t start, end; uint32_t createdTs; /* text kept in the notes file */ };
 struct Bookmark  { uint32_t pos; char anchor[33]; uint32_t createdTs; };
+struct ThemeColors { uint16_t text, bg, highlight, ruler, cursor, pictureBg; };   // RGB565
+struct Layout { uint8_t margin = 10; uint8_t lineSpacing10 = 13; bool indent = true, paraSpace = false, justify = false; };
+enum RulerMode : uint8_t { RULER_LINES, RULER_SENTENCES };
 struct BookSettings {
-  uint8_t maxBooks = 3; uint8_t face = 0; uint8_t size = 18; uint8_t theme = 0;
+  uint8_t maxBooks = 3; char face[24] = "literata"; uint8_t size = 18; uint8_t theme = 0;   // theme 4 = custom
+  ThemeColors custom; Layout layout; RulerMode ruler = RULER_LINES;
   bool sidewaysPictures = true; bool countsAsFocus = true;
 };
-enum ReaderMode : uint8_t { READ, MENU, DICT_PICK, DICT_ENTRY, HL_PICK_START, HL_PICK_END };
+enum ReaderMode : uint8_t { READ, MENU, DICT_PICK, DICT_ENTRY, HL_PICK_START, HL_PICK_END, COLOR_EDIT };
+// READ also carries int16_t rulerIndex = -1 (none) for the current page
 ```
 
 ## 13. Build order (inside phase 9)
@@ -391,12 +448,13 @@ enum ReaderMode : uint8_t { READ, MENU, DICT_PICK, DICT_ENTRY, HL_PICK_START, HL
    with a real `.tbk` from the server (`http://192.168.4.64:8484/books/tbk/<id>.tbk`).
 3. Layout engine and pagination (forward first, then the page-index cache), picture pages, then the reader screen,
    A/B paging and autosave.
-4. Reader menu: font, size, colours, chapters, Go to %, bookmarks.
-5. Word cursor, then the dictionary (TDX lookup + entry view), then the highlighter.
-6. My Books and the reader wired to `/books/state.json` and the notes files.
-7. Browse (catalog stream, sort, letter jump, search), detail.
-8. Wi-Fi checkout / return / trade flow with error handling.
-9. Focus minutes and the finish reward.
-10. Nightly sync additions (progress with notes, catalog, dictionary).
+4. Reading ruler (lines, then sentences).
+5. Reader menu: font, size, colours (incl. Custom theme editor and layout), chapters, Go to %, bookmarks.
+6. Word cursor, then the dictionary (TDX lookup + entry view), then the highlighter.
+7. My Books and the reader wired to `/books/state.json` and the notes files.
+8. Browse (catalog stream, sort, letter jump, search), detail.
+9. Wi-Fi checkout / return / trade flow with error handling.
+10. Focus minutes and the finish reward.
+11. Nightly sync additions (progress with notes, catalog, dictionary).
 
 Test against the emulator first (§0): add a mode that reads `.tbk` files, the catalog and `en.tdx` from a local folder.
