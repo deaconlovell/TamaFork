@@ -96,6 +96,10 @@ The Tama borrows books from the Grimmory library folder (`/mnt/DataTank/books/li
   re-converted) and come back on the next checkout. The dashboard lists highlights per book.
 - **Dictionary:** on first start the server downloads Open English WordNet 2025 (CC BY 4.0, ~11 MB, from the project's
   GitHub release) and builds `public/books/dict/en.tdx` (~17 MB, ~200k word forms). The Tama fetches it during a sync.
+- **Grimmory sync (experimental):** On the Tama → Grimmory sync takes Grimmory's address and your Grimmory login
+  (stored in `config/grimmory.json`, mode 600). The Tama's reading progress and reading sessions are then sent to the
+  matching Grimmory book (matched by file path), so they show in Grimmory's progress and reading stats. Uses the API
+  Grimmory's own web app uses (v3.6); highlights and bookmarks aren't sent.
 - Format and device side: `docs/ereader-build.md`.
 
 | Task | How (in the sync container's Shell) |
