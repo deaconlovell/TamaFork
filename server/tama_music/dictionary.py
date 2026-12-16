@@ -17,7 +17,7 @@ TDX v1 (all integers little-endian):
 
 Key record:   key (UTF-8, lower case, NUL-terminated) , u8 n , n x u32 entry offset (from entries_off)
 Entry:        u32 length, then text in the same codes as a TBK book (so the reader's layout engine shows it):
-              "\x03lemma\n" , "\x02noun\x02\n" (part of speech) , "1. definition\n" , "\x01example\x01\n" , "Also: x, y\n"
+              "\x03lemma\n" , "\x02noun\x02\n" (part of speech) , "1. definition\n" , "\x01example\x01\n" (up to 2) , "Synonyms: x, y\n" (per meaning)
 Keys are every single-word lemma plus its forms: irregular ones from WordNet and generated regular endings
 (-s/-es/-ies, -ed/-ing with e-drop and consonant doubling, -er/-est). Extra non-words are harmless.
 
@@ -47,7 +47,7 @@ log = logging.getLogger("tama_music")
 
 SOURCE_URL = "https://github.com/globalwordnet/english-wordnet/releases/download/2025-edition/english-wordnet-2025.xml.gz"
 EDITION = "2025"
-BUILD_VERSION = 1            # bump when the file layout or entry formatting changes
+BUILD_VERSION = 2            # bump when the file layout or entry formatting changes
 HEADER = struct.Struct("<4sHHIIIIII")
 assert HEADER.size == 32
 POS_NAMES = {"n": "noun", "v": "verb", "a": "adjective", "s": "adjective", "r": "adverb"}
@@ -167,22 +167,24 @@ def _entry_text(lemma_lc: str, variants: list, synsets: dict, names: dict) -> st
                 lst.append(sid)
     for p, sids in sorted(by_pos.items(), key=lambda kv: -len(kv[1])):    # the commonest use first
         lines.append(ebook.BOLD + p + ebook.BOLD)
-        also = []
-        for i, sid in enumerate(sids[:MAX_SENSES], 1):
+        n = 0
+        for sid in sids[:MAX_SENSES]:
             definition, examples, members = synsets.get(sid, ("", [], []))
             if not definition:
                 continue
-            lines.append(f"{i}. {definition}")
-            for ex in examples[:1]:
+            n += 1
+            lines.append(f"{n}. {definition}")
+            for ex in examples[:2]:                       # used in a sentence
                 lines.append(f"{ebook.ITALIC}{ex}{ebook.ITALIC}")
+            syn = []                                       # other words with this same meaning (as on en-word.net)
             for m in members:
-                n = names.get(m, "")
-                if n and n.lower() != lemma_lc and n not in also:
-                    also.append(n)
+                w = names.get(m, "")
+                if w and w.lower() != lemma_lc and w not in syn:
+                    syn.append(w)
+            if syn:
+                lines.append("Synonyms: " + ", ".join(syn[:8]))
         if len(sids) > MAX_SENSES:
             lines.append(f"(+{len(sids) - MAX_SENSES} more)")
-        if also:
-            lines.append("Also: " + ", ".join(also[:8]))
     return ebook.fold_text("\n".join(lines) + "\n")[0]
 
 
