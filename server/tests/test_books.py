@@ -350,3 +350,22 @@ def test_illustrated_books_stay_in():
     chapters = [(f"Plate {i}", "<img src='p.png'/><p>" + "Words about the picture. " * 30 + "</p>") for i in range(40)]
     _, meta, _ = ebook.convert(make_epub(title="Ways of Looking", chapters=chapters))
     assert not meta["picture_book"] and meta["images"] == 40
+
+
+def test_converter_update_leaves_no_duplicates(cfg, monkeypatch):
+    (cfg.library_dir / "a.epub").write_bytes(make_epub())
+    library.scan(cfg)
+    first = library.load_index(cfg)["books"]
+    (bid, b), = first.items()
+    # pretend an older converter made a different id for the same file
+    idx = library.load_index(cfg)
+    idx["books"] = {"oldid0000000": {**b, "id": "oldid0000000", "added": "2026-01-01 00:00:00"}}
+    idx["files"]["a.epub"]["id"] = "oldid0000000"
+    idx["converter"] = 0
+    library._save_index(cfg, idx)
+    (cfg.public_dir / "books" / "tbk" / "oldid0000000.tbk").write_bytes(b"x")
+    library.scan(cfg)
+    books = library.load_index(cfg)["books"]
+    assert list(books) == [bid] and books[bid]["added"].startswith("2026-01-01")
+    assert not (cfg.public_dir / "books" / "tbk" / "oldid0000000.tbk").exists()
+    assert json.loads((cfg.public_dir / "books" / "catalog.json").read_text())["count"] == 1
