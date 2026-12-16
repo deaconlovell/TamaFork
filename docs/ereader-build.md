@@ -40,7 +40,7 @@ anything if no token is configured there).
 | Path | What |
 |---|---|
 | `books/catalog.json` | `{"schema":1,"version":N,"generated":"…","count":N,"sha1":"…","file":"catalog.tsv"}`. `version` only goes up when the catalog content changes. |
-| `books/catalog.tsv` | UTF-8, tab-separated, one book per line, first line is a `#` header: `#id title author series series_index words size added`. **Sorted by title**, ignoring a leading The/A/An. `size` = .tbk bytes; `added` = `YYYY-MM-DD`. Text fields never contain tabs or newlines and use only the device charset (§5). |
+| `books/catalog.tsv` | UTF-8, tab-separated, one book per line, first line is a `#` header: `#id title author series series_index words size added subtitle`. **Sorted by title**, ignoring a leading The/A/An. `title` is short (ISBNs, edition tags like "(Vintage Classics)" and series tags are removed; the subtitle is split off). `size` = .tbk bytes; `added` = `YYYY-MM-DD`. Ignore extra columns added later. Comics and picture books (mostly images) are left out. Text fields never contain tabs or newlines and use only the device charset (§5). |
 | `books/thumbs/<id>.565` | 60×90 RGB565 little-endian, raw (10,800 bytes). Missing if the book has no cover: draw a placeholder (title on a coloured block). |
 | `books/tbk/<id>.tbk` | The book (§4). Download it only after a successful checkout. |
 
@@ -69,8 +69,8 @@ All integers little-endian.
 
 **Meta JSON** (compact, typically 2–15 KB):
 ```json
-{"id":"e7b366733d5f","title":"The Brothers Karamazov","author":"Fyodor Dostoevsky","authors":["Fyodor Dostoevsky"],
- "series":"","series_index":"","language":"en","isbn":"","words":358990,"text_len":1936102,
+{"id":"e7b366733d5f","title":"The Brothers Karamazov","subtitle":"","full_title":"The Brothers Karamazov","author":"Fyodor Dostoevsky","authors":["Fyodor Dostoevsky"],
+ "images":0,"picture_book":false,"series":"","series_index":"","language":"en","isbn":"","words":358990,"text_len":1936102,
  "chapters":[{"title":"Book I","start":0,"len":15234}, …],"replaced_chars":0}
 ```
 Chapters are contiguous and cover the whole text: `start` is a byte offset into the text blob.
