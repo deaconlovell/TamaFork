@@ -45,6 +45,8 @@ class Config:
     # Default location: config/youtube_cookies.txt (uploaded from the dashboard).
     cookies_env: str = field(default_factory=lambda: os.environ.get("YT_COOKIES_FILE", ""))
     api_port: int = field(default_factory=lambda: int(os.environ.get("API_PORT", "8485")))
+    # EPUB library to lend to the Tama (Grimmory's book folder, mounted read-only)
+    library_dir: Path = field(default_factory=lambda: Path(os.environ.get("LIBRARY_DIR", "/books")))
 
     @property
     def cookies_path(self) -> Path:

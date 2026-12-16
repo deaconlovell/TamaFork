@@ -335,6 +335,23 @@ def action_books(cfg: Config, what: str, body: dict) -> dict:
         fable.write_public(cfg)
         fable.check_soon()
         return {"ok": True, "lists": ids}
+    if what == "library_rescan":
+        from . import library
+        library.scan_soon()
+        return {"ok": True}
+    if what in ("fable_connect", "fable_enable", "fable_disconnect"):
+        from . import fable_write, loans
+        try:
+            if what == "fable_connect":
+                fable_write.connect(cfg, str(body.get("cookie", "")))
+            elif what == "fable_enable":
+                fable_write.set_enabled(cfg, bool(body.get("on")))
+            else:
+                fable_write.disconnect(cfg)
+        except fable_write.FableWriteError as e:
+            raise BadRequest(str(e))
+        loans.write_public(cfg)
+        return {"ok": True, "fable": fable_write.public_status(cfg)}
     if what == "shelfarr_connect":
         from . import shelfarr
         try:
@@ -375,6 +392,14 @@ def action_books(cfg: Config, what: str, body: dict) -> dict:
         except shelfarr.ShelfarrError as e:
             raise BadRequest(str(e))
     raise BadRequest("unknown books action")
+
+
+def tama_token(cfg: Config) -> str:
+    """Optional shared secret for the Tama's book API (config/tama.json {"token": "..."}); empty = open on the LAN."""
+    try:
+        return str(json.loads((cfg.config_dir / "tama.json").read_text()).get("token") or "")
+    except Exception:
+        return ""
 
 
 # ---------- HTTP ----------
@@ -428,6 +453,21 @@ def make_handler(cfg: Config):
                     return self._send(200, action_retry(cfg, st, body.get("id")))
                 if path == "/api/skip":
                     return self._send(200, action_skip(cfg, st, body.get("id")))
+                if path.startswith("/api/tama/books/"):
+                    from . import loans
+                    want = tama_token(cfg)
+                    if want and self.headers.get("X-Tama-Token") != want:
+                        return self._send(401, {"error": "wrong or missing X-Tama-Token"})
+                    fn = {"status": loans.status, "checkout": loans.checkout, "return": loans.return_book,
+                          "progress": loans.progress}.get(path.rsplit("/", 1)[1])
+                    if not fn:
+                        return self._send(404, {"error": "not found"})
+                    try:
+                        res = fn(cfg, body)
+                    except loans.LoanError as e:
+                        raise BadRequest(str(e))
+                    loans.write_public(cfg)
+                    return self._send(200, res)
                 if path == "/api/sync":
                     from . import sync as _sync
                     if _sync.is_running(cfg):

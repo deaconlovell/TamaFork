@@ -171,6 +171,13 @@
     border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 13px; }
   .shelfform label { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
   .shelfform .hint { flex-basis: 100%; font-size: 12px; color: var(--dim); }
+  .reading { margin-top: 16px; }
+  .rstats { display: flex; gap: 22px; flex-wrap: wrap; margin: 8px 0 4px; color: var(--muted); font-size: 13px; }
+  .rstats b { color: var(--text); font-size: 18px; display: block; }
+  .bar { height: 5px; border-radius: 3px; background: var(--panel2); margin-top: 5px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--leaf); }
+  .lerr { font-size: 12px; color: var(--dim); margin-top: 8px; }
+  .lerr li { margin: 2px 0; }
   .bk { position: relative; }
   .rq { position: absolute; right: 6px; bottom: 6px; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px;
     border: 1px solid var(--line); background: var(--panel); color: var(--muted); }
@@ -325,7 +332,32 @@
     <div class="more"><button id="bkMore" style="display:none">Show more</button></div>
   </section>
 
-  <footer>Updates every few seconds · files: <a href="manifest.json">manifest.json</a> · <a href="tracks.tsv">tracks.tsv</a> · <a href="playlists/">playlists/</a> · <a href="status.json">status.json</a> · <a href="problems.json">problems.json</a> · <a href="books.json">books.json</a></footer>
+  <section class="card reading" id="reading">
+    <div class="books-head">
+      <h2>On the Tama <span class="count" id="rdCount"></span></h2>
+      <div class="btns">
+        <button id="rdRescan">Rescan library</button>
+        <button id="fwToggle">Fable status link</button>
+      </div>
+    </div>
+    <div class="sub" id="rdSub">Waiting for the library scan…</div>
+    <div class="rstats" id="rdStats"></div>
+    <div class="shelfform" id="fwForm">
+      <textarea id="fwCookie" rows="3" style="flex:1;min-width:260px" placeholder="Paste a cookies.txt export for fable.co (signed in)"></textarea>
+      <button class="primary" id="fwSave">Save &amp; test</button>
+      <button id="fwOnOff" style="display:none">Turn off</button>
+      <button id="fwOff" style="display:none">Disconnect</button>
+      <span class="msg" id="fwMsg"></span>
+      <div class="hint"><b>Experimental.</b> When you borrow a book on the Tama, it's marked <b>Currently reading</b> on Fable, and
+        <b>Finished</b> when you finish it (which also takes it off Want to Read). Only books on a Fable list you watch are matched.
+        Fable has no public API, so this uses your signed-in session and may stop working if Fable changes its site.
+        Reading % can't be sent: Fable's website has no way to set it. The cookie is stored on the NAS and never shown again.</div>
+    </div>
+    <div class="bgrid" id="rdGrid"></div>
+    <div class="lerr" id="rdErr"></div>
+  </section>
+
+  <footer>Updates every few seconds · files: <a href="manifest.json">manifest.json</a> · <a href="tracks.tsv">tracks.tsv</a> · <a href="playlists/">playlists/</a> · <a href="status.json">status.json</a> · <a href="problems.json">problems.json</a> · <a href="books.json">books.json</a> · <a href="reading.json">reading.json</a> · <a href="books/catalog.tsv">catalog.tsv</a></footer>
 </div>
 
 <script>
@@ -832,6 +864,63 @@ $("bkCheck").addEventListener("click", async () => {
   setTimeout(() => { tickBooks(); b.disabled = false; b.textContent = "Check now"; }, 6000);
 });
 
+let reading = null;
+function renderReading() {
+  const r = reading; if (!r) return;
+  const lib = r.library || {}, fw = r.fable || {};
+  const out = (r.books || []).filter(b => b.state === "out");
+  $("rdCount").textContent = out.length ? `${out.length} borrowed` : "";
+  let sub;
+  if (lib.mounted === false) sub = `The book folder isn't mounted in Tama Helper (${esc(lib.library_dir)}). Add it to the app's storage.`;
+  else if (lib.state === "scanning") sub = `Scanning the library… ${lib.done ?? ""}${lib.total ? " of " + lib.total : ""}`;
+  else sub = `${fmtN(lib.count || 0)} books ready to borrow` + (lib.scanned ? ` · scanned ${fmtAgo(lib.scanned)}` : "");
+  const dev = Object.values(r.devices || {}).map(d => d.seen).sort().pop();
+  sub += dev ? ` · Tama last checked in ${fmtAgo(dev)}` : " · the Tama hasn't checked in yet";
+  $("rdSub").innerHTML = sub;
+  $("rdStats").innerHTML = `<span><b>${r.minutes_today || 0} min</b>read today</span><span><b>${r.minutes_week || 0} min</b>this week</span>` +
+    `<span><b>${r.finished_count || 0}</b>finished</span>` +
+    `<span><b>${fw.connected ? (fw.enabled ? "On" : "Off") : "Not set"}</b>Fable status link${fw.last_error ? " ⚠" : ""}</span>`;
+  const show = out.concat((r.books || []).filter(b => b.state !== "out").slice(0, 6));
+  $("rdGrid").innerHTML = show.map(b => {
+    const pct = Math.round(b.percent || 0);
+    const note = b.state === "out" ? (b.finished ? "finished ✓ · still on the Tama" : `on the Tama · ${pct}%`)
+               : (b.finished ? "finished ✓" : `returned at ${pct}%`);
+    const fab = b.fable ? (b.fable.ok ? " · Fable ✓" : b.fable.skipped ? "" : " · Fable ⚠") : "";
+    return `<div class="bk${b.state === "out" ? "" : " removed"}"><div class="cover" style="${b.has_cover ? `background-image:url('books/web/${esc(b.id)}.jpg')` : ""}"></div>
+      <div class="meta"><div class="t">${esc(b.title || b.id)}</div><div class="a">${esc(b.author || "")}</div>
+      <div class="d">${note}${b.minutes ? ` · ${b.minutes} min` : ""}${b.last_read ? ` · read ${fmtAgo(b.last_read)}` : ""}${fab}</div>
+      <div class="bar"><i style="width:${pct}%"></i></div></div></div>`;
+  }).join("") || `<div class="sub">Nothing borrowed yet. Pick a book in the Tama's Library.</div>`;
+  const errs = (lib.error_list || []);
+  $("rdErr").innerHTML = (errs.length || lib.unsupported)
+    ? `${lib.unsupported ? `${lib.unsupported} non-EPUB file${lib.unsupported > 1 ? "s" : ""} skipped (the Tama reads EPUB only). ` : ""}` +
+      (errs.length ? `${lib.errors} EPUB${lib.errors > 1 ? "s" : ""} couldn't be converted:<ul>${errs.map(([f, e]) => `<li>${esc(f)} — ${esc(e)}</li>`).join("")}</ul>` : "")
+    : "";
+  $("fwOnOff").style.display = $("fwOff").style.display = fw.connected ? "" : "none";
+  $("fwOnOff").textContent = fw.enabled ? "Turn off" : "Turn on";
+  if (fw.last_error && !$("fwMsg").textContent) { $("fwMsg").className = "msg bad"; $("fwMsg").textContent = fw.last_error; }
+}
+async function tickReading() { try { reading = await getJSON("reading.json"); renderReading(); } catch (e) {} }
+$("rdRescan").addEventListener("click", async () => {
+  const b = $("rdRescan"); b.disabled = true; b.textContent = "Scanning…";
+  try { await api("books/library_rescan", {}); } catch (e) {}
+  setTimeout(() => { tickReading(); b.disabled = false; b.textContent = "Rescan library"; }, 4000);
+});
+$("fwToggle").addEventListener("click", () => { const f = $("fwForm"); f.style.display = f.style.display === "flex" ? "none" : "flex"; });
+$("fwSave").addEventListener("click", async () => {
+  const m = $("fwMsg"); m.className = "msg"; m.textContent = "Testing…";
+  try { await api("books/fable_connect", { cookie: $("fwCookie").value }); $("fwCookie").value = "";
+        m.className = "msg good"; m.textContent = "✓ Fable accepted the sign-in. The link is on."; tickReading(); }
+  catch (err) { m.className = "msg bad"; m.textContent = err.message; }
+});
+$("fwOnOff").addEventListener("click", async () => {
+  try { await api("books/fable_enable", { on: !(reading && reading.fable && reading.fable.enabled) }); $("fwMsg").textContent = ""; tickReading(); }
+  catch (err) { $("fwMsg").className = "msg bad"; $("fwMsg").textContent = err.message; }
+});
+$("fwOff").addEventListener("click", async () => {
+  try { await api("books/fable_disconnect", {}); $("fwMsg").textContent = "Disconnected."; tickReading(); } catch (e) {}
+});
+
 async function tick() {
   try { renderStatus(await getJSON("status.json")); }
   catch (e) { $("state").textContent = "Can't reach server"; $("pill").className = "pill error"; }
@@ -841,7 +930,8 @@ async function tickPlaylists() {
 }
 $("plFilter").addEventListener("input", renderPlaylists);
 $("plSort").addEventListener("change", renderPlaylists);
-tick(); tickPlaylists(); tickProblems(); tickBooks();
+tick(); tickPlaylists(); tickProblems(); tickBooks(); tickReading();
+setInterval(tickReading, 30000);
 setInterval(tickBooks, 30000);
 setInterval(tick, 5000);
 setInterval(tickProblems, 5000);

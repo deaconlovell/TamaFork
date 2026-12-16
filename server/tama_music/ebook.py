@@ -1,0 +1,499 @@
+"""EPUB -> TBK ("Tama book"), the format the Tama's reader lays out itself.
+
+TBK v1 (all integers little-endian):
+  offset  size  field
+  0       4     magic b"TBK1"
+  4       2     version = 1
+  6       2     flags (bit0 = has cover)
+  8       4     meta_offset      (UTF-8 JSON, see below)
+  12      4     meta_len
+  16      4     text_offset      (start of the text blob)
+  20      4     text_len         (bytes)
+  24      4     cover_offset     (RGB565 LE, cover_w*cover_h*2 bytes; 0 if none)
+  28      2     cover_w (120)
+  30      2     cover_h (180)
+  32      4     crc32 of every byte after the 64-byte header
+  36      28    reserved (0)
+  64      ...   meta JSON, then text, then cover
+
+meta JSON: {"id","title","author","authors":[...],"series","series_index","language","isbn",
+            "words","text_len","chapters":[{"title","start","len"}],"replaced_chars":N}
+  chapter "start" is a byte offset into the text blob. Chapters are contiguous and cover the whole text.
+
+Text blob: UTF-8, NFC. One paragraph per line ("\\n"). Inline codes (never otherwise present):
+  \\x01 italic on/off   \\x02 bold on/off    (balanced within a paragraph)
+Paragraph-type prefix (first byte of a paragraph):
+  \\x03 heading          \\x04 scene break (the paragraph is just this byte)
+  \\x05 block quote      \\x07 image placeholder (the paragraph is just this byte)
+Characters are limited to DEVICE_CHARSET (see below); anything else is folded (é stays, ﬁ -> fi,
+⸺ -> —, unknown -> "?"), counted in meta.replaced_chars.
+
+A reading position is a byte offset into the text blob, so it survives font-size changes.
+"""
+from __future__ import annotations
+
+import hashlib
+import html
+import io
+import json
+import posixpath
+import re
+import struct
+import unicodedata
+import zipfile
+import zlib
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from urllib.parse import unquote
+from xml.etree import ElementTree as ET
+
+ITALIC, BOLD, HEADING, SCENE, QUOTE, IMAGE = "\x01", "\x02", "\x03", "\x04", "\x05", "\x07"
+COVER_W, COVER_H = 120, 180
+THUMB_W, THUMB_H = 60, 90
+HEADER = struct.Struct("<4sHHIIIIIHHI28x")
+assert HEADER.size == 64
+
+
+# ---------- device character set ----------
+
+def _ranges(*rs):
+    out = set()
+    for a, b in rs:
+        out.update(range(a, b + 1))
+    return out
+
+
+DEVICE_CHARSET = _ranges(
+    (0x20, 0x7E),        # Basic Latin
+    (0xA0, 0xFF),        # Latin-1 Supplement
+    (0x100, 0x17F),      # Latin Extended-A
+    (0x2010, 0x2027),    # dashes, quotes, bullets, ellipsis
+    (0x2030, 0x203A),    # per mille, primes, angle quotes
+    (0x20AC, 0x20AC),    # €
+    (0x2122, 0x2122),    # ™
+)
+_FOLD = {
+    "\u21a9": "", "\u21b5": "",   # endnote back-links
+    "⸺": "——", "⸻": "———", "−": "-", "­": "",
+    "​": "", "‌": "", "‍": "", "⁠": "", "﻿": "",
+    " ": " ", " ": " ", " ": " ", " ": " ", " ": " ", "　": " ",
+    "⁂": "* * *", "∴": "* * *", "✱": "*", "●": "•", "▪": "•",
+}
+
+
+def fold_text(s: str) -> tuple[str, int]:
+    """Map text into DEVICE_CHARSET. Returns (text, how many characters had to be replaced)."""
+    out, bad = [], 0
+    for ch in s:
+        o = ord(ch)
+        if o in DEVICE_CHARSET or ch in "\n\x01\x02\x03\x04\x05\x07":
+            out.append(ch)
+            continue
+        if ch in _FOLD:
+            out.append(_FOLD[ch])
+            continue
+        k = unicodedata.normalize("NFKD", ch)
+        k2 = "".join(c for c in k if not unicodedata.combining(c))
+        if k2 and all(ord(c) in DEVICE_CHARSET for c in k2):
+            out.append(k2)                  # ﬁ -> fi, ǆ -> dž, ő -> o …
+            continue
+        if unicodedata.category(ch).startswith(("C", "M")):
+            continue                         # stray control / combining marks
+        out.append("?")
+        bad += 1
+    return "".join(out), bad
+
+
+# ---------- XHTML -> paragraphs ----------
+
+BLOCK = {"p", "div", "section", "article", "aside", "header", "footer", "li", "dt", "dd", "tr", "figure",
+         "figcaption", "pre", "address", "center", "td", "th", "table", "ul", "ol", "dl", "body", "nav"}
+HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6", "hgroup"}
+SKIP = {"script", "style", "head", "title", "svg", "math", "object", "audio", "video", "noscript"}
+SCENE_TEXT = re.compile(r"^[\s*•·⁂✱~#◊§※—–-]{1,15}$")
+
+
+class _Paragraphs(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.paras: list[str] = []
+        self.cur: list[str] = []
+        self.kind = ""            # "" | HEADING | QUOTE
+        self.skip = 0
+        self.italic = self.bold = 0
+        self.quote = 0
+        self.heading = 0
+        self.first_heading = None
+
+    def _flush(self):
+        text = "".join(self.cur)
+        self.cur = []
+        # close open styles inside the paragraph, collapse whitespace
+        text = re.sub(r"[ \t\r\n\f\v]+", " ", text).strip()
+        text = text.replace(ITALIC + ITALIC, "").replace(BOLD + BOLD, "")
+        if text.count(ITALIC) % 2:
+            text += ITALIC
+        if text.count(BOLD) % 2:
+            text += BOLD
+        plain = text.replace(ITALIC, "").replace(BOLD, "").strip()
+        if not plain:
+            return
+        if SCENE_TEXT.match(plain) and not plain.isalnum():
+            self.paras.append(SCENE)
+            return
+        kind = HEADING if self.heading else (QUOTE if self.quote else "")
+        if kind == HEADING:
+            text = plain       # no inline styles in headings
+            if self.first_heading is None:
+                self.first_heading = plain
+        self.paras.append(kind + text)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in SKIP:
+            self.skip += 1
+            return
+        if self.skip:
+            return
+        a = dict(attrs)
+        cls = (a.get("class") or "").lower()
+        if tag in BLOCK or tag in HEADINGS or tag == "blockquote":
+            self._flush()
+        if tag in HEADINGS:
+            self.heading += 1
+        elif tag == "blockquote":
+            self.quote += 1
+        elif tag in ("i", "em", "cite", "var", "dfn") or (tag == "span" and "italic" in cls):
+            self.cur.append(ITALIC); self.italic += 1
+        elif tag in ("b", "strong") or (tag == "span" and "bold" in cls):
+            self.cur.append(BOLD); self.bold += 1
+        elif tag == "br":
+            self._flush()
+        elif tag == "hr" or (tag in ("div", "p") and any(w in cls for w in ("scene", "break", "ornament", "space-break"))):
+            self._flush()
+            if not self.paras or self.paras[-1] != SCENE:
+                self.paras.append(SCENE)
+        elif tag in ("img", "image") and not self.heading:
+            self._flush()
+            if not self.paras or self.paras[-1] != IMAGE:
+                self.paras.append(IMAGE)
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag not in ("br", "hr", "img", "image"):
+            self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        if tag in SKIP:
+            self.skip = max(0, self.skip - 1)
+            return
+        if self.skip:
+            return
+        if tag in ("i", "em", "cite", "var", "dfn") and self.italic:
+            self.cur.append(ITALIC); self.italic -= 1
+        elif tag in ("b", "strong") and self.bold:
+            self.cur.append(BOLD); self.bold -= 1
+        elif tag == "span":
+            pass
+        if tag in BLOCK or tag in HEADINGS or tag == "blockquote":
+            self._flush()
+        if tag in HEADINGS:
+            self.heading = max(0, self.heading - 1)
+        elif tag == "blockquote":
+            self.quote = max(0, self.quote - 1)
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.cur.append(data.replace(ITALIC, "").replace(BOLD, ""))
+
+    def close(self):
+        super().close()
+        self._flush()
+
+
+def xhtml_to_paragraphs(markup: str) -> tuple[list[str], str | None]:
+    p = _Paragraphs()
+    p.feed(markup)
+    p.close()
+    # drop images/scene breaks at the very start or end, and doubled scene breaks
+    paras = p.paras
+    while paras and paras[0] in (SCENE,):
+        paras.pop(0)
+    while paras and paras[-1] == SCENE:
+        paras.pop()
+    return paras, p.first_heading
+
+
+# ---------- EPUB structure ----------
+
+NS = {"opf": "http://www.idpf.org/2007/opf", "dc": "http://purl.org/dc/elements/1.1/",
+      "c": "urn:oasis:names:tc:opendocument:xmlns:container", "ncx": "http://www.daisy.org/z3986/2005/ncx/",
+      "x": "http://www.w3.org/1999/xhtml", "epub": "http://www.idpf.org/2007/ops"}
+
+
+class EpubError(ValueError):
+    pass
+
+
+@dataclass
+class Book:
+    title: str = ""
+    authors: list = field(default_factory=list)
+    language: str = ""
+    isbn: str = ""
+    series: str = ""
+    series_index: str = ""
+    chapters: list = field(default_factory=list)     # [(title, [paragraphs])]
+    cover: bytes | None = None                       # image file bytes
+
+
+def _text(el) -> str:
+    return re.sub(r"\s+", " ", "".join(el.itertext())).strip() if el is not None else ""
+
+
+def _read(z: zipfile.ZipFile, name: str) -> bytes:
+    try:
+        return z.read(name)
+    except KeyError:
+        # some EPUBs get the case or URL-encoding of hrefs wrong
+        low = {n.lower(): n for n in z.namelist()}
+        n = low.get(unquote(name).lower())
+        if n:
+            return z.read(n)
+        raise EpubError(f"missing file in EPUB: {name}") from None
+
+
+def _decode(b: bytes) -> str:
+    for enc in ("utf-8", "utf-16", "cp1252"):
+        try:
+            return b.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return b.decode("utf-8", "replace")
+
+
+def _toc_titles(z, opf_dir, manifest, spine_toc_id) -> dict:
+    """href (no fragment) -> first TOC title pointing at it."""
+    titles = {}
+
+    def add(href, title):
+        if not href or not title:
+            return
+        path = posixpath.normpath(posixpath.join(opf_dir, unquote(href.split("#")[0])))
+        titles.setdefault(path, re.sub(r"\s+", " ", title).strip())
+
+    nav = next((m for m in manifest.values() if "nav" in (m["props"] or "").split()), None)
+    if nav:
+        try:
+            root = ET.fromstring(_read(z, nav["path"]))
+            nav_dir = posixpath.dirname(nav["path"])
+            for navel in root.iter("{%s}nav" % NS["x"]):
+                if navel.get("{%s}type" % NS["epub"]) not in (None, "toc"):
+                    continue
+                for a in navel.iter("{%s}a" % NS["x"]):
+                    href = a.get("href")
+                    if href:
+                        rel = posixpath.relpath(posixpath.normpath(posixpath.join(nav_dir, href.split("#")[0])), opf_dir)
+                        add(rel, _text(a))
+        except Exception:
+            pass
+    ncx = manifest.get(spine_toc_id) or next((m for m in manifest.values() if m["type"] == "application/x-dtbncx+xml"), None)
+    if ncx and not titles:
+        try:
+            root = ET.fromstring(_read(z, ncx["path"]))
+            ncx_dir = posixpath.dirname(ncx["path"])
+            for np in root.iter("{%s}navPoint" % NS["ncx"]):
+                lab = np.find("ncx:navLabel/ncx:text", NS)
+                con = np.find("ncx:content", NS)
+                if con is not None:
+                    rel = posixpath.relpath(posixpath.normpath(posixpath.join(ncx_dir, con.get("src", "").split("#")[0])), opf_dir)
+                    add(rel, _text(lab))
+        except Exception:
+            pass
+    return titles
+
+
+def read_epub(data: bytes) -> Book:
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise EpubError("not a zip/EPUB file") from None
+    names = set(z.namelist())
+    if "META-INF/rights.xml" in names:
+        raise EpubError("DRM-protected EPUB (can't be converted)")
+    if "META-INF/encryption.xml" in names:
+        enc = _decode(z.read("META-INF/encryption.xml"))
+        algos = set(re.findall(r'Algorithm="([^"]+)"', enc))
+        font_only = {"http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"}
+        if algos - font_only:
+            raise EpubError("DRM-protected EPUB (can't be converted)")
+    try:
+        cont = ET.fromstring(_read(z, "META-INF/container.xml"))
+        opf_path = cont.find(".//c:rootfile", NS).get("full-path")
+    except Exception:
+        raise EpubError("EPUB has no readable container.xml") from None
+    opf = ET.fromstring(_read(z, opf_path))
+    opf_dir = posixpath.dirname(opf_path)
+    md = opf.find("opf:metadata", NS)
+    b = Book()
+    if md is not None:
+        b.title = _text(md.find("dc:title", NS))
+        creators = md.findall("dc:creator", NS)
+        auth = [c for c in creators if (c.get("{%s}role" % NS["opf"]) or "aut") == "aut"] or creators
+        b.authors = [_text(c) for c in auth if _text(c)]
+        b.language = _text(md.find("dc:language", NS))
+        for ident in md.findall("dc:identifier", NS):
+            digits = re.sub(r"[^0-9Xx]", "", _text(ident))
+            if len(digits) == 13 and digits[:3] in ("978", "979"):
+                b.isbn = digits
+                break
+        colls, refines = [], {}
+        for meta in md.findall("opf:meta", NS):
+            name, prop = meta.get("name"), meta.get("property")
+            if name == "calibre:series":
+                b.series = meta.get("content") or ""
+            elif name == "calibre:series_index":
+                b.series_index = meta.get("content") or ""
+            elif prop == "belongs-to-collection":
+                colls.append(meta)
+            elif prop in ("collection-type", "group-position") and meta.get("refines"):
+                refines.setdefault(meta.get("refines").lstrip("#"), {})[prop] = _text(meta)
+        if not b.series:
+            # EPUB 3 collections: only a real series counts (Standard Ebooks also tags reading lists as "set")
+            for c in colls:
+                r = refines.get(c.get("id") or "", {})
+                if r.get("collection-type", "series") == "series":
+                    b.series, b.series_index = _text(c), r.get("group-position", "")
+                    break
+    manifest = {}
+    for it in opf.findall("opf:manifest/opf:item", NS):
+        href = it.get("href") or ""
+        manifest[it.get("id")] = {"path": posixpath.normpath(posixpath.join(opf_dir, unquote(href))),
+                                  "rel": posixpath.normpath(unquote(href)),
+                                  "type": it.get("media-type") or "", "props": it.get("properties")}
+    spine = opf.find("opf:spine", NS)
+    if spine is None:
+        raise EpubError("EPUB has no spine")
+    titles = _toc_titles(z, opf_dir, manifest, spine.get("toc"))
+
+    # cover
+    cover_id = next((k for k, m in manifest.items() if "cover-image" in (m["props"] or "")), None)
+    if not cover_id and md is not None:
+        for meta in md.findall("opf:meta", NS):
+            if meta.get("name") == "cover":
+                cover_id = meta.get("content")
+    if cover_id in manifest and manifest[cover_id]["type"].startswith("image/"):
+        try:
+            b.cover = _read(z, manifest[cover_id]["path"])
+        except EpubError:
+            pass
+
+    pending_title = None
+    carry: list[str] = []
+    for ref in spine.findall("opf:itemref", NS):
+        m = manifest.get(ref.get("idref"))
+        if not m or "html" not in m["type"] and not m["path"].endswith((".html", ".xhtml", ".htm")):
+            continue
+        if ref.get("linear") == "no":
+            continue
+        try:
+            paras, first_heading = xhtml_to_paragraphs(_decode(_read(z, m["path"])))
+        except EpubError:
+            continue
+        if b.cover is None and paras == [IMAGE]:
+            # an image-only first page is usually the cover; don't make it a chapter
+            continue
+        title = titles.get(m["rel"]) or titles.get(m["path"]) or first_heading
+        text_chars = sum(len(p) for p in paras if p not in (SCENE, IMAGE))
+        if text_chars < 120 and not title:
+            carry.extend(p for p in paras if p != IMAGE)     # front matter scraps -> next chapter
+            continue
+        if text_chars < 120 and title and not carry and not paras:
+            pending_title = pending_title or title
+            continue
+        b.chapters.append((title or pending_title or f"Section {len(b.chapters) + 1}", carry + paras))
+        carry, pending_title = [], None
+    if carry:
+        if b.chapters:
+            t, p = b.chapters[-1]
+            b.chapters[-1] = (t, p + carry)
+        else:
+            b.chapters.append(("Text", carry))
+    if not b.chapters:
+        raise EpubError("EPUB has no readable text")
+    b.title = b.title or "Untitled"
+    return b
+
+
+# ---------- covers ----------
+
+def rgb565(img_bytes: bytes, w: int, h: int) -> bytes:
+    from PIL import Image, ImageOps
+    im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+    im = ImageOps.fit(im, (w, h), Image.LANCZOS, centering=(0.5, 0.4))
+    out = bytearray(w * h * 2)
+    raw = im.tobytes()
+    for i in range(w * h):
+        r, g, bl = raw[3 * i], raw[3 * i + 1], raw[3 * i + 2]
+        struct.pack_into("<H", out, 2 * i, ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (bl >> 3))
+    return bytes(out)
+
+
+# ---------- TBK ----------
+
+def book_id(text: str) -> str:
+    """Stable id from the book's own text (survives renames and metadata edits)."""
+    core = re.sub(r"[^\w]+", "", text[:40000].lower())
+    return hashlib.sha1(core.encode("utf-8")).hexdigest()[:12]
+
+
+def build_tbk(b: Book) -> tuple[bytes, dict, bytes | None]:
+    """Returns (tbk bytes, meta dict, thumbnail rgb565 or None)."""
+    parts, chapters, replaced, pos, words = [], [], 0, 0, 0
+    for title, paras in b.chapters:
+        body, n = fold_text("\n".join(unicodedata.normalize("NFC", p) for p in paras) + "\n")
+        body = re.sub(r" {2,}", " ", re.sub(r" +\n", "\n", body))   # tidy gaps left by dropped symbols
+        replaced += n
+        enc = body.encode("utf-8")
+        t, _ = fold_text(unicodedata.normalize("NFC", title))
+        chapters.append({"title": t[:120], "start": pos, "len": len(enc)})
+        parts.append(enc)
+        pos += len(enc)
+        words += len(re.findall(r"\w+", body))
+    text = b"".join(parts)
+    cover = thumb = None
+    if b.cover:
+        try:
+            cover = rgb565(b.cover, COVER_W, COVER_H)
+            thumb = rgb565(b.cover, THUMB_W, THUMB_H)
+        except Exception:
+            cover = thumb = None
+    title, _ = fold_text(unicodedata.normalize("NFC", b.title))
+    authors = [fold_text(unicodedata.normalize("NFC", a))[0] for a in b.authors]
+    meta = {"id": book_id(text.decode("utf-8")), "title": title, "author": ", ".join(authors), "authors": authors,
+            "series": b.series, "series_index": b.series_index, "language": b.language, "isbn": b.isbn,
+            "words": words, "text_len": len(text), "chapters": chapters, "replaced_chars": replaced}
+    mj = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    meta_off = HEADER.size
+    text_off = meta_off + len(mj)
+    cover_off = text_off + len(text) if cover else 0
+    body = mj + text + (cover or b"")
+    head = HEADER.pack(b"TBK1", 1, 1 if cover else 0, meta_off, len(mj), text_off, len(text),
+                       cover_off, COVER_W if cover else 0, COVER_H if cover else 0, zlib.crc32(body))
+    return head + body, meta, thumb
+
+
+def read_tbk(data: bytes) -> tuple[dict, str, bytes | None]:
+    """Parse a TBK (used by tests and the dashboard)."""
+    magic, ver, flags, mo, ml, to, tl, co, cw, ch, crc = HEADER.unpack_from(data)
+    if magic != b"TBK1" or ver != 1:
+        raise ValueError("not a TBK v1 file")
+    if zlib.crc32(data[HEADER.size:]) != crc:
+        raise ValueError("TBK checksum mismatch")
+    meta = json.loads(data[mo:mo + ml])
+    text = data[to:to + tl].decode("utf-8")
+    cover = data[co:co + cw * ch * 2] if flags & 1 else None
+    return meta, text, cover
+
+
+def convert(epub_bytes: bytes) -> tuple[bytes, dict, bytes | None]:
+    return build_tbk(read_epub(epub_bytes))

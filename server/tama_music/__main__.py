@@ -82,6 +82,9 @@ def cmd_serve(cfg: Config):
         fable.start(cfg)   # watch Fable book lists (every FABLE_INTERVAL_HOURS, default 24)
         from . import shelfarr
         shelfarr.start(cfg)  # request books in Shelfarr + refresh their statuses
+        from . import library, loans
+        library.start(cfg)   # convert the EPUB library for the Tama + publish its catalog (every 30 min)
+        loans.write_public(cfg)
     except Exception:
         log.exception("dashboard API failed to start; syncing continues without it")
     while True:
