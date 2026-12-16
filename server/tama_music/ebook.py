@@ -53,7 +53,7 @@ PIC_W, PIC_H = 240, 320          # full-screen picture pages
 PIC_QUALITY = 85
 COVER_W, COVER_H = 120, 180
 THUMB_W, THUMB_H = 60, 90
-CONVERTER = 4          # bump to re-convert the whole library after a converter change
+CONVERTER = 5          # bump to re-convert the whole library after a converter change
 HEADER = struct.Struct("<4sHHIIIIIHHIIH22x")
 assert HEADER.size == 64
 PIC_ENTRY = struct.Struct("<IIHHIIHH")   # offset, len, w, h, side_offset, side_len, side_w, side_h (side = 0 if none)
@@ -619,7 +619,8 @@ def build_tbk(b: Book) -> tuple[bytes, dict, bytes | None]:
     images = pic_pages
     # comics / picture books: mostly images, so a text reader can't do them justice
     npics = max(images, b.image_files - (1 if b.cover else 0))   # comics often use SVG pages, so count image files too
-    picture_book = (npics >= 5 and words < 1500) or (npics >= 20 and words < npics * 150)
+    # pictures now get their own pages, so only books with almost no text of their own (comics) are left out
+    picture_book = (npics >= 5 and words < 1500) or (npics >= 20 and words < npics * 40)
     meta = {"id": book_id(text.decode("utf-8")), "title": title, "subtitle": subtitle, "full_title": full_title,
             "author": ", ".join(authors), "authors": authors, "images": images, "pictures": len(pics), "picture_book": picture_book,
             "series": series, "series_index": series_index, "language": b.language, "isbn": b.isbn,
