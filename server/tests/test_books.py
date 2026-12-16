@@ -369,3 +369,10 @@ def test_converter_update_leaves_no_duplicates(cfg, monkeypatch):
     assert list(books) == [bid] and books[bid]["added"].startswith("2026-01-01")
     assert not (cfg.public_dir / "books" / "tbk" / "oldid0000000.tbk").exists()
     assert json.loads((cfg.public_dir / "books" / "catalog.json").read_text())["count"] == 1
+
+
+def test_unplaced_pictures_are_not_stored():
+    # a picture only on a short front-matter page gets folded away with that page; it mustn't be stored
+    chapters = [("", "<p>Copyright.</p><img src='pic.png'/>"), ("One", "<p>" + "Real text. " * 60 + "</p>")]
+    tbk, meta, _ = ebook.convert(make_epub(chapters=chapters))
+    assert ebook.read_pictures(tbk) == [] and meta["pictures"] == 0
