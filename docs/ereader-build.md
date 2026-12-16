@@ -340,7 +340,11 @@ Borrow ─► slots free? ── yes ──────────────�
 - Count time only while the reader is open and active: the time between inputs (page turns, ruler moves, dictionary,
   highlighter, menu), with each gap **capped at 3 min** (idle cutoff). Accumulate seconds; add whole minutes to Focus as they
   complete (so a 90 s read doesn't round to 0 over several sessions).
-- Log each day's reading minutes per book in `/books/sessions.json` for the server (§9).
+- **Log reading sessions** in `/books/sessions.json` for the server (§9). A session starts when a book opens (or on the
+  first input after an idle gap) and ends when the reader closes, the screen sleeps, or after 3 min with no input.
+  Record `id`, `start` and `end` (local time `YYYY-MM-DD HH:MM:SS`), `seconds` (active time only, idle gaps capped as
+  above), `start_pos`/`end_pos` (byte offsets) and `start_percent`/`end_percent`. Skip sessions under 30 s **[TBD]**.
+  The server turns these into daily minutes and sends them to Grimmory's reading stats (§10.1).
 - Today's total shows on the Focus Timer screen as "Today's sessions: 45 min total (incl. 20 min reading)" **[TBD]**.
 
 **Finish reward:** finishing a book earns **30 coins** **[TBD: the amount]** (§16.1 gains a second coin source).
@@ -360,20 +364,21 @@ All responses are JSON. Errors: HTTP 400 `{"error":"human-readable message"}` (s
 | `api/tama/books/status` | `{"device","have":[ids on the SD]}` | `{"ok","catalog_version","loans":[{"id","title","author","state":"out","position","percent","finished","last_read","minutes","highlights","bookmarks"}]}` |
 | `api/tama/books/checkout` | `{"device","id","have":[ids]}` | `{"ok","url":"books/tbk/<id>.tbk","size","crc32":"8 hex, whole file","position","percent","title","author","highlights":[…],"bookmarks":[…]}` |
 | `api/tama/books/return` | `{"device","id","position","anchor","percent","finished":bool,"highlights":[…],"bookmarks":[…]}` | `{"ok"}` |
-| `api/tama/books/progress` | `{"device","books":[{"id","position","anchor","percent","finished","last_read":"YYYY-MM-DD HH:MM:SS","highlights":[…],"bookmarks":[…]}],"sessions":[{"date":"YYYY-MM-DD","id","minutes"}]}` | `{"ok","finished":[ids newly finished]}` |
+| `api/tama/books/progress` | `{"device","books":[{"id","position","anchor","percent","finished","last_read":"YYYY-MM-DD HH:MM:SS","highlights":[…],"bookmarks":[…]}],"reading_sessions":[{"id","start","end","seconds","start_pos","end_pos","start_percent","end_percent"}]}` | `{"ok","finished":[ids newly finished]}` |
 
 - Highlight: `{"start","end","text","created"}`. Bookmark: `{"pos","anchor","label","created"}` (`label` optional).
   The lists are sent **whole** and replace the server's copy; leave a key out to keep the server's copy. Up to 2000
   highlights and 500 bookmarks per book.
 - `have` lets the server fix itself: any book it thinks is on the Tama but isn't in `have` is marked returned.
-- `sessions` are idempotent per (date, id): sending the same day twice is safe (the server keeps the larger number),
-  so resend all days not yet acknowledged and clear them after `ok`.
+- `reading_sessions` are idempotent per (`id`, `start`): resending one is safe, so send every session not yet
+  acknowledged and clear them after `ok`. `return` accepts `reading_sessions` too (send the book's last ones with it).
+  (The older `"sessions":[{"date","id","minutes"}]` form is still accepted but carries no times, so Grimmory can't use it.)
 - `position` the server returns on checkout is where Ber left off last time (0 for a new book). If the book was
   re-converted since, the server has already moved the position, bookmarks and highlights to where their anchor text
   now is, so the device uses them as given.
 
 ### 9.1 Nightly sync additions (§20.4, same Wi-Fi session as music)
-1. POST `progress` with every book on the Tama (position, anchor, highlights, bookmarks) and any unsent sessions.
+1. POST `progress` with every book on the Tama (position, anchor, highlights, bookmarks) and any unsent reading sessions.
 2. POST `status` with `have` (keeps the server's loan list honest).
 3. GET `books/catalog.json`. If `version` changed: download `catalog.tsv` to `.part`, rename; then fetch thumbnails
    for ids that are new, and delete thumbnails for ids that are gone.
@@ -391,6 +396,13 @@ Browse also offers **Refresh catalog** in its menu for when Ber wants new arriva
 - **Reading % can't go to Fable**: the website has no endpoint for it (only the phone app sets progress). The
   dashboard shows progress and highlights instead. Nothing on the device changes for any of this.
 
+### 10.1 Grimmory (what the server does, for context)
+- When Ber connects it on the dashboard (On the Tama → Grimmory sync), the server sends the Tama's **reading progress**
+  (%, "finished" with its date, and the start of the current chapter, so Grimmory's own reader reopens there) and each
+  **reading session** (start, end, duration, progress made: Grimmory's heatmap, reading speed and peak-hours stats) to
+  Grimmory for the matching book (matched by its file in the library). Each session is sent once.
+- Highlights and bookmarks are **not** sent (yet). Nothing on the device changes except logging real sessions (§8).
+
 ## 11. SD card layout
 
 ```
@@ -407,7 +419,7 @@ Browse also offers **Refresh catalog** in its menu for when Ber wants new arriva
                                   "custom_theme":{"text","bg","highlight","ruler","cursor","picture_bg"} (RGB565),
                                   "layout":{"margin":10,"line_spacing":1.3,"indent":true,"para_space":false,"justify":false},
                                   "books":{id:{"position","anchor","percent","finished","last_read","seconds_read"}}}
-/books/sessions.json             unsent {date:{id:minutes}}
+/books/sessions.json             unsent reading sessions [{id,start,end,seconds,start_pos,end_pos,start_percent,end_percent}]
 /books/rewarded.txt              book ids that already paid coins, one per line
 ```
 Settings → **Books** (new row in §14.8): **Max books on the Tama** (1–10, default 3), **Font**, **Size**, **Colours**,
