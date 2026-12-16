@@ -164,7 +164,8 @@ def scan(cfg: Config, limit: int | None = None) -> dict:
                     book = ebook.read_epub(data)
                     tbk, meta, thumb = ebook.build_tbk(book)
                     _write_outputs(cfg, tbk, meta, thumb, book.cover)
-                    prev = idx["books"].get(meta["id"])
+                    prev = idx["books"].get(meta["id"]) or next(
+                        (b for b in idx["books"].values() if b.get("path") == rel), None)   # same file, new id
                     if prev and prev.get("path") != rel and (lib / prev["path"]).exists():
                         log.info("library: %s is a copy of %s; skipping", rel, prev["path"])
                     meta.pop("chapters", None)
@@ -193,6 +194,17 @@ def scan(cfg: Config, limit: int | None = None) -> dict:
                         idx["books"].pop(bid, None)
                         for sub, ext in (("tbk", "tbk"), ("thumbs", "565"), ("web", "jpg")):
                             (books_dir(cfg) / sub / f"{bid}.{ext}").unlink(missing_ok=True)
+        # drop books no file produces any more (e.g. ids changed after a converter update), unless on loan
+        live = {v.get("id") for v in idx["files"].values() if v.get("id")}
+        for bid in list(idx["books"]):
+            if bid in live:
+                continue
+            if bid in on_loan:
+                idx["books"][bid]["gone"] = True
+                continue
+            idx["books"].pop(bid)
+            for sub, ext in (("tbk", "tbk"), ("thumbs", "565"), ("web", "jpg")):
+                (books_dir(cfg) / sub / f"{bid}.{ext}").unlink(missing_ok=True)
         idx["unsupported"] = unsupported
         idx["unsupported_files"] = sorted(unsupported_files)
         idx["errors"] = {rel: v["error"] for rel, v in idx["files"].items() if v.get("error")}
