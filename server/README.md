@@ -90,6 +90,12 @@ The Tama borrows books from the Grimmory library folder (`/mnt/DataTank/books/li
 - **Fable status link (experimental, off by default):** paste a fable.co cookies.txt under **On the Tama → Fable status link**.
   Borrowing marks the book *Currently reading*, finishing marks it *Finished*. Only books on a watched Fable list match.
   Fable's website has no way to set reading %, so progress stays on the dashboard.
+- Pictures are kept: each becomes a baseline JPEG scaled to fill the 240×320 screen (plus a sideways copy for wide
+  ones), shown on its own page. Small ornaments become scene breaks.
+- Highlights and bookmarks are stored with each loan (with short text anchors so they follow the text if a book is
+  re-converted) and come back on the next checkout. The dashboard lists highlights per book.
+- **Dictionary:** on first start the server downloads Open English WordNet 2025 (CC BY 4.0, ~11 MB, from the project's
+  GitHub release) and builds `public/books/dict/en.tdx` (~17 MB, ~200k word forms). The Tama fetches it during a sync.
 - Format and device side: `docs/ereader-build.md`.
 
 | Task | How (in the sync container's Shell) |
@@ -116,6 +122,7 @@ books/catalog.json     {"schema":1, "version", "count", "sha1", "file":"catalog.
 books/catalog.tsv      "#id title author series series_index words size added subtitle", sorted by title (ignoring The/A/An)
 books/tbk/<id>.tbk     a book for the reader (see docs/ereader-build.md)
 books/thumbs/<id>.565  60×90 RGB565 LE thumbnail
+books/dict/en.tdx      offline dictionary (see docs/ereader-build.md §6.4), dict.json = version/crc
 reading.json           loans, minutes read, library scan status (for the dashboard)
 ```
 Device sync (see docs/SPEC.md §20.4): GET `manifest.json`. If the version changed, stream `tracks.tsv` and merge-diff
