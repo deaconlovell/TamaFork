@@ -226,3 +226,20 @@ def test_titles_series_and_picture_books(cfg):
     assert st["count"] == 1 and st["picture_books"] == ["A Comic — Artist"] and st["unsupported_list"] == ["old.mobi"]
     tsv = (cfg.public_dir / "books" / "catalog.tsv").read_text().splitlines()
     assert tsv[0].endswith("\tsubtitle") and len(tsv) == 2
+
+
+def test_svg_comic_counts_image_files():
+    import io, zipfile
+    raw = make_epub(title="SVG Comic", author="Artist",
+                    chapters=[(f"P{i}", f"<svg><image href='../images/p{i}.png'/></svg><p>Ok.</p>") for i in range(25)])
+    zin = zipfile.ZipFile(io.BytesIO(raw))
+    out = io.BytesIO(); z = zipfile.ZipFile(out, "w")
+    for it in zin.infolist():
+        data = zin.read(it.filename)
+        if it.filename.endswith("content.opf"):
+            extra = "".join(f'<item id="p{i}" href="images/p{i}.png" media-type="image/png"/>' for i in range(25))
+            data = data.replace(b"</manifest>", extra.encode() + b"</manifest>")
+        z.writestr(it, data)
+    z.close()
+    _, meta, _ = ebook.convert(out.getvalue())
+    assert meta["picture_book"]
