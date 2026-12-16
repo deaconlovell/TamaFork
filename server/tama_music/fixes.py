@@ -339,6 +339,19 @@ def action_books(cfg: Config, what: str, body: dict) -> dict:
         from . import library
         library.scan_soon()
         return {"ok": True}
+    if what in ("grimmory_connect", "grimmory_enable", "grimmory_disconnect"):
+        from . import grimmory, loans
+        try:
+            if what == "grimmory_connect":
+                grimmory.connect(cfg, str(body.get("url", "")), str(body.get("username", "")), str(body.get("password", "")))
+            elif what == "grimmory_enable":
+                grimmory.set_enabled(cfg, bool(body.get("on")))
+            else:
+                grimmory.disconnect(cfg)
+        except grimmory.GrimmoryError as e:
+            raise BadRequest(str(e))
+        loans.write_public(cfg)
+        return {"ok": True, "grimmory": grimmory.public_status(cfg)}
     if what in ("fable_connect", "fable_enable", "fable_disconnect"):
         from . import fable_write, loans
         try:

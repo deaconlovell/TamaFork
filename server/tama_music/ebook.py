@@ -53,7 +53,7 @@ PIC_W, PIC_H = 240, 320          # full-screen picture pages
 PIC_QUALITY = 85
 COVER_W, COVER_H = 120, 180
 THUMB_W, THUMB_H = 60, 90
-CONVERTER = 6          # bump to re-convert the whole library after a converter change
+CONVERTER = 8          # bump to re-convert the whole library after a converter change
 HEADER = struct.Struct("<4sHHIIIIIHHIIH22x")
 assert HEADER.size == 64
 PIC_ENTRY = struct.Struct("<IIHHIIHH")   # offset, len, w, h, side_offset, side_len, side_w, side_h (side = 0 if none)
@@ -249,7 +249,8 @@ class Book:
     series: str = ""
     series_index: str = ""
     image_files: int = 0
-    images: list = field(default_factory=list)       # picture file bytes; paragraphs refer to them as IMAGE + index
+    images: list = field(default_factory=list)
+    chapter_src: list = field(default_factory=list)  # per chapter: {"href", "cfi"} of its EPUB spine item       # picture file bytes; paragraphs refer to them as IMAGE + index
     chapters: list = field(default_factory=list)     # [(title, [paragraphs])]
     cover: bytes | None = None                       # image file bytes
 
@@ -400,7 +401,7 @@ def read_epub(data: bytes) -> Book:
 
     pending_title = None
     carry: list[str] = []
-    for ref in spine.findall("opf:itemref", NS):
+    for spine_i, ref in enumerate(spine.findall("opf:itemref", NS)):
         m = manifest.get(ref.get("idref"))
         if not m or "html" not in m["type"] and not m["path"].endswith((".html", ".xhtml", ".htm")):
             continue
@@ -412,6 +413,9 @@ def read_epub(data: bytes) -> Book:
             continue
         paras = _number_pictures(z, m["path"], paras, b, cover_path)
         if b.cover is None and len(paras) == 1 and paras[0].startswith(IMAGE):
+            # an image-only first page is the cover when the EPUB doesn't label one: use it as the cover
+            if paras[0][1:].isdigit() and not b.chapters:
+                b.cover = b.images[int(paras[0][1:])]
             # an image-only first page is usually the cover; don't make it a chapter
             continue
         title = titles.get(m["rel"]) or titles.get(m["path"]) or first_heading
@@ -423,6 +427,8 @@ def read_epub(data: bytes) -> Book:
             pending_title = pending_title or title
             continue
         b.chapters.append((title or pending_title or f"Section {len(b.chapters) + 1}", carry + paras))
+        # where this chapter starts in the EPUB, for other readers (Grimmory): href + an EPUB CFI to its body
+        b.chapter_src.append({"href": m["rel"], "cfi": f"epubcfi(/6/{2 * (spine_i + 1)}[{ref.get('idref')}]!/4)"})
         carry, pending_title = [], None
     if carry:
         if b.chapters:
@@ -430,6 +436,7 @@ def read_epub(data: bytes) -> Book:
             b.chapters[-1] = (t, p + carry)
         else:
             b.chapters.append(("Text", carry))
+            b.chapter_src.append({})
     if not b.chapters:
         raise EpubError("EPUB has no readable text")
     b.title = b.title or "Untitled"
@@ -599,7 +606,8 @@ def build_tbk(b: Book) -> tuple[bytes, dict, bytes | None]:
         replaced += n
         enc = body.encode("utf-8")
         t, _ = fold_text(unicodedata.normalize("NFC", title))
-        chapters.append({"title": t[:120], "start": pos, "len": len(enc)})
+        src = b.chapter_src[len(chapters)] if len(chapters) < len(b.chapter_src) else {}
+        chapters.append({"title": t[:120], "start": pos, "len": len(enc), **src})
         parts.append(enc)
         pos += len(enc)
         words += len(re.findall(r"\w+", body))

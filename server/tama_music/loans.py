@@ -142,7 +142,7 @@ def _public_loan(bid: str, b: dict, cat: dict | None) -> dict:
             "finished": bool(b.get("finished")), "last_read": b.get("last_read"),
             "minutes": b.get("minutes", 0), "checked_out_at": b.get("checked_out_at"),
             "returned_at": b.get("returned_at"), "finished_at": b.get("finished_at"),
-            "highlights": b.get("highlights", []), "bookmarks": b.get("bookmarks", []),
+            "highlights": b.get("highlights", []), "bookmarks": b.get("bookmarks", []), "grimmory": b.get("grimmory"),
             "has_cover": bool((cat or {}).get("has_cover")), "fable": b.get("fable")}
 
 
@@ -194,6 +194,45 @@ def checkout(cfg: Config, body: dict) -> dict:
 
 
 MAX_HIGHLIGHTS, MAX_BOOKMARKS = 2000, 500
+MAX_READING_SESSIONS = 20000
+
+
+def _take_reading_sessions(d: dict, body: dict) -> set:
+    """Real reading sessions from the Tama: {"id","start","end","seconds","start_pos","end_pos","start_percent",
+    "end_percent"} (times "YYYY-MM-DD HH:MM:SS" local). Idempotent on (id, start). Also feeds the per-day minutes."""
+    items = body.get("reading_sessions")
+    if not isinstance(items, list):
+        return set()
+    have = {r["uid"] for r in d.setdefault("reading_sessions", [])}
+    touched, per_day = set(), {}
+    for s in items[:2000]:
+        if not isinstance(s, dict):
+            continue
+        bid, start, end = str(s.get("id") or ""), str(s.get("start") or "")[:19], str(s.get("end") or "")[:19]
+        secs = int(_num(s.get("seconds"), 0, 24 * 3600))
+        if not bid or len(start) < 19 or len(end) < 19 or secs <= 0:
+            continue
+        uid = f"{bid}|{start}"
+        rec = {"uid": uid, "id": bid, "start": start, "end": end, "seconds": secs,
+               "start_pos": int(_num(s.get("start_pos"), 0, 2 ** 31)), "end_pos": int(_num(s.get("end_pos"), 0, 2 ** 31)),
+               "start_percent": round(_num(s.get("start_percent"), 0, 100), 1),
+               "end_percent": round(_num(s.get("end_percent"), 0, 100), 1)}
+        if uid in have:
+            d["reading_sessions"] = [rec if r["uid"] == uid else r for r in d["reading_sessions"]]
+        else:
+            d["reading_sessions"].append(rec)
+            have.add(uid)
+        touched.add(bid)
+    d["reading_sessions"] = d["reading_sessions"][-MAX_READING_SESSIONS:]
+    for r in d["reading_sessions"]:
+        if r["id"] in touched:
+            per_day.setdefault(r["start"][:10], {}).setdefault(r["id"], 0)
+            per_day[r["start"][:10]][r["id"]] += r["seconds"]
+    for day, books in per_day.items():
+        for bid, secs in books.items():
+            prev = d["sessions"].setdefault(day, {}).get(bid, 0)
+            d["sessions"][day][bid] = max(prev, secs // 60)
+    return touched
 
 
 def _anchor(v) -> str:
@@ -248,6 +287,8 @@ def return_book(cfg: Config, body: dict) -> dict:
         if not b:
             raise LoanError("That book isn't checked out")
         newly = _apply_progress(b, body, _text_crc(cfg, bid))
+        _take_reading_sessions(d, body)
+        _recount_minutes(d)
         b.update(state="returned", returned_at=_ts())
         devinfo = d["devices"].get(_dev(body), {})
         if "have" in devinfo:
@@ -255,6 +296,7 @@ def return_book(cfg: Config, body: dict) -> dict:
         _save(cfg, d)
     if newly:
         _fable_async(cfg, bid, "finished")
+    _grimmory(cfg, {bid})
     return {"ok": True}
 
 
@@ -280,20 +322,32 @@ def progress(cfg: Config, body: dict) -> dict:
             if len(day) == 10 and bid and mins:
                 prev = d["sessions"].setdefault(day, {}).get(bid, 0)
                 d["sessions"][day][bid] = max(prev, mins)     # re-sending the same day is idempotent
-        # recompute minute totals from sessions
-        totals: dict[str, int] = {}
-        for day in d["sessions"].values():
-            for bid, m in day.items():
-                totals[bid] = totals.get(bid, 0) + m
-        for bid, m in totals.items():
-            if bid in d["books"]:
-                d["books"][bid]["minutes"] = m
+        touched = _take_reading_sessions(d, body)
+        _recount_minutes(d)
         d["devices"].setdefault(dev, {})["seen"] = _ts()
         d["devices"][dev]["last_progress"] = _ts()
         _save(cfg, d)
     for bid in finished:
         _fable_async(cfg, bid, "finished")
+    _grimmory(cfg, touched | {str(i.get("id")) for i in body.get("books") or [] if isinstance(i, dict)})
     return {"ok": True, "finished": finished}
+
+
+def _recount_minutes(d: dict) -> None:
+    totals: dict[str, int] = {}
+    for day in d["sessions"].values():
+        for bid, m in day.items():
+            totals[bid] = totals.get(bid, 0) + m
+    for bid, m in totals.items():
+        if bid in d["books"]:
+            d["books"][bid]["minutes"] = m
+
+
+def _grimmory(cfg: Config, ids) -> None:
+    from . import grimmory
+    for bid in ids:
+        if bid:
+            grimmory.enqueue(cfg, bid)
 
 
 # ---------- Fable status link (experimental) ----------
@@ -331,8 +385,8 @@ def write_public(cfg: Config) -> None:
     today = time.strftime("%Y-%m-%d")
     week = [time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400 * i)) for i in range(7)]
     mins_week = sum(sum(d["sessions"].get(day, {}).values()) for day in week)
-    from . import dictionary
-    out = {"updated": _ts(), "library": library.status(cfg), "fable": fable_write.public_status(cfg),
+    from . import dictionary, grimmory
+    out = {"grimmory": grimmory.public_status(cfg),"updated": _ts(), "library": library.status(cfg), "fable": fable_write.public_status(cfg),
            "dictionary": dictionary.status(cfg),
            "devices": d["devices"], "books": books[:200],
            "minutes_today": sum(d["sessions"].get(today, {}).values()), "minutes_week": mins_week,

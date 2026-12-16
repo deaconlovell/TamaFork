@@ -337,11 +337,26 @@
       <h2>On the Tama <span class="count" id="rdCount"></span></h2>
       <div class="btns">
         <button id="rdRescan">Rescan library</button>
+        <button id="gmToggle">Grimmory sync</button>
         <button id="fwToggle">Fable status link</button>
       </div>
     </div>
     <div class="sub" id="rdSub">Waiting for the library scan…</div>
     <div class="rstats" id="rdStats"></div>
+    <div class="shelfform" id="gmForm">
+      <input type="text" id="gmUrl" placeholder="Grimmory address, e.g. http://192.168.4.64:6060">
+      <input type="text" id="gmUser" placeholder="Grimmory username" autocomplete="off">
+      <input type="password" id="gmPass" placeholder="Password" autocomplete="new-password">
+      <button class="primary" id="gmSave">Save &amp; test</button>
+      <button id="gmOnOff" style="display:none">Turn off</button>
+      <button id="gmOff" style="display:none">Disconnect</button>
+      <span class="msg" id="gmMsg"></span>
+      <div class="hint">Sends the Tama's <b>reading progress</b> (shown in Grimmory, and its reader opens at the right chapter)
+        and <b>reading sessions</b> (Grimmory's reading stats: heatmap, speed, peak hours) to your Grimmory account.
+        Books are matched by their file in the library. Highlights and bookmarks aren't sent. The password is stored on the
+        NAS and never shown again; leave it empty to keep the saved one. Grimmory has no official API, so an update to
+        Grimmory could break this; the dashboard will say so.</div>
+    </div>
     <div class="shelfform" id="fwForm">
       <textarea id="fwCookie" rows="3" style="flex:1;min-width:260px" placeholder="Paste a cookies.txt export for fable.co (signed in)"></textarea>
       <button class="primary" id="fwSave">Save &amp; test</button>
@@ -867,7 +882,7 @@ $("bkCheck").addEventListener("click", async () => {
 let reading = null;
 function renderReading() {
   const r = reading; if (!r) return;
-  const lib = r.library || {}, fw = r.fable || {};
+  const lib = r.library || {}, fw = r.fable || {}, gm = r.grimmory || {};
   const out = (r.books || []).filter(b => b.state === "out");
   $("rdCount").textContent = out.length ? `${out.length} borrowed` : "";
   let sub;
@@ -880,13 +895,14 @@ function renderReading() {
   $("rdStats").innerHTML = `<span><b>${r.minutes_today || 0} min</b>read today</span><span><b>${r.minutes_week || 0} min</b>this week</span>` +
     `<span><b>${r.finished_count || 0}</b>finished</span>` +
     `<span><b>${fw.connected ? (fw.enabled ? "On" : "Off") : "Not set"}</b>Fable status link${fw.last_error ? " ⚠" : ""}</span>` +
+    `<span><b>${gm.connected ? (gm.enabled ? `${gm.matched} books` : "Off") : "Not set"}</b>Grimmory sync${gm.last_error ? " ⚠" : ""}</span>` +
     `<span><b>${r.dictionary && r.dictionary.ready ? fmtN(r.dictionary.keys) + " words" : (r.dictionary && r.dictionary.state === "error" ? "Failed" : "Building…")}</b>dictionary</span>`;
   const show = out.concat((r.books || []).filter(b => b.state !== "out").slice(0, 6));
   $("rdGrid").innerHTML = show.map(b => {
     const pct = Math.round(b.percent || 0);
     const note = b.state === "out" ? (b.finished ? "finished ✓ · still on the Tama" : `on the Tama · ${pct}%`)
                : (b.finished ? "finished ✓" : `returned at ${pct}%`);
-    const fab = b.fable ? (b.fable.ok ? " · Fable ✓" : b.fable.skipped ? "" : " · Fable ⚠") : "";
+    const fab = (b.fable ? (b.fable.ok ? " · Fable ✓" : b.fable.skipped ? "" : " · Fable ⚠") : "") + (b.grimmory && b.grimmory.ok ? " · Grimmory ✓" : "");
     return `<div class="bk${b.state === "out" ? "" : " removed"}"><div class="cover" style="${b.has_cover ? `background-image:url('books/web/${esc(b.id)}.jpg')` : ""}"></div>
       <div class="meta"><div class="t">${esc(b.title || b.id)}</div><div class="a">${esc(b.author || "")}</div>
       <div class="d">${note}${b.minutes ? ` · ${b.minutes} min` : ""}${b.last_read ? ` · read ${fmtAgo(b.last_read)}` : ""}${fab}</div>
@@ -900,6 +916,11 @@ function renderReading() {
     det(errs.length, `EPUB${errs.length > 1 ? "s" : ""} couldn't be converted`, errs.map(([f, e]) => `${f} — ${e}`)) +
     det(lib.unsupported, `file${lib.unsupported > 1 ? "s" : ""} in another format (the Tama reads EPUB only)`, other) +
     det(pics.length, `comic${pics.length > 1 ? "s" : ""} / picture book${pics.length > 1 ? "s" : ""} left out (mostly images)`, pics);
+  $("gmOnOff").style.display = $("gmOff").style.display = gm.connected ? "" : "none";
+  $("gmOnOff").textContent = gm.enabled ? "Turn off" : "Turn on";
+  if (gm.url && !$("gmUrl").value) $("gmUrl").value = gm.url;
+  if (gm.user && !$("gmUser").value) $("gmUser").value = gm.user;
+  if (gm.last_error && !$("gmMsg").textContent) { $("gmMsg").className = "msg bad"; $("gmMsg").textContent = gm.last_error; }
   $("fwOnOff").style.display = $("fwOff").style.display = fw.connected ? "" : "none";
   $("fwOnOff").textContent = fw.enabled ? "Turn off" : "Turn on";
   if (fw.last_error && !$("fwMsg").textContent) { $("fwMsg").className = "msg bad"; $("fwMsg").textContent = fw.last_error; }
@@ -909,6 +930,21 @@ $("rdRescan").addEventListener("click", async () => {
   const b = $("rdRescan"); b.disabled = true; b.textContent = "Scanning…";
   try { await api("books/library_rescan", {}); } catch (e) {}
   setTimeout(() => { tickReading(); b.disabled = false; b.textContent = "Rescan library"; }, 4000);
+});
+$("gmToggle").addEventListener("click", () => { const f = $("gmForm"); f.style.display = f.style.display === "flex" ? "none" : "flex"; });
+$("gmSave").addEventListener("click", async () => {
+  const m = $("gmMsg"); m.className = "msg"; m.textContent = "Testing…";
+  try { const r = await api("books/grimmory_connect", { url: $("gmUrl").value.trim(), username: $("gmUser").value.trim(), password: $("gmPass").value });
+        $("gmPass").value = ""; m.className = "msg good";
+        m.textContent = `✓ Signed in. ${r.grimmory.matched} Tama books matched to Grimmory books.`; tickReading(); }
+  catch (err) { m.className = "msg bad"; m.textContent = err.message; }
+});
+$("gmOnOff").addEventListener("click", async () => {
+  try { await api("books/grimmory_enable", { on: !(reading && reading.grimmory && reading.grimmory.enabled) }); $("gmMsg").textContent = ""; tickReading(); }
+  catch (err) { $("gmMsg").className = "msg bad"; $("gmMsg").textContent = err.message; }
+});
+$("gmOff").addEventListener("click", async () => {
+  try { await api("books/grimmory_disconnect", {}); $("gmMsg").textContent = "Disconnected."; tickReading(); } catch (e) {}
 });
 $("fwToggle").addEventListener("click", () => { const f = $("fwForm"); f.style.display = f.style.display === "flex" ? "none" : "flex"; });
 $("fwSave").addEventListener("click", async () => {

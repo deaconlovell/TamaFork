@@ -301,6 +301,11 @@ def ensure(cfg: Config, session=None) -> dict:
     info = {**meta, "file": "en.tdx", "size": len(data), "crc32": f"{zlib.crc32(data):08x}", "built": _ts()}
     (d / "dict.json").write_text(json.dumps(info) + "\n")
     _status.update(state="idle", finished=_ts())
+    try:
+        from . import loans
+        loans.write_public(cfg)            # refresh the dashboard now, not at the next library scan
+    except Exception:
+        pass
     log.info("dictionary: %d words, %d entries, %.1f MB", meta["keys"], meta["entries"], len(data) / 1e6)
     return info
 
