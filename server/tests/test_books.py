@@ -298,7 +298,7 @@ def test_dictionary_build_and_lookup(cfg):
     assert tdx[:4] == b"TDX1" and _z.crc32(tdx[32:]) == dictionary.HEADER.unpack_from(tdx)[7]
     run = dictionary.lookup(tdx, "Running,")
     assert run and run[0].startswith("\x03run\n\x02verb\x02\n1. move fast on foot\n\x01don’t run\x01\n")
-    assert "Also: sprint" in run[0] and "\x02noun\x02\n1. a score in baseball" in run[0]
+    assert "\x01don’t run\x01\nSynonyms: sprint\n2. operate\n" in run[0] and "\x02noun\x02\n1. a score in baseball" in run[0]
     assert dictionary.lookup(tdx, "ran") == run and dictionary.lookup(tdx, "Sprinted") != []
     did = dictionary.lookup(tdx, "didn’t")
     assert did and did[0].startswith("\x03do\n\x02verb\x02")              # lowercase spelling and the verb first
