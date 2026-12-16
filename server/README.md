@@ -79,7 +79,8 @@ The token is stored in `config/shelfarr.json` (mode 600). Requests are made as t
 The Tama borrows books from the Grimmory library folder (`/mnt/DataTank/books/library`, mounted read-only at `/books`).
 - Every 30 min (and on **Rescan library**) each new or changed EPUB is converted once into a `.tbk` file the Tama can
   read without parsing EPUB: clean text with italic/bold/heading/scene-break marks, chapter list, 120×180 cover.
-  Books with DRM and non-EPUB files are skipped and listed on the dashboard. Data: `state/books/index.json`.
+  Books with DRM, comics/picture books (mostly images) and non-EPUB files are left out and listed on the dashboard.
+  Titles are tidied (ISBNs, edition and series tags removed; subtitle split off). Data: `state/books/index.json`.
 - The catalog the Tama browses: `public/books/catalog.json` (version) + `catalog.tsv`, plus 60×90 thumbnails.
 - Loans live on the server (`state/books/loans.json`): the Tama holds up to N books (3 by default, set on the Tama).
   Returning one frees a slot; its reading position is remembered and comes back if you borrow it again.
@@ -112,7 +113,7 @@ art/<album_id>.565     120×120 raw RGB565 little-endian (draw16bitRGBBitmap, no
 art/<album_id>.jpg     same image as JPEG
 status.json            last run summary (for humans)
 books/catalog.json     {"schema":1, "version", "count", "sha1", "file":"catalog.tsv"}
-books/catalog.tsv      "#id title author series series_index words size added", sorted by title (ignoring The/A/An)
+books/catalog.tsv      "#id title author series series_index words size added subtitle", sorted by title (ignoring The/A/An)
 books/tbk/<id>.tbk     a book for the reader (see docs/ereader-build.md)
 books/thumbs/<id>.565  60×90 RGB565 LE thumbnail
 reading.json           loans, minutes read, library scan status (for the dashboard)
