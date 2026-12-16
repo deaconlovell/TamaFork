@@ -1,6 +1,6 @@
 # E-reader and lending library: build doc (SPEC §21)
 
-**Status:** server side built (Dec 16 2026, Tama Helper). Device side to build in phase 9 (§26).
+**Status:** server side built and live (Dec 16 2026, Tama Helper). Device side to build in phase 9 (§26).
 **Audience:** the firmware Claude Code session. Read SPEC.md first; this doc replaces §21 and adds to §14.7, §14.8,
 §16.1, §22 and §23. Items marked **[TBD]** are suggestions: confirm with Ber.
 
@@ -13,8 +13,14 @@
   **right away over Wi-Fi**.
 - When all slots are full, borrowing means **trading**: pick a book to **return** (it's deleted from the SD card) and the
   new one comes down. Returning an **unfinished** book asks for confirmation first.
-- The **server remembers the reading position** of every book ever borrowed. Borrowing it again resumes there.
-- The **device lays out the text** (font size changes on the device). The server sends clean text plus styling marks.
+- The **server remembers the reading position, highlights and bookmarks** of every book ever borrowed. Borrowing it
+  again brings them all back.
+- The **device lays out the text** (font, size and colours change on the device). The server sends clean text plus
+  styling marks, and pictures sized for the screen.
+- **Pictures get their own page**, as big as the screen allows.
+- **Reading controls (Dec 16):** A = previous page, B = next page. The page is **saved automatically the moment it
+  shows**; there's no save button. **Clicking the dial opens the reader menu** (font, size, colours, dictionary,
+  highlighter, bookmark, …). **Dictionary** and **highlighter** pick words with the dial (§6.4, §6.5).
 - **Reading counts toward the Focus habit.** **Finishing a book earns coins.**
 - Fable: the server can mark books *Currently reading* / *Finished* (experimental). Reading % can't be sent (§10).
 
@@ -23,9 +29,10 @@
 ```
 Grimmory library (EPUB files)  ──►  Tama Helper (NAS)                         ──►  Tama
 /mnt/DataTank/books/library         every 30 min: EPUB → .tbk, catalog            Library → Books
-                                    loans + positions (state/books/loans.json)    My Books (N slots), Browse,
+                                    loans, positions, highlights, bookmarks       My Books (N slots), Browse,
                                     /api/tama/books/*  (status/checkout/           reader, nightly progress POST
                                                         return/progress)
+                                    offline dictionary (Open English WordNet)
                                     Fable status link (experimental)
 ```
 
@@ -43,19 +50,22 @@ anything if no token is configured there).
 | `books/catalog.tsv` | UTF-8, tab-separated, one book per line, first line is a `#` header: `#id title author series series_index words size added subtitle`. **Sorted by title**, ignoring a leading The/A/An. `title` is short (ISBNs, edition tags like "(Vintage Classics)" and series tags are removed; the subtitle is split off). `size` = .tbk bytes; `added` = `YYYY-MM-DD`. Ignore extra columns added later. Comics and picture books (mostly images) are left out. Text fields never contain tabs or newlines and use only the device charset (§5). |
 | `books/thumbs/<id>.565` | 60×90 RGB565 little-endian, raw (10,800 bytes). Missing if the book has no cover: draw a placeholder (title on a coloured block). |
 | `books/tbk/<id>.tbk` | The book (§4). Download it only after a successful checkout. |
+| `books/dict/dict.json` | `{"file":"en.tdx","size","crc32","edition":"2025","build","keys","entries","source","license"}` |
+| `books/dict/en.tdx` | The offline dictionary (§6.6), ~17 MB. |
 
-- `id` = 12 lowercase hex chars, stable for the same text (re-tagging the file on the server doesn't change it).
+- `id` = 12 lowercase hex chars, from the book's own words. Re-tagging the file, renaming it, or a converter change that
+  only moves pictures or formatting doesn't change it.
 - HTTP Range is supported (Caddy), so downloads can resume.
 
-## 4. TBK v1 file format
+## 4. TBK v2 file format
 
 All integers little-endian.
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 4 | magic `"TBK1"` |
-| 4 | 2 | version = 1 |
-| 6 | 2 | flags: bit0 = has cover |
+| 0 | 4 | magic `"TBK2"` |
+| 4 | 2 | version = 2 |
+| 6 | 2 | flags: bit0 = has cover, bit1 = has pictures |
 | 8 | 4 | meta_offset (always 64) |
 | 12 | 4 | meta_len |
 | 16 | 4 | text_offset |
@@ -64,13 +74,23 @@ All integers little-endian.
 | 28 | 2 | cover_w (120, or 0) |
 | 30 | 2 | cover_h (180, or 0) |
 | 32 | 4 | CRC32 of every byte after the 64-byte header |
-| 36 | 28 | reserved, 0 |
-| 64 | … | meta JSON, then the text blob, then the cover (RGB565 LE, w×h×2 bytes) |
+| 36 | 4 | pictures_offset: the picture table (0 if none) |
+| 40 | 2 | picture_count |
+| 42 | 22 | reserved, 0 |
+| 64 | … | meta JSON, text blob, cover (RGB565 LE, w×h×2), picture table, picture data |
+
+**Picture table:** `picture_count` entries of 24 bytes:
+`u32 offset, u32 len, u16 w, u16 h, u32 side_offset, u32 side_len, u16 side_w, u16 side_h` (offsets are from the start
+of the file; `side_len` = 0 if none). Each picture is a **baseline JPEG** already scaled to fill as much of 240×320 as
+its shape allows (small pictures are scaled up), so the device only decodes and centres it (JPEGDEC, Apache-2.0, is
+fast on the S3). Wide pictures also have a **sideways** copy (rotated 90° clockwise, also fitted to 240×320) when that
+is at least 30% bigger on screen. Typical size 15–40 KB each.
 
 **Meta JSON** (compact, typically 2–15 KB):
 ```json
-{"id":"e7b366733d5f","title":"The Brothers Karamazov","subtitle":"","full_title":"The Brothers Karamazov","author":"Fyodor Dostoevsky","authors":["Fyodor Dostoevsky"],
- "images":0,"picture_book":false,"series":"","series_index":"","language":"en","isbn":"","words":358990,"text_len":1936102,
+{"id":"4958914643b5","title":"The Brothers Karamazov","subtitle":"","full_title":"The Brothers Karamazov",
+ "author":"Fyodor Dostoevsky","authors":["Fyodor Dostoevsky"],"images":0,"pictures":0,"picture_book":false,
+ "series":"","series_index":"","language":"en","isbn":"","words":358990,"text_len":1936102,"text_crc32":"…",
  "chapters":[{"title":"Book I","start":0,"len":15234}, …],"replaced_chars":0}
 ```
 Chapters are contiguous and cover the whole text: `start` is a byte offset into the text blob.
@@ -82,59 +102,146 @@ Chapters are contiguous and cover the whole text: `start` is a byte offset into 
 | `0x01` | italic on/off (toggles; balanced within a paragraph) |
 | `0x02` | bold on/off (same) |
 | `0x03` | first byte of a **heading** paragraph (render bigger/bold, centred, extra space above; start a new page if it's the first paragraph of a chapter **[TBD]**) |
-| `0x04` | a **scene break** (the whole paragraph): draw a centred `* * *` or small ornament |
+| `0x04` | a **scene break** (the whole paragraph): draw a centred `* * *` or small ornament. Small decorative images in the EPUB become this. |
 | `0x05` | first byte of a **block quote** paragraph: indent both sides |
-| `0x07` | an **image placeholder** (the whole paragraph): draw a small "[picture]" marker, or skip |
+| `0x07` + digits | a **picture**: the whole paragraph is `0x07` followed by the picture number in ASCII (`"\x0712"` = picture 12). See §6.2. |
 
 Real sizes: Pride and Prejudice 0.7 MB / 123k words, Moby Dick 1.2 MB, Brothers Karamazov 1.9 MB / 359k words.
 **Don't load the whole text into RAM.** Read it from SD in chunks (e.g. 8 KB windows) by byte offset.
 
 **Reading position = a byte offset into the text blob**, always at the start of a UTF-8 character (ideally a word
-start). It survives font-size changes. `percent = position * 100 / text_len`.
+start). It survives font-size changes. `percent = position * 100 / text_len`. With every saved spot (position,
+bookmark) also keep an **anchor**: the first ≤ 32 bytes of text from that spot, cut at a character boundary. The
+server uses anchors to move spots if a book is ever re-converted (§9).
 
-## 5. Characters and fonts
+## 5. Characters, fonts and colours
 
 The server folds everything to this set (anything else becomes `?`, which is rare):
 Basic Latin U+0020–007E, Latin-1 U+00A0–00FF, Latin Extended-A U+0100–017F, U+2010–2027 (dashes, curly quotes,
 bullet, ellipsis), U+2030–203A (‰, primes, ‹ ›), € U+20AC, ™ U+2122. That's ~420 glyphs.
 
-- Font: **Literata** (SIL OFL, made for long-form reading). Ship 4 styles: Regular, Italic, Bold, Bold Italic.
-- Sizes **[TBD]**: 5 steps, e.g. 14 / 16 / 18 / 21 / 24 px. Default 18.
+- **Typefaces [TBD]:** **Literata** (serif, made for long-form reading) and **Atkinson Hyperlegible** (sans, very
+  clear at small sizes). Both SIL OFL. 4 styles each: Regular, Italic, Bold, Bold Italic.
+- **Sizes [TBD]:** 5 steps, e.g. 14 / 16 / 18 / 21 / 24 px. Default 18.
 - Write a desktop tool `tools/fontgen/` (Python + freetype-py) that renders these glyphs to a simple binary font:
   4-bit antialiased bitmaps, per-glyph advance/offset/size, a codepoint → glyph lookup, and kerning pairs (optional).
-  Output to the SD card at `/books/fonts/literata-<style>-<size>.tfn`. Estimated size: ~40–80 KB per style per size,
-  about 1 MB total. Load the current size's 4 styles into PSRAM when the reader opens.
-- Draw text antialiased against the page background (blend with a 16-step lookup). Put the OFL licence file in the repo.
+  Output to the SD card at `/books/fonts/<face>-<style>-<size>.tfn`. ~40–80 KB per style per size, ~2 MB total.
+  Load the current face and size (4 styles) into PSRAM when the reader opens.
+- Draw text antialiased against the page background (blend with a 16-step lookup per colour theme). Put the OFL
+  licence files in the repo.
+- **Colour themes [TBD]:** Day (near-black on warm white), Sepia (brown on cream), Night (light grey on black),
+  Low light (dim amber on black, for bed). Each theme also defines the highlight tint, the word-cursor colour and the
+  picture-page background (black for Night/Low light, the paper colour otherwise).
 
 ## 6. Reader
 
 **Layout:** full screen 240×320, no HUD. Text area about 220×294 (10 px side margins **[TBD]**), plus a 1-line footer:
-`Ch 3 · 42%` on the left, the time on the right **[TBD]**. Paragraph indent ~1 em, no blank line between ordinary
-paragraphs; headings, block quotes and scene breaks get vertical space. Ragged right, no hyphenation in v1. Break
-words longer than a line by characters.
+`Ch 3 · 42%` on the left, the time on the right **[TBD]**, and a small ribbon in the top-right corner when the page is
+bookmarked. Paragraph indent ~1 em, no blank line between ordinary paragraphs; headings, block quotes and scene
+breaks get vertical space. Ragged right, no hyphenation in v1. Break words longer than a line by characters.
+Highlighted words are drawn on the theme's highlight tint.
 
 **Pagination happens on the device**, forward from a byte offset: lay out lines until the page is full; the page's end
 offset is the next page's start. Previous page is the hard part. Suggested approach:
-- Keep a **page-start index** per book and font size in `/books/lib/<id>.pg<size>` (uint32 offsets). Build it in the
-  background a chapter at a time, starting from the current chapter. Until it covers the current spot, "previous
+- Keep a **page-start index** per book, face and size in `/books/lib/<id>.pg<face><size>` (uint32 offsets). Build it in
+  the background a chapter at a time, starting from the current chapter. Until it covers the current spot, "previous
   page" lays out forward from the chapter start (or from the start of the previous paragraph if the chapter is huge)
   until it reaches the current page start, and uses the last page before it.
-- Changing font size: delete nothing, just switch to the other `.pg<size>` file and find the page containing the
-  current position.
+- Changing font or size: delete nothing, switch to the matching index file and find the page containing the current
+  position.
 
-**Controls:**
+### 6.1 Controls (normal reading)
 | Input | Action |
 |---|---|
-| Rotate CW / CCW | Next / previous page (one detent = one page) |
-| Click | Reader menu: **Font size** (number picker over the size steps) · **Go to %** (number picker, 1% steps) · **Chapters** (list, jump) · **Return this book** · **Book info** (title, author, words, % and time read) |
-| A | Save position, back to My Books |
-| B | Global shortcut (save position first) |
+| **B** | **Next page** |
+| **A** | **Previous page** (on the first page: nothing) |
+| **Click** | **Reader menu** (§6.3) |
+| Rotate CW / CCW | Also next / previous page **[TBD: or nothing, to avoid accidental turns]** |
+| Hold + rotate CCW | Close the book, back to My Books (the zoom-out gesture) |
 
-- Save the position to NVS on every page turn (current book only, cheap), and to `/books/state.json` when leaving the
-  reader, on sleep, and every 10 page turns.
+- In the reader, **B is not the global shortcut** and **A is not "back"**; they only turn pages (SPEC §4.3 override).
+- **Autosave:** as soon as a page (or picture page) is on screen, write its start offset and anchor to NVS for the
+  current book. No button, no "save on exit". Flush `/books/state.json` on leaving the reader, before sleep, and every
+  10 pages (SD writes are batched per SPEC §6.7; NVS is the source of truth until then).
 - Screen timeout: while in the reader, use **3 min** instead of the normal setting **[TBD]**.
 - Reaching the **last page** shows an end card: "The End · You finished *Title*!" plus the coin reward if earned (§8),
   then marks the book finished.
+
+### 6.2 Pictures
+- A picture paragraph (`0x07` + number) **always starts a new page**: the text before it ends its page early.
+- The picture page is **full screen**: no footer, no margins. Decode the JPEG and centre it on the theme's picture
+  background. If Settings → Books → **Turn wide pictures sideways** is on (default on **[TBD]**) and the picture has a
+  sideways copy, show that instead.
+- The next page turn continues with the text after the picture. Two pictures in a row = two picture pages.
+- The picture page's position is the byte offset of its `0x07`, so autosave, bookmarks and Go to % all work on it.
+- In dictionary / highlighter mode, picture pages are skipped over by the word cursor.
+
+### 6.3 Reader menu (click)
+A list over the page (rotate to move, click to choose, A = close the menu):
+
+| Item | What it does |
+|---|---|
+| **Dictionary** | Start word picking for the dictionary (§6.4) |
+| **Highlighter** | Start word picking for a highlight (§6.5) |
+| **Bookmark this page** / **Remove bookmark** | Toggles a bookmark on the current page (toast: "Bookmarked") |
+| **Bookmarks & highlights** | One list, in book order: bookmarks (chapter + %) and highlights (first words). Click = jump there. Long click = delete (confirm). |
+| **Chapters** | List; click to jump |
+| **Go to %** | Number picker, 1% steps |
+| **Font** | Literata / Atkinson Hyperlegible |
+| **Size** | Number picker over the size steps, with a live preview line |
+| **Colours** | Day / Sepia / Night / Low light |
+| **Book info** | Title, author, words, %, time read, highlights count |
+| **Return this book** | The return flow (§7.2) |
+| **Close book** | Back to My Books |
+
+Font, size and colours apply to every book (Settings → Books holds the same values).
+
+### 6.4 Dictionary
+1. Menu → **Dictionary**. The page stays; a **word cursor** (theme cursor colour box) appears on the first word of the
+   page **[TBD: or the word nearest the middle]**.
+2. **Rotate** moves the cursor one word at a time. Past the last word it turns to the next page; before the first word,
+   to the previous page. A word = a run of letters, digits, apostrophes and inner hyphens; punctuation is skipped.
+3. **Click** looks the word up and opens the **entry** full screen.
+   - **Rotate** scrolls the entry (a few lines per detent).
+   - **Click** closes it and **goes straight back to normal reading** on the same page.
+   - **A** goes back to word picking instead (to look up another word).
+   - No entry: a toast "No entry for 'xyz'" and stay in word picking.
+4. **A** while picking words = back to normal reading.
+
+**Dictionary file:** `/books/dict/en.tdx` (TDX v1, ~17 MB, from Open English WordNet 2025, CC BY 4.0; credit it on
+the About screen). Layout:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | magic `"TDX1"` |
+| 4 | 2 | version = 1 |
+| 8 | 4 | key_count |
+| 12 | 4 | offsets_off: key_count × u32, absolute offset of each key record, keys sorted bytewise |
+| 16 | 4 | entries_off |
+| 20 | 4 | entries_len |
+| 24 | 4 | CRC32 of every byte after the 32-byte header |
+| 32 | … | meta JSON, key records, offsets table, entries |
+
+- Key record: the key (UTF-8, lower case, NUL-terminated), `u8 n`, then `n × u32` entry offsets (from `entries_off`).
+- Entry: `u32 length`, then text in **the same codes as a book** (so the reader's layout engine draws it):
+  `0x03` headword line, `0x02noun0x02` part-of-speech line, `1. definition`, `0x01example0x01` in italics,
+  `Also: synonyms`. Show all entries a key points to, in order.
+- Keys include inflected forms (running → run, mice → mouse, cried → cry, happier → happy) and common contractions
+  (didn't → do). 203,525 keys, 74,441 entries.
+- **Lookup:** lower-case the word, turn ’ into ', strip surrounding punctuation and a trailing `'s`; binary search the
+  offsets table (~18 reads of the SD for 200k keys); if not found and the word has a hyphen, try each part.
+- **If the dictionary isn't on the SD yet**, the Dictionary item shows "Dictionary not downloaded yet: it comes with
+  the next sync (or copy books/dict/en.tdx to the card)".
+
+### 6.5 Highlighter
+1. Menu → **Highlighter**. The word cursor appears as in §6.4.
+2. **Rotate** to the first word, **click** to set the start.
+3. **Rotate** to extend (the selection is drawn live and can run onto following pages; rotating back before the start
+   word does nothing), **click** to save. Toast: "Highlighted".
+4. **A** at any point cancels and returns to normal reading.
+- If the start word is already inside a highlight, clicking it asks "Remove this highlight?" (Yes / No) instead.
+- A highlight stores `start`, `end` (byte offsets; end = just after the last word), `text` (the plain text, styling codes
+  removed, up to 2000 bytes) and `created`.
 
 ## 7. Library → Books screens
 
@@ -155,7 +262,7 @@ MY BOOKS            2 / 3
 - Rotate = scroll (accelerate on fast turns). **B = sort** (Title / Author / Newest) in this screen. **Long click =
   letter jump** (rotate through A–Z, click to jump). Optional **Search** row at the top using the character picker
   (§8.3), matching title or author.
-- Click a book = **Detail**: bigger thumbnail, title, author, series, length, then **Borrow**.
+- Click a book = **Detail**: bigger thumbnail, title, subtitle, author, series, length, then **Borrow**.
 - The catalog list must stream from `/books/catalog.tsv` on SD (hundreds of rows). Build a small in-PSRAM index of
   line offsets (and one per sort order) when Browse opens.
 
@@ -166,12 +273,13 @@ Borrow ─► slots free? ── yes ──────────────�
                          └─ unfinished? ─► "You're 42% through Moby Dick. Return it?"  Yes / No
                                              └─ Yes ─► Return ─► Checkout
 ```
-- **Return:** POST `return` (§9) with the latest position. Only after the server answers `ok` delete
-  `/books/lib/<id>.tbk` and its `.pg*` files and free the slot. If the server can't be reached: "Couldn't reach the
-  library. Try again when you're home." Nothing changes.
+- **Return:** POST `return` (§9) with the latest position, anchor, highlights and bookmarks. Only after the server
+  answers `ok` delete `/books/lib/<id>.tbk`, its `.pg*` and `.notes.json` files and free the slot. If the server can't
+  be reached: "Couldn't reach the library. Try again when you're home." Nothing changes.
 - **Checkout:** POST `checkout` → GET the returned `url` to `/books/lib/<id>.tbk.part` (progress bar, Range resume if
-  retried) → check the file size and the CRC32 of the whole file against the response → rename → read the meta →
-  open the book at the returned `position`. Toast: "Borrowed *Title*".
+  retried) → check the file size and the CRC32 of the whole file against the response → rename → write the returned
+  highlights and bookmarks to `/books/lib/<id>.notes.json` → open the book at the returned `position`.
+  Toast: "Borrowed *Title*".
 - Wi-Fi turns on for the flow and off afterwards (§20.1). Borrowing is immediate, not nightly, so it ignores the
   nightly battery threshold, but refuse below 15% battery **[TBD]** unless charging.
 - If Ber lowers the max below what's on the Tama, nothing is returned automatically: Borrow is blocked ("Return a
@@ -180,9 +288,9 @@ Borrow ─► slots free? ── yes ──────────────�
 ## 8. Focus minutes and coins
 
 **Focus (HABIT_FOCUS):** reading time adds to `todayCount` minutes, like the Focus Timer.
-- Count time only while the reader is open and active: the time between page turns, with each gap **capped at 3 min**
-  (idle cutoff). Accumulate seconds; add whole minutes to Focus as they complete (so a 90 s read doesn't round to 0
-  over several sessions).
+- Count time only while the reader is open and active: the time between inputs (page turns, dictionary, highlighter,
+  menu), with each gap **capped at 3 min** (idle cutoff). Accumulate seconds; add whole minutes to Focus as they
+  complete (so a 90 s read doesn't round to 0 over several sessions).
 - Log each day's reading minutes per book in `/books/sessions.json` for the server (§9).
 - Today's total shows on the Focus Timer screen as "Today's sessions: 45 min total (incl. 20 min reading)" **[TBD]**.
 
@@ -190,7 +298,7 @@ Borrow ─► slots free? ── yes ──────────────�
 - Once per book id, ever: keep rewarded ids in `/books/rewarded.txt`.
 - Anti-gaming: pay only if active reading time for that book (device-side, all loans) is at least
   `words / 600` minutes (i.e. no faster than 600 wpm) **[TBD]**. Otherwise the book is still marked finished, no coins.
-  "Go to %" jumps don't count as reading.
+  "Go to %" and chapter jumps don't count as reading.
 - Counts toward `lifetimeEarned` and `coinsEarnedThisCycle`.
 
 ## 9. Server API (POST JSON, base = server URL)
@@ -200,22 +308,29 @@ All responses are JSON. Errors: HTTP 400 `{"error":"human-readable message"}` (s
 
 | Call | Body | Answer |
 |---|---|---|
-| `api/tama/books/status` | `{"device","have":[ids on the SD]}` | `{"ok","catalog_version","loans":[{"id","title","author","state":"out","position","percent","finished","last_read","minutes"}]}` |
-| `api/tama/books/checkout` | `{"device","id","have":[ids]}` | `{"ok","url":"books/tbk/<id>.tbk","size","crc32":"8 hex, whole file","position","percent","title","author"}` |
-| `api/tama/books/return` | `{"device","id","position","percent","finished":bool}` | `{"ok"}` |
-| `api/tama/books/progress` | `{"device","books":[{"id","position","percent","finished","last_read":"YYYY-MM-DD HH:MM:SS"}],"sessions":[{"date":"YYYY-MM-DD","id","minutes"}]}` | `{"ok","finished":[ids newly finished]}` |
+| `api/tama/books/status` | `{"device","have":[ids on the SD]}` | `{"ok","catalog_version","loans":[{"id","title","author","state":"out","position","percent","finished","last_read","minutes","highlights","bookmarks"}]}` |
+| `api/tama/books/checkout` | `{"device","id","have":[ids]}` | `{"ok","url":"books/tbk/<id>.tbk","size","crc32":"8 hex, whole file","position","percent","title","author","highlights":[…],"bookmarks":[…]}` |
+| `api/tama/books/return` | `{"device","id","position","anchor","percent","finished":bool,"highlights":[…],"bookmarks":[…]}` | `{"ok"}` |
+| `api/tama/books/progress` | `{"device","books":[{"id","position","anchor","percent","finished","last_read":"YYYY-MM-DD HH:MM:SS","highlights":[…],"bookmarks":[…]}],"sessions":[{"date":"YYYY-MM-DD","id","minutes"}]}` | `{"ok","finished":[ids newly finished]}` |
 
+- Highlight: `{"start","end","text","created"}`. Bookmark: `{"pos","anchor","label","created"}` (`label` optional).
+  The lists are sent **whole** and replace the server's copy; leave a key out to keep the server's copy. Up to 2000
+  highlights and 500 bookmarks per book.
 - `have` lets the server fix itself: any book it thinks is on the Tama but isn't in `have` is marked returned.
 - `sessions` are idempotent per (date, id): sending the same day twice is safe (the server keeps the larger number),
   so resend all days not yet acknowledged and clear them after `ok`.
-- `position` the server returns on checkout is where Ber left off last time (0 for a new book).
+- `position` the server returns on checkout is where Ber left off last time (0 for a new book). If the book was
+  re-converted since, the server has already moved the position, bookmarks and highlights to where their anchor text
+  now is, so the device uses them as given.
 
 ### 9.1 Nightly sync additions (§20.4, same Wi-Fi session as music)
-1. POST `progress` with every book on the Tama and any unsent sessions.
+1. POST `progress` with every book on the Tama (position, anchor, highlights, bookmarks) and any unsent sessions.
 2. POST `status` with `have` (keeps the server's loan list honest).
 3. GET `books/catalog.json`. If `version` changed: download `catalog.tsv` to `.part`, rename; then fetch thumbnails
    for ids that are new, and delete thumbnails for ids that are gone.
-4. Show nothing unless something changed ("12 new books in the library").
+4. GET `books/dict/dict.json`. If the local copy's `crc32` differs or there is none: download `en.tdx` to `.part`
+   (Range resume across nights; ~17 MB, so only while charging **[TBD]**), check size and CRC, rename.
+5. Show nothing unless something changed ("12 new books in the library").
 Browse also offers **Refresh catalog** in its menu for when Ber wants new arrivals now.
 
 ## 10. Fable (what the server does, for context)
@@ -225,49 +340,63 @@ Browse also offers **Refresh catalog** in its menu for when Ber wants new arriva
   when the Tama reports it finished, *Finished* (which also moves it off *Want to Read*). It uses Ber's Fable web
   session, because Fable has no public API, and only matches books that are on a watched Fable list.
 - **Reading % can't go to Fable**: the website has no endpoint for it (only the phone app sets progress). The
-  dashboard shows progress instead. Nothing on the device changes for any of this.
+  dashboard shows progress and highlights instead. Nothing on the device changes for any of this.
 
 ## 11. SD card layout
 
 ```
-/books/catalog.json            last catalog version seen
-/books/catalog.tsv             the server catalog
-/books/thumbs/<id>.565         60×90 thumbnails
-/books/lib/<id>.tbk            borrowed books (at most N)
-/books/lib/<id>.pg<size>       page-start index per font size (cache, safe to delete)
-/books/fonts/literata-*.tfn    reader fonts (from tools/fontgen)
-/books/state.json              {"max":3,"font":18,"books":{id:{"position","percent","finished","last_read","minutes_read"}}}
-/books/sessions.json           unsent {date:{id:minutes}}
-/books/rewarded.txt            book ids that already paid coins, one per line
+/books/catalog.json              last catalog version seen
+/books/catalog.tsv               the server catalog
+/books/thumbs/<id>.565           60×90 thumbnails
+/books/lib/<id>.tbk              borrowed books (at most N)
+/books/lib/<id>.notes.json       {"highlights":[…],"bookmarks":[…]} for that book
+/books/lib/<id>.pg<face><size>   page-start index per face and size (cache, safe to delete)
+/books/fonts/*.tfn               reader fonts (from tools/fontgen)
+/books/dict/en.tdx, dict.json    offline dictionary
+/books/state.json                {"max":3,"face":0,"size":18,"theme":0,"sideways":true,
+                                  "books":{id:{"position","anchor","percent","finished","last_read","seconds_read"}}}
+/books/sessions.json             unsent {date:{id:minutes}}
+/books/rewarded.txt              book ids that already paid coins, one per line
 ```
-Settings → **Books** (new row in §14.8): **Max books on the Tama** (1–10, default 3), **Default font size**,
-**Reading counts toward Focus** (on). The server and token come from Music Sync. Settings → Storage shows the book count.
+Settings → **Books** (new row in §14.8): **Max books on the Tama** (1–10, default 3), **Font**, **Size**, **Colours**,
+**Turn wide pictures sideways** (on), **Reading counts toward Focus** (on), **Dictionary** (status: downloaded /
+not yet, size). The server and token come from Music Sync. Settings → Storage shows the book count.
 
 ## 12. Data model additions (§22)
 
 ```cpp
 struct BookSlot {             // mirrors /books/state.json; current book's position also in NVS
   char     id[13];
-  uint32_t position;          // byte offset into the text blob
+  uint32_t position;          // byte offset into the text blob (start of the page on screen)
+  char     anchor[33];        // first ≤32 bytes of text at position
   uint32_t textLen;
   uint16_t chapter;           // cached for the footer
   bool     finished;
   uint32_t lastReadTs;
   uint32_t secondsRead;       // active reading, all loans of this id on this device
 };
-struct BookSettings { uint8_t maxBooks = 3; uint8_t fontSize = 18; bool countsAsFocus = true; };
+struct Highlight { uint32_t start, end; uint32_t createdTs; /* text kept in the notes file */ };
+struct Bookmark  { uint32_t pos; char anchor[33]; uint32_t createdTs; };
+struct BookSettings {
+  uint8_t maxBooks = 3; uint8_t face = 0; uint8_t size = 18; uint8_t theme = 0;
+  bool sidewaysPictures = true; bool countsAsFocus = true;
+};
+enum ReaderMode : uint8_t { READ, MENU, DICT_PICK, DICT_ENTRY, HL_PICK_START, HL_PICK_END };
 ```
 
 ## 13. Build order (inside phase 9)
 
-1. `tools/fontgen` + a font renderer test screen (all sizes and styles, the full charset).
-2. TBK reader: parse the header and meta, CRC check, chunked text access by offset; unit-test on the PC with a real
-   `.tbk` from the server (`http://192.168.4.64:8484/books/tbk/<id>.tbk`).
-3. Layout engine and pagination (forward first, then the page-index cache), then the reader screen and menu.
-4. My Books and the reader wired to `/books/state.json`.
-5. Browse (catalog stream, sort, letter jump, search), detail.
-6. Wi-Fi checkout / return / trade flow with error handling.
-7. Focus minutes and the finish reward.
-8. Nightly sync additions.
+1. `tools/fontgen` + a font renderer test screen (both faces, all sizes and styles, the full charset, every theme).
+2. TBK reader: parse the header, meta and picture table, CRC check, chunked text access by offset; unit-test on the PC
+   with a real `.tbk` from the server (`http://192.168.4.64:8484/books/tbk/<id>.tbk`).
+3. Layout engine and pagination (forward first, then the page-index cache), picture pages, then the reader screen,
+   A/B paging and autosave.
+4. Reader menu: font, size, colours, chapters, Go to %, bookmarks.
+5. Word cursor, then the dictionary (TDX lookup + entry view), then the highlighter.
+6. My Books and the reader wired to `/books/state.json` and the notes files.
+7. Browse (catalog stream, sort, letter jump, search), detail.
+8. Wi-Fi checkout / return / trade flow with error handling.
+9. Focus minutes and the finish reward.
+10. Nightly sync additions (progress with notes, catalog, dictionary).
 
-Test against the emulator first (§0): add a mode that reads `.tbk` files and the catalog from a local folder.
+Test against the emulator first (§0): add a mode that reads `.tbk` files, the catalog and `en.tdx` from a local folder.
