@@ -46,8 +46,11 @@ def make_epub(title="A Test Book", author="Ann Author", chapters=None, isbn="978
     z.writestr("OEBPS/nav.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>{nav}</ol></nav></body></html>')
     for i, (t, body) in enumerate(chapters):
         z.writestr(f"OEBPS/text/c{i}.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title><style>p{{}}</style></head><body><h1>{t}</h1>{body}</body></html>')
+    from PIL import Image
+    for name, size in (("pic.png", (600, 400)), ("p.png", (300, 400)), ("rule.png", (200, 20)), ("dot.png", (20, 20))):
+        b = io.BytesIO(); Image.new("RGB", size, (30, 90, 160)).save(b, "PNG")
+        z.writestr(f"OEBPS/text/{name}", b.getvalue())
     if cover:
-        from PIL import Image
         im = Image.new("RGB", (300, 450), (200, 30, 40))
         b = io.BytesIO(); im.save(b, "PNG")
         z.writestr("OEBPS/images/cover.png", b.getvalue())
@@ -66,7 +69,14 @@ def test_convert_structure_and_codes():
     ch2 = raw[m["chapters"][1]["start"]:].decode("utf-8")
     assert ch2.startswith("\x03Chapter Two\n")
     assert "\x01dark\x01" in text and "\x02break\x02" in text
-    assert "\n\x04\n" in text and "\n\x07\n" in text and "\n\x05A quoted line.\n" in text
+    assert "\n\x04\n" in text and "\n\x070\n" in text and "\n\x05A quoted line.\n" in text
+    pics = ebook.read_pictures(tbk)
+    assert len(pics) == 1 and m["pictures"] == 1 and m["images"] == 1
+    from PIL import Image
+    im = Image.open(io.BytesIO(pics[0]["jpeg"]))
+    assert im.format == "JPEG" and im.size == (240, 160) == (pics[0]["w"], pics[0]["h"])   # 600x400 fills the width
+    side = Image.open(io.BytesIO(pics[0]["side"]))
+    assert side.size == (213, 320) or side.size[1] == 320                                 # wide picture, turned sideways
     assert "End — of “two”… fin\n" in text                     # ﬁ folded, ↩ dropped
     assert cover is not None and len(cover) == 120 * 180 * 2 and len(thumb) == 60 * 90 * 2
     assert all(ord(c) in ebook.DEVICE_CHARSET or c in "\n\x01\x02\x03\x04\x05\x07" for c in text)
@@ -243,3 +253,93 @@ def test_svg_comic_counts_image_files():
     z.close()
     _, meta, _ = ebook.convert(out.getvalue())
     assert meta["picture_book"]
+
+
+def test_picture_rules():
+    body = ("<p>Before.</p><img src='rule.png'/><p>Middle.</p><img src='dot.png'/><img src='p.png'/>"
+            "<img src='p.png'/><p>After.</p><img src='missing.png'/>")
+    tbk, meta, _ = ebook.convert(make_epub(chapters=[("One", body + "<p>" + "Text. " * 50 + "</p>")]))
+    m, text, _ = ebook.read_tbk(tbk)
+    assert "Before.\n\x04\nMiddle.\n\x070\n\x070\nAfter." in text      # ornament -> scene break, dot dropped,
+    assert len(ebook.read_pictures(tbk)) == 1                              # same picture stored once, missing skipped
+    assert "side" not in ebook.read_pictures(tbk)[0]                       # tall picture: no sideways copy
+    # picture markers don't change the book id
+    _, meta2, _ = ebook.convert(make_epub(chapters=[("One", "<p>Before.</p><p>Middle.</p><p>After.</p>"
+                                                            "<p>" + "Text. " * 50 + "</p>")]))
+    assert meta2["id"] == meta["id"]
+
+
+def _mini_wordnet() -> bytes:
+    import gzip
+    xml = """<?xml version="1.0"?><LexicalResource><Lexicon id="oewn">
+    <LexicalEntry id="e-run-v"><Lemma writtenForm="run" partOfSpeech="v"/><Form writtenForm="ran"/>
+      <Sense id="s1" synset="ss-run-v1"/><Sense id="s2" synset="ss-run-v2"/></LexicalEntry>
+    <LexicalEntry id="e-run-n"><Lemma writtenForm="run" partOfSpeech="n"/><Sense id="s3" synset="ss-run-n"/></LexicalEntry>
+    <LexicalEntry id="e-sprint-v"><Lemma writtenForm="sprint" partOfSpeech="v"/><Sense id="s4" synset="ss-run-v1"/></LexicalEntry>
+    <LexicalEntry id="e-do-v"><Lemma writtenForm="do" partOfSpeech="v"/><Form writtenForm="did"/><Sense id="s5" synset="ss-do"/></LexicalEntry>
+    <LexicalEntry id="e-DO-n"><Lemma writtenForm="DO" partOfSpeech="n"/><Sense id="s6" synset="ss-DO"/></LexicalEntry>
+    <LexicalEntry id="e-big-a"><Lemma writtenForm="big" partOfSpeech="a"/><Sense id="s7" synset="ss-big"/></LexicalEntry>
+    <LexicalEntry id="e-ac-r"><Lemma writtenForm="a cappella" partOfSpeech="r"/><Sense id="s8" synset="ss-ac"/></LexicalEntry>
+    <Synset id="ss-run-v1" members="e-run-v e-sprint-v" partOfSpeech="v"><Definition>move fast on foot</Definition><Example>don’t run</Example></Synset>
+    <Synset id="ss-run-v2" members="e-run-v" partOfSpeech="v"><Definition>operate</Definition></Synset>
+    <Synset id="ss-run-n" members="e-run-n" partOfSpeech="n"><Definition>a score in baseball</Definition></Synset>
+    <Synset id="ss-do" members="e-do-v" partOfSpeech="v"><Definition>carry out an action</Definition></Synset>
+    <Synset id="ss-DO" members="e-DO-n" partOfSpeech="n"><Definition>doctor of osteopathy</Definition></Synset>
+    <Synset id="ss-big" members="e-big-a" partOfSpeech="a"><Definition>above average in size</Definition></Synset>
+    <Synset id="ss-ac" members="e-ac-r" partOfSpeech="r"><Definition>without music</Definition></Synset>
+    </Lexicon></LexicalResource>"""
+    return gzip.compress(xml.encode())
+
+
+def test_dictionary_build_and_lookup(cfg):
+    from tama_music import dictionary
+    import zlib as _z
+    tdx, meta = dictionary.build(_mini_wordnet())
+    assert tdx[:4] == b"TDX1" and _z.crc32(tdx[32:]) == dictionary.HEADER.unpack_from(tdx)[7]
+    run = dictionary.lookup(tdx, "Running,")
+    assert run and run[0].startswith("\x03run\n\x02verb\x02\n1. move fast on foot\n\x01don’t run\x01\n")
+    assert "Also: sprint" in run[0] and "\x02noun\x02\n1. a score in baseball" in run[0]
+    assert dictionary.lookup(tdx, "ran") == run and dictionary.lookup(tdx, "Sprinted") != []
+    did = dictionary.lookup(tdx, "didn’t")
+    assert did and did[0].startswith("\x03do\n\x02verb\x02")              # lowercase spelling and the verb first
+    assert dictionary.lookup(tdx, "bigger") and dictionary.lookup(tdx, "biggest")
+    assert dictionary.lookup(tdx, "cappella") == [] and dictionary.lookup(tdx, "zzz") == []
+    # the service: downloads once, then reuses the file
+    class S:
+        calls = 0
+        def get(self, url, timeout=None):
+            S.calls += 1
+            class R:
+                content = _mini_wordnet()
+                def raise_for_status(self): pass
+            return R()
+    info = dictionary.ensure(cfg, session=S())
+    assert info["file"] == "en.tdx" and (cfg.public_dir / "books" / "dict" / "en.tdx").stat().st_size == info["size"]
+    dictionary.ensure(cfg, session=S())
+    assert S.calls == 1 and dictionary.status(cfg)["ready"]
+
+
+def test_highlights_bookmarks_survive_return_and_reconversion(cfg):
+    (cfg.library_dir / "a.epub").write_bytes(make_epub())
+    library.scan(cfg)
+    bid = next(iter(library.load_index(cfg)["books"]))
+    co = loans.checkout(cfg, {"device": "tama", "id": bid, "have": []})
+    _, text, _ = ebook.read_tbk((cfg.public_dir / co["url"]).read_bytes())
+    tb = text.encode()
+    i = tb.index(b"After the")
+    hl = {"start": i, "end": i + 20, "text": tb[i:i + 20].decode()}
+    j = tb.index(b"Second chapter")
+    loans.progress(cfg, {"device": "tama", "books": [{"id": bid, "position": j, "anchor": "Second chapter text",
+                                                      "highlights": [hl, {"start": 5, "end": 2}],
+                                                      "bookmarks": [{"pos": j, "anchor": "Second chapter text"}]}]})
+    loans.return_book(cfg, {"device": "tama", "id": bid, "position": j, "percent": 50})
+    st = loans.load(cfg)["books"][bid]
+    assert len(st["highlights"]) == 1 and len(st["bookmarks"]) == 1      # the bad highlight was dropped
+    # the converter changes and the text shifts: spots follow their text
+    st["text_crc32"] = "00000000"
+    loans._save(cfg, {**loans.load(cfg), "books": {bid: st}})
+    tb2 = b"\x03Front matter added\n" * 3 + tb
+    assert loans.find_anchor(tb2, j, "Second chapter text", len(tb)) == tb2.index(b"Second chapter")
+    again = loans.checkout(cfg, {"device": "tama", "id": bid, "have": []})
+    assert again["position"] == j and again["highlights"][0]["start"] == i and again["bookmarks"][0]["pos"] == j
+    assert loans.find_anchor(b"aaa\nbbb ccc\n", 9, "", 12) == 4                 # no anchor: start of the paragraph
