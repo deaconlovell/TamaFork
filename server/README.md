@@ -75,6 +75,22 @@ The token is stored in `config/shelfarr.json` (mode 600). Requests are made as t
   the book shows "No match in Shelfarr ↻" so you can request it from Shelfarr yourself or retry.
 - Request statuses (searching, downloading, in library, not found, buy DRM-free…) refresh every 15 min.
 
+## Tama lending library
+The Tama borrows books from the Grimmory library folder (`/mnt/DataTank/books/library`, mounted read-only at `/books`).
+- Every 30 min (and on **Rescan library**) each new or changed EPUB is converted once into a `.tbk` file the Tama can
+  read without parsing EPUB: clean text with italic/bold/heading/scene-break marks, chapter list, 120×180 cover.
+  Books with DRM and non-EPUB files are skipped and listed on the dashboard. Data: `state/books/index.json`.
+- The catalog the Tama browses: `public/books/catalog.json` (version) + `catalog.tsv`, plus 60×90 thumbnails.
+- Loans live on the server (`state/books/loans.json`): the Tama holds up to N books (3 by default, set on the Tama).
+  Returning one frees a slot; its reading position is remembered and comes back if you borrow it again.
+  The device API is under `/api/tama/books/` (status, checkout, return, progress). It's open on the LAN unless
+  `config/tama.json` has `{"token": "…"}`, in which case the Tama must send it as `X-Tama-Token`.
+- A book deleted from Grimmory while it's on the Tama stays borrowable-out until it's returned.
+- **Fable status link (experimental, off by default):** paste a fable.co cookies.txt under **On the Tama → Fable status link**.
+  Borrowing marks the book *Currently reading*, finishing marks it *Finished*. Only books on a watched Fable list match.
+  Fable's website has no way to set reading %, so progress stays on the dashboard.
+- Format and device side: `docs/ereader-build.md`.
+
 | Task | How (in the sync container's Shell) |
 |---|---|
 | See counts and failures | `python -m tama_music status` |
@@ -95,6 +111,11 @@ tracks/<xx>/<id>.mp3   xx = first 2 chars of the Spotify id, lowercased
 art/<album_id>.565     120×120 raw RGB565 little-endian (draw16bitRGBBitmap, no decoding)
 art/<album_id>.jpg     same image as JPEG
 status.json            last run summary (for humans)
+books/catalog.json     {"schema":1, "version", "count", "sha1", "file":"catalog.tsv"}
+books/catalog.tsv      "#id title author series series_index words size added", sorted by title (ignoring The/A/An)
+books/tbk/<id>.tbk     a book for the reader (see docs/ereader-build.md)
+books/thumbs/<id>.565  60×90 RGB565 LE thumbnail
+reading.json           loans, minutes read, library scan status (for the dashboard)
 ```
 Device sync (see docs/SPEC.md §20.4): GET `manifest.json`. If the version changed, stream `tracks.tsv` and merge-diff
 it against the local copy. Download the missing files to `.part`, check size and CRC32, then rename. Delete what's gone,

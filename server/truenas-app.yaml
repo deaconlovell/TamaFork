@@ -26,6 +26,7 @@ services:
       # YouTube sign-in for age-restricted songs: upload it on the dashboard (saved to config/youtube_cookies.txt)
     volumes:
       - /mnt/DataTank/tama-music:/data
+      - /mnt/DataTank/books/library:/books:ro   # Grimmory's library, converted for the Tama's reader
 
   web:
     image: caddy:2-alpine
