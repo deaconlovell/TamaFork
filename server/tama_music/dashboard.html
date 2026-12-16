@@ -879,7 +879,8 @@ function renderReading() {
   $("rdSub").innerHTML = sub;
   $("rdStats").innerHTML = `<span><b>${r.minutes_today || 0} min</b>read today</span><span><b>${r.minutes_week || 0} min</b>this week</span>` +
     `<span><b>${r.finished_count || 0}</b>finished</span>` +
-    `<span><b>${fw.connected ? (fw.enabled ? "On" : "Off") : "Not set"}</b>Fable status link${fw.last_error ? " ⚠" : ""}</span>`;
+    `<span><b>${fw.connected ? (fw.enabled ? "On" : "Off") : "Not set"}</b>Fable status link${fw.last_error ? " ⚠" : ""}</span>` +
+    `<span><b>${r.dictionary && r.dictionary.ready ? fmtN(r.dictionary.keys) + " words" : (r.dictionary && r.dictionary.state === "error" ? "Failed" : "Building…")}</b>dictionary</span>`;
   const show = out.concat((r.books || []).filter(b => b.state !== "out").slice(0, 6));
   $("rdGrid").innerHTML = show.map(b => {
     const pct = Math.round(b.percent || 0);
@@ -889,7 +890,9 @@ function renderReading() {
     return `<div class="bk${b.state === "out" ? "" : " removed"}"><div class="cover" style="${b.has_cover ? `background-image:url('books/web/${esc(b.id)}.jpg')` : ""}"></div>
       <div class="meta"><div class="t">${esc(b.title || b.id)}</div><div class="a">${esc(b.author || "")}</div>
       <div class="d">${note}${b.minutes ? ` · ${b.minutes} min` : ""}${b.last_read ? ` · read ${fmtAgo(b.last_read)}` : ""}${fab}</div>
-      <div class="bar"><i style="width:${pct}%"></i></div></div></div>`;
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      ${(b.highlights || []).length ? `<details class="lerr"><summary>${b.highlights.length} highlight${b.highlights.length > 1 ? "s" : ""}${(b.bookmarks || []).length ? ` · ${b.bookmarks.length} bookmark${b.bookmarks.length > 1 ? "s" : ""}` : ""}</summary><ul>${b.highlights.map(h => `<li>“${esc(h.text.replace(/[\x01-\x07]/g, ""))}”</li>`).join("")}</ul></details>`
+        : ((b.bookmarks || []).length ? `<div class="d">${b.bookmarks.length} bookmark${b.bookmarks.length > 1 ? "s" : ""}</div>` : "")}</div></div>`;
   }).join("") || `<div class="sub">Nothing borrowed yet. Pick a book in the Tama's Library.</div>`;
   const errs = lib.error_list || [], other = lib.unsupported_list || [], pics = lib.picture_books || [];
   const det = (n, label, items) => n ? `<details><summary>${n} ${label}</summary><ul>${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : "";

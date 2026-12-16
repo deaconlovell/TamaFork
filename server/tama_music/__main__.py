@@ -84,6 +84,8 @@ def cmd_serve(cfg: Config):
         shelfarr.start(cfg)  # request books in Shelfarr + refresh their statuses
         from . import library, loans
         library.start(cfg)   # convert the EPUB library for the Tama + publish its catalog (every 30 min)
+        from . import dictionary
+        dictionary.start(cfg)  # build the reader's offline dictionary once (Open English WordNet)
         loans.write_public(cfg)
     except Exception:
         log.exception("dashboard API failed to start; syncing continues without it")

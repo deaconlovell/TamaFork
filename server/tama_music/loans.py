@@ -90,12 +90,59 @@ def _sync_have(d: dict, device: str, have) -> None:
             d["books"][bid].update(state="out", device=device)
 
 
+def _text_crc(cfg: Config, bid: str) -> str | None:
+    from . import library
+    return (library.get_book(cfg, bid) or {}).get("text_crc32")
+
+
+def find_anchor(text: bytes, old_pos: int, anchor: str, old_len: int | None = None) -> int:
+    """Where an old position lands in re-converted text: the anchor occurrence nearest the old spot (scaled
+    if the text changed length), else the scaled spot itself, snapped to the start of its paragraph."""
+    guess = old_pos if not old_len else int(old_pos * len(text) / max(1, old_len))
+    a = anchor.encode("utf-8") if anchor else b""
+    if a:
+        best, i = None, text.find(a)
+        while i != -1:
+            if best is None or abs(i - guess) < abs(best - guess):
+                best = i
+            i = text.find(a, i + 1)
+        if best is not None:
+            return best
+    guess = max(0, min(guess, len(text)))
+    nl = text.rfind(b"\n", 0, guess)
+    return nl + 1 if nl >= 0 else 0
+
+
+def _reanchor(cfg: Config, bid: str, b: dict) -> None:
+    """The book was re-converted since these spots were saved: move them to where their text is now."""
+    from . import ebook
+    cur = _text_crc(cfg, bid)
+    if not cur or not b.get("text_crc32") or b["text_crc32"] == cur:
+        return
+    try:
+        _, text, _ = ebook.read_tbk((cfg.public_dir / "books" / "tbk" / f"{bid}.tbk").read_bytes())
+    except Exception:
+        return
+    tb = text.encode("utf-8")
+    old_len = b.get("text_len")
+    b["position"] = find_anchor(tb, b.get("position", 0), b.get("anchor", ""), old_len)
+    for m in b.get("bookmarks", []):
+        m["pos"] = find_anchor(tb, m["pos"], m.get("anchor", ""), old_len)
+    for h in b.get("highlights", []):
+        ln = h["end"] - h["start"]
+        h["start"] = find_anchor(tb, h["start"], h.get("text", "")[:64], old_len)
+        h["end"] = h["start"] + ln
+    b["text_crc32"] = cur
+    b["text_len"] = len(tb)
+
+
 def _public_loan(bid: str, b: dict, cat: dict | None) -> dict:
     return {"id": bid, "title": (cat or {}).get("title"), "author": (cat or {}).get("author"),
             "state": b.get("state"), "position": b.get("position", 0), "percent": b.get("percent", 0),
             "finished": bool(b.get("finished")), "last_read": b.get("last_read"),
             "minutes": b.get("minutes", 0), "checked_out_at": b.get("checked_out_at"),
             "returned_at": b.get("returned_at"), "finished_at": b.get("finished_at"),
+            "highlights": b.get("highlights", []), "bookmarks": b.get("bookmarks", []),
             "has_cover": bool((cat or {}).get("has_cover")), "fable": b.get("fable")}
 
 
@@ -134,17 +181,52 @@ def checkout(cfg: Config, body: dict) -> dict:
         d = load(cfg)
         _sync_have(d, dev, body.get("have"))
         b = d["books"].setdefault(bid, {"position": 0, "percent": 0, "minutes": 0})
-        b.update(state="out", device=dev, checked_out_at=_ts())
+        _reanchor(cfg, bid, b)
+        b.update(state="out", device=dev, checked_out_at=_ts(), text_crc32=book.get("text_crc32"),
+                 text_len=book.get("text_len"))
         b.pop("returned_at", None)
         _save(cfg, d)
         pos, pct = b.get("position", 0), b.get("percent", 0)
+        notes = {"highlights": b.get("highlights", []), "bookmarks": b.get("bookmarks", [])}
     _fable_async(cfg, bid, "currently_reading")
     return {"ok": True, "url": f"books/tbk/{bid}.tbk", "size": len(data), "crc32": f"{zlib.crc32(data):08x}",
-            "position": pos, "percent": pct, "title": book.get("title"), "author": book.get("author")}
+            "position": pos, "percent": pct, "title": book.get("title"), "author": book.get("author"), **notes}
 
 
-def _apply_progress(b: dict, item: dict) -> bool:
+MAX_HIGHLIGHTS, MAX_BOOKMARKS = 2000, 500
+
+
+def _anchor(v) -> str:
+    return str(v or "")[:64]
+
+
+def _clean_notes(item: dict, b: dict) -> None:
+    """The Tama sends its full lists; they replace what's stored. Every spot carries a short text anchor."""
+    if isinstance(item.get("highlights"), list):
+        out = []
+        for h in item["highlights"][:MAX_HIGHLIGHTS]:
+            if not isinstance(h, dict):
+                continue
+            st, en = int(_num(h.get("start"), 0, 2 ** 31)), int(_num(h.get("end"), 0, 2 ** 31))
+            if en <= st:
+                continue
+            out.append({"start": st, "end": en, "text": str(h.get("text") or "")[:2000],
+                        "created": str(h.get("created") or _ts())[:19]})
+        b["highlights"] = out
+    if isinstance(item.get("bookmarks"), list):
+        out = []
+        for m in item["bookmarks"][:MAX_BOOKMARKS]:
+            if isinstance(m, dict):
+                out.append({"pos": int(_num(m.get("pos"), 0, 2 ** 31)), "anchor": _anchor(m.get("anchor")),
+                            "label": str(m.get("label") or "")[:80], "created": str(m.get("created") or _ts())[:19]})
+        b["bookmarks"] = out
+
+
+def _apply_progress(b: dict, item: dict, text_crc: str | None = None) -> bool:
     """Returns True if the book was newly finished."""
+    _clean_notes(item, b)        # (offsets refer to the copy the Tama got at checkout; text_crc32 stays as recorded then)
+    if "anchor" in item:
+        b["anchor"] = _anchor(item.get("anchor"))
     if "position" in item:
         b["position"] = int(_num(item.get("position"), 0, 2 ** 31))
     if "percent" in item:
@@ -165,7 +247,7 @@ def return_book(cfg: Config, body: dict) -> dict:
         b = d["books"].get(bid)
         if not b:
             raise LoanError("That book isn't checked out")
-        newly = _apply_progress(b, body)
+        newly = _apply_progress(b, body, _text_crc(cfg, bid))
         b.update(state="returned", returned_at=_ts())
         devinfo = d["devices"].get(_dev(body), {})
         if "have" in devinfo:
@@ -188,7 +270,7 @@ def progress(cfg: Config, body: dict) -> dict:
             b = d["books"].get(bid)
             if not b:
                 continue
-            if _apply_progress(b, item):
+            if _apply_progress(b, item, _text_crc(cfg, bid)):
                 finished.append(bid)
         for s in body.get("sessions") or []:
             if not isinstance(s, dict):
@@ -249,7 +331,9 @@ def write_public(cfg: Config) -> None:
     today = time.strftime("%Y-%m-%d")
     week = [time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400 * i)) for i in range(7)]
     mins_week = sum(sum(d["sessions"].get(day, {}).values()) for day in week)
+    from . import dictionary
     out = {"updated": _ts(), "library": library.status(cfg), "fable": fable_write.public_status(cfg),
+           "dictionary": dictionary.status(cfg),
            "devices": d["devices"], "books": books[:200],
            "minutes_today": sum(d["sessions"].get(today, {}).values()), "minutes_week": mins_week,
            "finished_count": sum(1 for b in d["books"].values() if b.get("finished"))}

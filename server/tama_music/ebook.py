@@ -48,11 +48,16 @@ from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 
 ITALIC, BOLD, HEADING, SCENE, QUOTE, IMAGE = "\x01", "\x02", "\x03", "\x04", "\x05", "\x07"
+SRC_SEP = "\x00"                 # internal only: IMAGE + SRC_SEP + href, before pictures are numbered
+PIC_W, PIC_H = 240, 320          # full-screen picture pages
+PIC_QUALITY = 85
 COVER_W, COVER_H = 120, 180
 THUMB_W, THUMB_H = 60, 90
-CONVERTER = 3          # bump to re-convert the whole library after a converter change
-HEADER = struct.Struct("<4sHHIIIIIHHI28x")
+CONVERTER = 4          # bump to re-convert the whole library after a converter change
+HEADER = struct.Struct("<4sHHIIIIIHHIIH22x")
 assert HEADER.size == 64
+PIC_ENTRY = struct.Struct("<IIHHIIHH")   # offset, len, w, h, side_offset, side_len, side_w, side_h (side = 0 if none)
+assert PIC_ENTRY.size == 24
 
 
 # ---------- device character set ----------
@@ -175,8 +180,8 @@ class _Paragraphs(HTMLParser):
                 self.paras.append(SCENE)
         elif tag in ("img", "image") and not self.heading:
             self._flush()
-            if not self.paras or self.paras[-1] != IMAGE:
-                self.paras.append(IMAGE)
+            src = a.get("src") or a.get("xlink:href") or a.get("href") or ""
+            self.paras.append(IMAGE + SRC_SEP + src)     # resolved to a picture number in read_epub
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
@@ -244,6 +249,7 @@ class Book:
     series: str = ""
     series_index: str = ""
     image_files: int = 0
+    images: list = field(default_factory=list)       # picture file bytes; paragraphs refer to them as IMAGE + index
     chapters: list = field(default_factory=list)     # [(title, [paragraphs])]
     cover: bytes | None = None                       # image file bytes
 
@@ -384,9 +390,11 @@ def read_epub(data: bytes) -> Book:
         for meta in md.findall("opf:meta", NS):
             if meta.get("name") == "cover":
                 cover_id = meta.get("content")
+    cover_path = None
     if cover_id in manifest and manifest[cover_id]["type"].startswith("image/"):
         try:
             b.cover = _read(z, manifest[cover_id]["path"])
+            cover_path = manifest[cover_id]["path"]
         except EpubError:
             pass
 
@@ -402,13 +410,14 @@ def read_epub(data: bytes) -> Book:
             paras, first_heading = xhtml_to_paragraphs(_decode(_read(z, m["path"])))
         except EpubError:
             continue
-        if b.cover is None and paras == [IMAGE]:
+        paras = _number_pictures(z, m["path"], paras, b, cover_path)
+        if b.cover is None and len(paras) == 1 and paras[0].startswith(IMAGE):
             # an image-only first page is usually the cover; don't make it a chapter
             continue
         title = titles.get(m["rel"]) or titles.get(m["path"]) or first_heading
-        text_chars = sum(len(p) for p in paras if p not in (SCENE, IMAGE))
+        text_chars = sum(len(p) for p in paras if p != SCENE and not p.startswith(IMAGE))
         if text_chars < 120 and not title:
-            carry.extend(p for p in paras if p != IMAGE)     # front matter scraps -> next chapter
+            carry.extend(p for p in paras if not p.startswith(IMAGE))     # front matter scraps -> next chapter
             continue
         if text_chars < 120 and title and not carry and not paras:
             pending_title = pending_title or title
@@ -425,6 +434,84 @@ def read_epub(data: bytes) -> Book:
         raise EpubError("EPUB has no readable text")
     b.title = b.title or "Untitled"
     return b
+
+
+def _number_pictures(z, doc_path: str, paras: list, b: Book, cover_path: str | None) -> list:
+    """IMAGE+SRC_SEP+href -> IMAGE+<n>, reading each picture once. Pictures that are the cover or can't be read are dropped."""
+    out, seen = [], getattr(b, "_pic_index", None)
+    if seen is None:
+        seen = b._pic_index = {}
+    for p in paras:
+        if not p.startswith(IMAGE + SRC_SEP):
+            out.append(p)
+            continue
+        href = unquote(p[2:].split("#")[0].strip())
+        if not href or href.startswith("data:"):
+            continue
+        path = posixpath.normpath(posixpath.join(posixpath.dirname(doc_path), href))
+        if path == cover_path:
+            continue
+        if path not in seen:
+            try:
+                data = _read(z, path)
+            except EpubError:
+                seen[path] = None
+            else:
+                seen[path] = len(b.images)
+                b.images.append(data)
+        n = seen.get(path)
+        if n is not None:
+            out.append(f"{IMAGE}{n}")
+    return out
+
+
+def _fit(im, w: int, h: int):
+    from PIL import Image
+    s = min(w / im.width, h / im.height)
+    return im.resize((max(1, round(im.width * s)), max(1, round(im.height * s))), Image.LANCZOS)
+
+
+def _jpeg(im) -> bytes:
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=PIC_QUALITY, optimize=True, progressive=False)   # baseline: JPEGDEC on the ESP32
+    return buf.getvalue()
+
+
+def prepare_pictures(raw: list) -> list:
+    """Each picture -> ("pic", {jpeg, w, h, side?}) | ("scene", None) for small ornaments | ("drop", None) for tiny ones.
+    Pictures are scaled to fill as much of the 240x320 screen as possible (up or down); wide ones also get a
+    sideways copy so the Tama can show them rotated."""
+    from PIL import Image, ImageOps
+    out = []
+    for data in raw:
+        try:
+            im = Image.open(io.BytesIO(data))
+            im = ImageOps.exif_transpose(im)
+            if im.mode in ("RGBA", "LA", "P"):
+                im = im.convert("RGBA")
+                bg = Image.new("RGB", im.size, (255, 255, 255))
+                bg.paste(im, mask=im.split()[-1])
+                im = bg
+            else:
+                im = im.convert("RGB")
+        except Exception:
+            out.append(("drop", None))
+            continue
+        w, h = im.size
+        if max(w, h) < 48:
+            out.append(("drop", None))
+            continue
+        if h <= 60 and w <= 240:
+            out.append(("scene", None))          # a decorative rule or ornament between sections
+            continue
+        pic = _fit(im, PIC_W, PIC_H)
+        entry = {"jpeg": _jpeg(pic), "w": pic.width, "h": pic.height}
+        if w > h * 1.15:
+            side = _fit(im.rotate(-90, expand=True), PIC_W, PIC_H)
+            if side.width * side.height > pic.width * pic.height * 1.3:
+                entry.update(side=_jpeg(side), side_w=side.width, side_h=side.height)
+        out.append(("pic", entry))
+    return out
 
 
 # ---------- covers ----------
@@ -444,8 +531,8 @@ def rgb565(img_bytes: bytes, w: int, h: int) -> bytes:
 # ---------- TBK ----------
 
 def book_id(text: str) -> str:
-    """Stable id from the book's own text (survives renames and metadata edits)."""
-    core = re.sub(r"[^\w]+", "", text[:40000].lower())
+    """Stable id from the book's own text (survives renames, metadata edits and picture renumbering)."""
+    core = re.sub(r"[\W_]+", "", re.sub(IMAGE + r"\d+", "", text).lower())[:30000]   # window after stripping marks
     return hashlib.sha1(core.encode("utf-8")).hexdigest()[:12]
 
 
@@ -477,8 +564,32 @@ def tidy_title(title: str) -> tuple[str, str]:
 
 def build_tbk(b: Book) -> tuple[bytes, dict, bytes | None]:
     """Returns (tbk bytes, meta dict, thumbnail rgb565 or None)."""
-    parts, chapters, replaced, pos, words = [], [], 0, 0, 0
+    prepared = prepare_pictures(b.images)
+    pics: list[dict] = []
+    renum: dict[int, str] = {}
+    for i, (kind, entry) in enumerate(prepared):
+        if kind == "pic":
+            renum[i] = f"{IMAGE}{len(pics)}"
+            pics.append(entry)
+        elif kind == "scene":
+            renum[i] = SCENE
+
+    def _pics(paras):
+        out = []
+        for p in paras:
+            if p.startswith(IMAGE):
+                p = renum.get(int(p[1:] or -1))
+                if p is None or (p == SCENE and (not out or out[-1] == SCENE)):
+                    continue
+            out.append(p)
+        while out and out[-1] == SCENE:
+            out.pop()
+        return out
+
+    parts, chapters, replaced, pos, words, pic_pages = [], [], 0, 0, 0, 0
     for title, paras in b.chapters:
+        paras = _pics(paras) or [" "]
+        pic_pages += sum(1 for p in paras if p.startswith(IMAGE))
         body, n = fold_text("\n".join(unicodedata.normalize("NFC", p) for p in paras) + "\n")
         body = re.sub(r" {2,}", " ", re.sub(r" +\n", "\n", body))   # tidy gaps left by dropped symbols
         replaced += n
@@ -505,29 +616,58 @@ def build_tbk(b: Book) -> tuple[bytes, dict, bytes | None]:
             series, series_index = m.group(1).strip(), m.group(2)
     title, subtitle = tidy_title(full_title)
     authors = [fold_text(unicodedata.normalize("NFC", a))[0] for a in b.authors]
-    images = sum(1 for _, paras in b.chapters for p in paras if p == IMAGE)
+    images = pic_pages
     # comics / picture books: mostly images, so a text reader can't do them justice
-    pics = max(images, b.image_files - (1 if b.cover else 0))   # comics often use SVG pages, so count image files too
-    picture_book = (pics >= 5 and words < 1500) or (pics >= 20 and words < pics * 150)
+    npics = max(images, b.image_files - (1 if b.cover else 0))   # comics often use SVG pages, so count image files too
+    picture_book = (npics >= 5 and words < 1500) or (npics >= 20 and words < npics * 150)
     meta = {"id": book_id(text.decode("utf-8")), "title": title, "subtitle": subtitle, "full_title": full_title,
-            "author": ", ".join(authors), "authors": authors, "images": images, "picture_book": picture_book,
+            "author": ", ".join(authors), "authors": authors, "images": images, "pictures": len(pics), "picture_book": picture_book,
             "series": series, "series_index": series_index, "language": b.language, "isbn": b.isbn,
-            "words": words, "text_len": len(text), "chapters": chapters, "replaced_chars": replaced}
+            "words": words, "text_len": len(text), "text_crc32": f"{zlib.crc32(text):08x}", "chapters": chapters, "replaced_chars": replaced}
+    if picture_book:
+        pics = []                                    # left out of the catalog anyway; don't carry the pictures
     mj = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     meta_off = HEADER.size
     text_off = meta_off + len(mj)
     cover_off = text_off + len(text) if cover else 0
-    body = mj + text + (cover or b"")
-    head = HEADER.pack(b"TBK1", 1, 1 if cover else 0, meta_off, len(mj), text_off, len(text),
-                       cover_off, COVER_W if cover else 0, COVER_H if cover else 0, zlib.crc32(body))
+    pics_off = text_off + len(text) + (len(cover) if cover else 0)
+    table, blobs = bytearray(), bytearray()
+    data_off = pics_off + PIC_ENTRY.size * len(pics)
+    for e in pics:
+        off = data_off + len(blobs)
+        blobs += e["jpeg"]
+        soff = slen = 0
+        if e.get("side"):
+            soff, slen = data_off + len(blobs), len(e["side"])
+            blobs += e["side"]
+        table += PIC_ENTRY.pack(off, len(e["jpeg"]), e["w"], e["h"], soff, slen, e.get("side_w", 0), e.get("side_h", 0))
+    body = mj + text + (cover or b"") + bytes(table) + bytes(blobs)
+    flags = (1 if cover else 0) | (2 if pics else 0)
+    head = HEADER.pack(b"TBK2", 2, flags, meta_off, len(mj), text_off, len(text),
+                       cover_off, COVER_W if cover else 0, COVER_H if cover else 0, zlib.crc32(body),
+                       pics_off if pics else 0, len(pics))
     return head + body, meta, thumb
+
+
+def read_pictures(data: bytes) -> list[dict]:
+    """[{jpeg, w, h, side?, side_w?, side_h?}] from a TBK v2 (tests / dashboard)."""
+    h = HEADER.unpack_from(data)
+    po, pn = h[11], h[12]
+    out = []
+    for i in range(pn):
+        off, ln, w, hh, so, sl, sw, sh = PIC_ENTRY.unpack_from(data, po + i * PIC_ENTRY.size)
+        e = {"jpeg": data[off:off + ln], "w": w, "h": hh}
+        if sl:
+            e.update(side=data[so:so + sl], side_w=sw, side_h=sh)
+        out.append(e)
+    return out
 
 
 def read_tbk(data: bytes) -> tuple[dict, str, bytes | None]:
     """Parse a TBK (used by tests and the dashboard)."""
-    magic, ver, flags, mo, ml, to, tl, co, cw, ch, crc = HEADER.unpack_from(data)
-    if magic != b"TBK1" or ver != 1:
-        raise ValueError("not a TBK v1 file")
+    magic, ver, flags, mo, ml, to, tl, co, cw, ch, crc, _po, _pn = HEADER.unpack_from(data)
+    if magic != b"TBK2" or ver != 2:
+        raise ValueError("not a TBK v2 file")
     if zlib.crc32(data[HEADER.size:]) != crc:
         raise ValueError("TBK checksum mismatch")
     meta = json.loads(data[mo:mo + ml])
