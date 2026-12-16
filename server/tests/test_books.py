@@ -343,3 +343,10 @@ def test_highlights_bookmarks_survive_return_and_reconversion(cfg):
     again = loans.checkout(cfg, {"device": "tama", "id": bid, "have": []})
     assert again["position"] == j and again["highlights"][0]["start"] == i and again["bookmarks"][0]["pos"] == j
     assert loans.find_anchor(b"aaa\nbbb ccc\n", 9, "", 12) == 4                 # no anchor: start of the paragraph
+
+
+def test_illustrated_books_stay_in():
+    # 40 pictures with real text between them: an illustrated book, not a comic
+    chapters = [(f"Plate {i}", "<img src='p.png'/><p>" + "Words about the picture. " * 30 + "</p>") for i in range(40)]
+    _, meta, _ = ebook.convert(make_epub(title="Ways of Looking", chapters=chapters))
+    assert not meta["picture_book"] and meta["images"] == 40
