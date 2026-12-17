@@ -1623,7 +1623,7 @@ Doc 3 scores, and the new fields. **[CHANGED: replaces MonthlyRecord]**
 | Market | 20 clothing/hand sprites (anchored per archetype), 8 wallpapers, 6 floors, 10 decor/toys, 48×48 thumbnails |
 | Games | Per §17.3 (backgrounds 240×320; objects 32–48 px) |
 | Fonts | Small pixel font (HUD), medium (menus), large (timers and numbers) |
-| Sounds | gbsynth jingles: click, log, need-satisfied, evolution, coin, game over, end-of-cycle theme. **Built** (decisions 107-108): `sound.cpp`, 23 sounds with the dial tick, a switch-like click and back, zoom whooshes and every game's |
+| Sounds | gbsynth jingles: click, log, need-satisfied, evolution, coin, game over, end-of-cycle theme. **Built** (decisions 107-110): `sound.cpp`, 23 sounds with the dial tick, click and back, zoom whooshes that follow the dial a click at a time, and every game's; ten are recordings Ber picked (`tools/sound/sfx/`, `make_sfx.py`) |
 
 ---
 

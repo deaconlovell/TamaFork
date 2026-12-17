@@ -143,6 +143,16 @@ static float zoomPos(int from, int p) {  // 0 = the dollhouse, 1 = Home
   return from == 1 ? 1 - (float)-p / InputDecoder::ZOOM_CLICKS : (float)p / InputDecoder::ZOOM_CLICKS;
 }
 
+// The whoosh follows the dial (decision 110): a quarter a click, so a quick turn runs them into one
+// whoosh and a slow one moves it along a click at a time. Turning back plays the other one's part.
+static void zoomWhoosh(int was, int now) {
+  const int N = InputDecoder::ZOOM_CLICKS;
+  int a = was < 0 ? -was : was, b = now < 0 ? -now : now;
+  Sfx s = now > was ? SFX_ZOOM_IN : SFX_ZOOM_OUT;   // which way the picture is moving
+  if (b > a) soundScrub(s, a, b, N);                 // further on
+  else if (b < a) soundScrub(s, N - a, N - b, N);    // back: the other whoosh, from as far along
+}
+
 static void zoomInput(Ev e) {
   if (zoomInRoom()) return;  // flying into or out of a room: let it finish
   if (!zoomBusy() && !(depth == 1 && app_top()->zoomable())) { zoomP = 0; return; }
@@ -150,6 +160,7 @@ static void zoomInput(Ev e) {
     if (zoomP && zoomPictured(zoomIdx, zoomP)) {
       bool go = 2 * (zoomP < 0 ? -zoomP : zoomP) >= InputDecoder::ZOOM_CLICKS;
       float here = zoomPos(zoomIdx, zoomP), back = zoomIdx == 1 ? 1.f : 0.f;
+      zoomWhoosh(zoomP, go ? (zoomP > 0 ? 1 : -1) * InputDecoder::ZOOM_CLICKS : 0);   // the rest of it
       if (go) setZoom(zoomIdx + (zoomP > 0 ? 1 : -1));  // the level changes now; the picture catches up
       zoomGlide(here, go ? 1 - back : back);
     } else zoomHide();
@@ -157,14 +168,15 @@ static void zoomInput(Ev e) {
     return;
   }
   // still gliding from before: the next step carries on from wherever the picture is
+  int was = zoomP;
   zoomP += e == EV_ZOOM_STEP_IN ? 1 : -1;
   int to = zoomIdx + (zoomP > 0 ? 1 : -1);
   if (zoomP && (to < 0 || to > 2)) { zoomP = 0; zoomHide(); return; }  // nothing further that way
+  if (zoomPictured(zoomIdx, zoomP ? zoomP : was)) zoomWhoosh(was, zoomP);
   if (zoomP >= InputDecoder::ZOOM_CLICKS || zoomP <= -InputDecoder::ZOOM_CLICKS) {
     bool pictured = zoomPictured(zoomIdx, zoomP);
     float end = zoomP > 0 ? 1.f : 0.f;
-    if (!pictured) zoomHide();
-    soundPlay(to > zoomIdx ? SFX_ZOOM_IN : SFX_ZOOM_OUT);
+    if (!pictured) { zoomHide(); soundPlay(to > zoomIdx ? SFX_ZOOM_IN : SFX_ZOOM_OUT); }   // no picture: all at once
     setZoom(to, false, true);
     if (pictured) zoomGlide(end, end);  // the last step glides there too, then the zoom leaves itself
     zoomP = 0;
@@ -192,7 +204,11 @@ static void dispatch(Ev e) {
     case EV_ZOOM_IN:
     case EV_ZOOM_OUT:
       if (zoomBusy()) zoomHide();
-      if (app_depth() == 1 && app_top()->zoomable()) setZoom(zoomIdx + (e == EV_ZOOM_IN ? 1 : -1), true);
+      if (app_depth() == 1 && app_top()->zoomable()) {
+        int to = zoomIdx + (e == EV_ZOOM_IN ? 1 : -1);
+        if (to >= 0 && to <= 2) soundPlay(e == EV_ZOOM_IN ? SFX_ZOOM_IN : SFX_ZOOM_OUT);   // a whole level: all of it
+        setZoom(to, true);
+      }
       break;
     default: break;
   }

@@ -36,5 +36,9 @@ enum Sfx : uint8_t {
 extern const char *const SFX_NAMES[SFX_COUNT];
 
 void soundPlay(Sfx s);
+// Part of a recorded sound: parts from..to of `parts` (the zoom: a quarter a click). If that sound is
+// playing up to here it just carries on, so parts asked for quickly run together as the whole sound;
+// otherwise it starts there. It waits at the end of the part for the next.
+void soundScrub(Sfx s, int from, int to, int parts);
 void soundService(uint32_t now);   // each loop: lets the headphone output go quiet a little after the last sound
 uint32_t soundLengthMs(Sfx s);

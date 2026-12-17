@@ -2067,6 +2067,33 @@ static void testSounds() {
   soundPlay(SFX_G_CRASH);
   soundPlay(SFX_TICK);
   CHECK(pullSound(nullptr) * 1000 / 44100 + 40 >= (int)soundLengthMs(SFX_G_CRASH));
+  // the zoom's whoosh follows the dial: a quarter a click, run together when the clicks come quickly
+  run(1000);
+  int whole = (int)soundLengthMs(SFX_ZOOM_IN) * 441 / 10;
+  for (int k = 0; k < 4; k++) soundScrub(SFX_ZOOM_IN, k, k + 1, 4);   // a quick turn: all four at once
+  std::vector<int16_t> quick;
+  int got = pullSound(&quick);
+  CHECK(got > whole - 50 && got < whole + 50);
+  saveWav("shots/sfx-zoom-quick.wav", quick);
+  run(1000);
+  std::vector<int16_t> slow;
+  int parts = 0;
+  for (int k = 0; k < 4; k++) {   // a slow one: a quarter, then it waits for the next click
+    soundScrub(SFX_ZOOM_IN, k, k + 1, 4);
+    int q = pullSound(&slow);
+    if (q > whole / 4 - 50 && q < whole / 4 + 50) parts++;
+    run(150);
+    if (k < 3) { CHECK(pullSound(nullptr) == 0); slow.insert(slow.end(), 44100 / 5 * 2, 0); }   // (silence while it waits)
+  }
+  CHECK(parts == 4);
+  saveWav("shots/sfx-zoom-stepped.wav", slow);
+  run(1000);
+  soundScrub(SFX_ZOOM_IN, 0, 1, 4);   // a click in, then back: the way-out whoosh's last quarter
+  pullSound(nullptr);
+  soundScrub(SFX_ZOOM_OUT, 3, 4, 4);
+  got = pullSound(nullptr);
+  int out = (int)soundLengthMs(SFX_ZOOM_OUT) * 441 / 10;
+  CHECK(got > out / 4 - 50 && got < out / 4 + 50);
   // the headphone output goes off a few seconds after the last sound
   run(1000);
   CHECK(emu.audioOn);

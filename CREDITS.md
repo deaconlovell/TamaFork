@@ -67,3 +67,4 @@ The "place" tunes are traditional, public-domain melodies: *Twinkle, Twinkle*, *
 - **minimp3** by lieff (https://github.com/lieff/minimp3), CC0 / public domain: the music player's MP3 decoder (`firmware/tama/minimp3.h`).
 
 - The UI sounds (`firmware/tama/sound.cpp`) use a copy of Tamanimals' gbsynth sound chip, adapted to 44.1 kHz.
+- Ten UI sounds are recordings Ber chose (`tools/sound/sfx/`, from sounds.zip); their source and licence are to be noted here.

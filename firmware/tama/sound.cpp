@@ -2,6 +2,7 @@
 #include "hal.h"
 #include "settings.h"
 #include "music.h"
+#include "sfx_data.h"   // the recorded ones (tools/sound/make_sfx.py)
 
 const char *const SFX_NAMES[SFX_COUNT] = {"tick", "click", "back", "zoom in", "zoom out", "coin", "log", "need met",
                                           "game over", "evolve", "cycle end", "right", "wrong", "jump", "point", "throw",
@@ -146,7 +147,12 @@ const Track TRACKS[SFX_COUNT][3] = {
 // What the audio thread is playing. soundPlay (the app's thread) only writes `pending`.
 volatile int8_t pending = -1;
 volatile uint8_t level = 5;   // 1..10
-int8_t playing = -1;
+volatile int8_t playing = -1;
+volatile uint32_t recAt = 0;          // how far into a recording
+volatile uint32_t pendingFrom = 0;    // where a new one starts
+volatile uint32_t recEnd = 0xFFFFFFFF;   // where it stops for now (soundScrub moves it on); waits there
+bool parked = false;                  // waiting at recEnd: fade back in when it moves on
+const int EDGE = 96;                  // samples of fade where a part stops and starts (2 ms: no click)
 uint8_t at[3];
 
 int fill(int16_t *lr, int n) {
@@ -155,8 +161,30 @@ int fill(int16_t *lr, int n) {
     pending = -1;
     playing = p;
     for (int c = 0; c < 3; c++) { at[c] = 0; v[c].left = 0; }
+    recAt = pendingFrom;
+    parked = recAt > 0;   // starting part way in: fade in
   }
   if (playing < 0) return 0;
+  const Recording &rec = RECORDINGS[playing];
+  if (rec.pcm) {   // a recording: as loud as it was made at 10, quieter below
+    uint32_t end = recEnd < rec.n ? recEnd : rec.n, from = recAt;
+    if (from >= end) {   // the end, or waiting for the next part (soundScrub)
+      if (end >= rec.n) playing = -1;
+      else parked = true;
+      return 0;
+    }
+    int m = end - from < (uint32_t)n ? (int)(end - from) : n;
+    bool fadeIn = parked, fadeOut = from + m == end && end < rec.n;
+    parked = false;
+    for (int i = 0; i < m; i++) {
+      int32_t x = rec.pcm[from + i] * level / 10;
+      if (fadeIn && i < EDGE) x = x * i / EDGE;
+      if (fadeOut && m - i <= EDGE) x = x * (m - i - 1) / EDGE;
+      lr[2 * i] = lr[2 * i + 1] = (int16_t)x;
+    }
+    recAt = from + m;
+    return m;
+  }
   const int32_t scale = level * 50;   // one voice at full: 7500 at level 10, gentle in headphones
   int done = 0;
   while (done < n) {
@@ -188,6 +216,7 @@ int8_t lastSfx = -1;
 }  // namespace
 
 uint32_t soundLengthMs(Sfx s) {
+  if (RECORDINGS[s].pcm) return RECORDINGS[s].n * 1000 / RATE;
   uint32_t longest = 0;
   for (const Track &t : TRACKS[s]) {
     uint32_t ms = 0;
@@ -197,15 +226,46 @@ uint32_t soundLengthMs(Sfx s) {
   return longest;
 }
 
-void soundPlay(Sfx s) {
-  if (s >= SFX_COUNT || !settings.sound || playerActive()) return;
-  uint32_t now = hal_millis();
+static bool mayPlay(Sfx s, uint32_t now) {
+  if (s >= SFX_COUNT || !settings.sound || playerActive()) return false;
   if (lastSfx >= 0 && SFX_PRIO[lastSfx] > SFX_PRIO[s] && (int32_t)(until - now) > 0 && until - now < 10000)
-    return;   // something more important is playing
+    return false;   // something more important is playing
+  return true;
+}
+
+void soundPlay(Sfx s) {
+  uint32_t now = hal_millis();
+  if (!mayPlay(s, now)) return;
   level = settings.sound;
   lastSfx = s;
   until = now + soundLengthMs(s) + 60;
+  pendingFrom = 0;
+  recEnd = 0xFFFFFFFF;
   pending = s;
+  hal_audio_begin(fill);
+  outputOn = true;
+}
+
+void soundScrub(Sfx s, int from, int to, int parts) {
+  const Recording &rec = RECORDINGS[s < SFX_COUNT ? s : 0];
+  if (!rec.pcm) { if (from == 0) soundPlay(s); return; }   // a synth sound: all of it, at the start
+  uint32_t now = hal_millis();
+  if (!mayPlay(s, now)) return;
+  uint32_t a = rec.n * from / parts, b = rec.n * to / parts;
+  int8_t p = pending, cur = p >= 0 ? p : playing;   // (about to start, or playing)
+  uint32_t here = p >= 0 ? pendingFrom : recAt;
+  level = settings.sound;
+  // carrying on: this sound is already going to play up to (about) where this part starts: move its end on
+  uint32_t goingTo = recEnd;
+  bool carryOn = cur == s && here <= b && goingTo != 0xFFFFFFFF && goingTo + RATE / 50 >= a && goingTo <= a + RATE / 50;
+  recEnd = b;
+  if (!carryOn) {
+    pendingFrom = a;
+    pending = s;
+    here = a;
+  }
+  lastSfx = s;
+  until = now + (b > here ? (b - here) * 1000 / RATE : 0) + 60;
   hal_audio_begin(fill);
   outputOn = true;
 }
