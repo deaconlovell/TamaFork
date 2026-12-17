@@ -299,6 +299,11 @@ void app_loop() {
   input.update(t, clicks, raw);
   bool activity = clicks != 0 || raw != 0;
   musicService();   // the music reads ahead from the card, screen on or off
+  {   // the background music: the top screen's, or the one below it that has some (decision 113)
+    const char *key = nullptr;
+    for (int i = depth - 1; i >= 0 && !key; i--) key = stack[i]->music();
+    soundMusic(app_asleep() ? nullptr : key);   // none with the screen off
+  }
   soundService(t);
 
   if (asleep) {

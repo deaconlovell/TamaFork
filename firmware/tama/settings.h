@@ -13,6 +13,8 @@ struct Settings {
   uint8_t setupDone;    // first setup finished (spec 8.1)
   uint8_t sound;        // UI sounds: 0 off, 1..10 how loud
   uint8_t soundSet;     // 1 once sound was saved (older records had 0 here: they get the default)
+  uint8_t music;        // background music: 0 off, 1..10 how loud (decision 113)
+  uint8_t spare[3];
 };
 
 extern Settings settings;

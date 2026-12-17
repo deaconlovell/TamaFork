@@ -555,6 +555,7 @@ static bool petListAt(int i, BestiaryEntry &e, int &id) {
 }
 
 struct BestiaryScreen : Screen {
+  const char *music() const override { return "bestiary"; }
   static const int ROWS_Y = HUD_H + 130, ROW_H = 36, ROWS = 4, STAGE_H = 96;
   int tab = 0;                       // 0 My Pets, 1 Species
   int sel[2] = {0, 0}, top[2] = {0, 0};
@@ -714,6 +715,7 @@ uint8_t BestiaryScreen::raised[SPECIES_COUNT + 1];
 
 // ---------------------------------------------------------------- the goodbye (spec 11.6)
 struct FarewellScreen : Screen {
+  const char *music() const override { return "farewell"; }
   enum Phase { GROWN, OVERLAYS, CARD, MOVE_OUT, WALK, MOVED, DONE };
   int phase = GROWN;
   uint32_t at = 0, t0 = 0;

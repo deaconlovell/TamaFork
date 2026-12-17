@@ -148,6 +148,7 @@ enum TileKind : uint8_t { T_FLOW, T_DIS, T_CAT, T_ITEM, T_NEXT };
 struct Tile { TileKind kind; uint8_t idx; };
 
 struct CheckinScreen : Screen {
+  const char *music() const override { return "checkin"; }
   static const int COLS = 3, TW = 70, TH = 50, GAP = 4, GRID_Y = 76, ROWS = 4, X0 = (SCREEN_W - (COLS * TW + (COLS - 1) * GAP)) / 2;
   int32_t day = 0;
   CheckIn c;
@@ -555,6 +556,7 @@ struct PastDaysScreen : Screen {
 
 // ---------------------------------------------------------------- the dashboard (spec 13.1)
 struct CycleScreen : Screen {
+  const char *music() const override { return "cycle"; }
   enum { C_CHECKIN, C_PAST, C_TODAY, C_NEXT, C_COMING, C_TIP, C_PATTERNS, C_FERTILE, C_COUNT };
   int sel = 0, scroll = 0;
   int tipIdx = 0, tipCount = 0;

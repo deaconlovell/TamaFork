@@ -23,6 +23,9 @@ struct Screen {
   virtual int backdropDim() const { return 165; }       // how dim its room is behind it (0..256)
   virtual bool coversScreen() const { return false; }
   virtual bool richButtons() const { return false; }    // A and B on release, hold A + turn, hold B (input.h)
+  // Its background music (decision 113): a loop's key, "" for none (the jukebox), or nullptr to keep
+  // the music of the screen below it.
+  virtual const char *music() const { return nullptr; }
   virtual bool wantsPress() const { return false; }     // gets EV_PRESS (the knob going down)   // draws every pixel: no need to clear first
 };
 

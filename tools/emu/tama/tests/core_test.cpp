@@ -4,6 +4,7 @@
 //
 //   bash tools/emu/tama/build.sh test        (builds and runs this)
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -340,7 +341,7 @@ static void testApp() {
 
   // About shows the version and the card; Reset asks first (No is the default), then resets
   openSettings();
-  turn(10);                        // to "About"
+  turn(11);                        // to "About"
   press(BTN_PUSH);
   run(400);
   shot("6f-about");
@@ -383,7 +384,7 @@ static void testApp() {
 
   // Set the clock: Attic > Settings > Date & time, year +1, then click through to save
   openSettings();
-  turn(7);                         // down to "Date & time"
+  turn(8);                         // down to "Date & time"
   press(BTN_PUSH);
   CHECK(app_top() == scrSetClock);
   turn(1);                         // 2027
@@ -410,7 +411,7 @@ static void testApp() {
   CHECK(emu.backlight == settingsBacklight());
 
   // Any input wakes to Home, even from deep in a menu
-  openSettings(); turn(7); press(BTN_PUSH);
+  openSettings(); turn(8); press(BTN_PUSH);
   CHECK(app_top() == scrSetClock);
   run(31000);
   CHECK(app_asleep());
@@ -458,7 +459,7 @@ static void testApp() {
   backHome();
 
   // B can be set to open Settings instead
-  openSettings(); turn(5); press(BTN_PUSH); turn(1); press(BTN_PUSH);
+  openSettings(); turn(6); press(BTN_PUSH); turn(1); press(BTN_PUSH);
   CHECK(settings.bAction == B_SETTINGS);
   backHome();
   press(BTN_B);
@@ -1779,7 +1780,7 @@ static void testNet() {
   onboard();
   run(500);
   openScreen(scrSettings);
-  turn(8);
+  turn(9);
   run(600);
   shot("28a-settings-wifi");
   press(BTN_PUSH);
@@ -2040,6 +2041,7 @@ static void testSounds() {
   run(100);
   settingsLoad();
   CHECK(settings.sound == 5);   // on, halfway, to start with
+  settings.music = 0;           // (the sounds by themselves)
   settings.sleepIdx = SLEEP_COUNT - 1;   // (the app from the test before is still running: keep it awake)
   for (int k = 0; k < SFX_COUNT; k++) {
     emu.audioPeak = 0;
@@ -2123,6 +2125,78 @@ static void testSounds() {
   CHECK(!emu.audioOn);
   settings.sound = 5;
   if (app_asleep()) { press(BTN_A); run(300); }
+}
+
+// Background music (decision 113): made-up loops on a card of its own
+static void writeBgm(const char *path, int hz, uint32_t loop, uint32_t n) {
+  FILE *f = fopen(path, "wb");
+  if (!f) return;
+  uint32_t h[3] = {22050, loop, n};
+  fwrite("TBGM", 1, 4, f);
+  fwrite(h, 4, 3, f);
+  for (uint32_t i = 0; i < n; i++) {
+    int16_t x = (int16_t)(8000 * sin(2 * 3.14159265 * hz * i / 22050.0));
+    fwrite(&x, 2, 1, f);
+  }
+  fclose(f);
+}
+static void testBgm() {
+  std::error_code ec;
+  std::filesystem::create_directories("bgm_card/bgm", ec);
+  writeBgm("bgm_card/bgm/home.bgm", 330, 2000, 20000);    // under a second: it loops a lot
+  writeBgm("bgm_card/bgm/attic.bgm", 523, 0, 30000);
+  emu.sdPath = "bgm_card";
+  soundMusicRetry();
+  settings.music = 10;
+  backHome();
+  run(500);
+  CHECK(!strcmp(soundMusicNow(), "home") && emu.audioOn);
+  emu.audioPeak = 0;
+  run(3000);                                // round the loop three times, without a gap
+  CHECK(!strcmp(soundMusicNow(), "home") && emu.audioPeak > 1500);
+  std::vector<int16_t> a(4410 * 2);
+  run(100);
+  emuAudioPull(a.data(), 4410);
+  int quiet = 0;
+  for (int i = 0; i < 4410; i++) if (a[2 * i] == 0) quiet++;
+  CHECK(quiet < 100);
+  // the Attic: the home loop fades, then the Attic's plays
+  openScreen(scrSettings);
+  run(800);
+  CHECK(!strcmp(soundMusicNow(), "attic"));
+  // the music level: louder and quieter, off is none
+  settings.music = 2;
+  run(50);
+  emu.audioPeak = 0;
+  run(500);
+  int soft = emu.audioPeak;
+  settings.music = 10;
+  run(50);
+  emu.audioPeak = 0;
+  run(500);
+  CHECK(soft * 3 < emu.audioPeak);
+  settings.music = 0;
+  run(800);
+  CHECK(!soundMusicNow()[0]);
+  settings.music = 10;
+  run(800);
+  CHECK(!strcmp(soundMusicNow(), "attic"));
+  // a screen with no loop on the card is quiet; asleep is quiet; back home picks up where it was
+  backHome();
+  run(800);
+  CHECK(!strcmp(soundMusicNow(), "home"));
+  app_sleep_now();
+  run(800);
+  CHECK(!soundMusicNow()[0]);
+  press(BTN_A);
+  run(800);
+  CHECK(!strcmp(soundMusicNow(), "home"));
+  run(4000);
+  CHECK(emu.audioOn);                       // the output stays on for the music
+  settings.music = 0;
+  run(5000);
+  CHECK(!soundMusicNow()[0] && !emu.audioOn);   // and goes off a little after it stops
+  emu.sdPath = "";
 }
 
 static void testMusic() {
@@ -2794,7 +2868,7 @@ static void testCheckinScreens() {
   shot("24k-home-nudge");
   // the Attic: Cycle settings and the history calendar
   openSettings();
-  turn(9); press(BTN_PUSH);
+  turn(10); press(BTN_PUSH);
   shot("24l-attic-cycle");
   press(BTN_PUSH);                    // fertility info on
   CHECK(cycleCfg().fertility == 1);
@@ -3440,6 +3514,7 @@ int main(int argc, char **argv) {
   testNet();
   testMusic();
   testSounds();
+  testBgm();
   testMusicSync();
   testNightlyScreenOff();
   testCheckinScreens();

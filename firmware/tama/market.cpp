@@ -436,6 +436,7 @@ bool ShelfScreen::event(Ev e) {
 
 // ---------------------------------------------------------------- the shop: walk up to a spot
 struct MarketScreen : Screen {
+  const char *music() const override { return "market"; }
   int sel = 0;
   static const int N = SC_COUNT + 1;    // the shelves, then the till
   MarketScreen() : Screen("Market") {}
@@ -638,6 +639,7 @@ struct FitScreen : Screen {
 
 // ---------------------------------------------------------------- the wardrobe (spec 18.6)
 struct WardrobeScreen : Screen {
+  const char *music() const override { return "wardrobe"; }
   int sel = 0;
   WardrobeScreen() : Screen("Wardrobe") {}
   bool coversScreen() const override { return true; }
@@ -677,6 +679,7 @@ struct WardrobeScreen : Screen {
 // ---------------------------------------------------------------- Living Room: Decorate
 // The room as it is, with the three spots, the wallpaper and the flooring to choose.
 struct DecorateScreen : Screen {
+  const char *music() const override { return "decorate"; }
   int sel = 0;   // the spots, then wallpaper, then flooring
   static const int N = SPOT_COUNT + 2;
   // left to right along the wall, then the floor

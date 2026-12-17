@@ -205,6 +205,11 @@ const char *gameName(GameID g) { return gameGet(g)->name; }
 // ---------------------------------------------------------------- the game screen
 // One screen for a game's whole visit: before, playing, paused, results, leaderboard.
 struct GameScreen : Screen {
+  const char *music() const override {   // each game its own (decision 113)
+    static const char *const KEY[G_COUNT] = {"game-maths", "game-dino", "game-clock", "game-sword", "game-flip",
+                                             "game-frog", "game-train", "game-shadow", "game-shape", "game-cubes"};
+    return id < G_COUNT ? KEY[id] : nullptr;
+  }
   enum Phase { PRE, PLAY, PAUSE, POST, BOARD } phase = PRE;
   static const int ROWS = 7;   // leaderboard rows on screen
   GameID id = G_MATHS;
@@ -433,6 +438,7 @@ struct GameScreen : Screen {
 
 // ---------------------------------------------------------------- the roulette (spec 14.10)
 struct CarnivalScreen : Screen {
+  const char *music() const override { return "carnival"; }
   // A real wheel: a wedge for each game in its colour, turning under the pointer at the top and
   // slowing to a stop. The hub shows the icon of the wedge under the pointer.
   static const uint32_t SPIN_MS = 2600;
@@ -582,6 +588,7 @@ static void drawOutdoorScene(Canvas &g, Light l) {
 }
 
 struct OutdoorScreen : Screen {
+  const char *music() const override { return "outdoor"; }
   int sel = 0;   // 0 carnival, 1 market
   static constexpr int AX[2] = {56, 196}, AY[2] = {98, 122};   // the arrow over each
   OutdoorScreen() : Screen("Outdoors") {}

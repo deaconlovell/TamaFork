@@ -22,12 +22,17 @@ void settingsDefaults() {
   settings.clock24 = 1;
   settings.sound = 5;
   settings.soundSet = 1;
+  settings.music = 5;
 }
 
 void settingsLoad() {
   settingsDefaults();
   Settings s;
-  if (hal_load(KEY, &s, sizeof s) == sizeof s && s.version == SETTINGS_VERSION) {
+  memset(&s, 0, sizeof s);
+  const int OLD = 8;   // the record before Music was added: everything up to soundSet
+  int got = (int)hal_load(KEY, &s, sizeof s);
+  if (!got) got = (int)hal_load(KEY, &s, OLD);
+  if ((got == sizeof s || got == OLD) && s.version == SETTINGS_VERSION) {
     // keep each value only if it is in range, so a bad record can't brick the UI
     if (s.brightness >= 10 && s.brightness <= 100) settings.brightness = s.brightness;
     if (s.sleepIdx < SLEEP_COUNT) settings.sleepIdx = s.sleepIdx;
@@ -35,6 +40,7 @@ void settingsLoad() {
     settings.clock24 = s.clock24 ? 1 : 0;
     settings.setupDone = s.setupDone ? 1 : 0;
     if (s.soundSet && s.sound <= 10) settings.sound = s.sound;
+    if (got == sizeof s && s.music <= 10) settings.music = s.music;
   }
   saved = settings;
 }
@@ -43,8 +49,9 @@ void settingsSave() {
   if (memcmp(&saved, &settings, sizeof settings) == 0) return;
   hal_save(KEY, &settings, sizeof settings);
   saved = settings;
-  hal_log("[settings] saved: brightness %d%%, screen off %s, B = %s, %s clock, sounds %d\n", settings.brightness,
-          SLEEP_NAMES[settings.sleepIdx], B_ACTION_NAMES[settings.bAction], settings.clock24 ? "24 h" : "12 h", settings.sound);
+  hal_log("[settings] saved: brightness %d%%, screen off %s, B = %s, %s clock, sounds %d, music %d\n", settings.brightness,
+          SLEEP_NAMES[settings.sleepIdx], B_ACTION_NAMES[settings.bAction], settings.clock24 ? "24 h" : "12 h", settings.sound,
+          settings.music);
 }
 
 uint8_t settingsBacklight() { return (uint8_t)(settings.brightness * 255 / 100); }

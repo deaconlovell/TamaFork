@@ -3,6 +3,9 @@
 #include "settings.h"
 #include "music.h"
 #include "sfx_data.h"   // the recorded ones (tools/sound/make_sfx.py)
+#include <atomic>
+#include <string.h>
+#include <stdio.h>
 
 const char *const SFX_NAMES[SFX_COUNT] = {"tick", "click", "back", "zoom in", "zoom out", "coin", "log", "need met",
                                           "game over", "evolve", "cycle end", "right", "wrong", "jump", "point", "throw",
@@ -155,7 +158,7 @@ bool parked = false;                  // waiting at recEnd: fade back in when it
 const int EDGE = 96;                  // samples of fade where a part stops and starts (2 ms: no click)
 uint8_t at[3];
 
-int fill(int16_t *lr, int n) {
+int sfxFill(int16_t *lr, int n) {
   int8_t p = pending;
   if (p >= 0) {
     pending = -1;
@@ -210,10 +213,163 @@ int fill(int16_t *lr, int n) {
   return done;
 }
 
+// ---- Background music (decision 113): a loop for each room, screen and game, under the sounds.
+// /bgm/<key>.bgm on the card: "TBGM", then the rate (22050), where the loop starts and how many
+// samples (uint32 each), then 16-bit mono samples (tools/sound/make_bgm.py). The main loop reads it
+// into a ring (it plays from the loop start again at the end); the audio thread doubles it to 44.1 kHz.
+const uint32_t RING = 1 << 16;          // samples: about 3 s
+const uint32_t CHUNK = 4096;            // samples read at a time
+int16_t *ring = nullptr;
+std::atomic<uint32_t> ringWr{0}, ringRd{0};   // only ever count up (the main loop writes, the audio thread reads)
+enum BgmState : uint8_t { B_OFF, B_PLAY, B_FADING, B_HALT };
+std::atomic<uint8_t> bgmState{B_OFF};
+volatile uint16_t bgmGain = 0;          // 0..4096, from Settings > Music
+int32_t fadeAt = 0;                     // audio thread: where the fade in/out is, 0..FADE
+const int32_t FADE = 44100 / 4;         // a quarter of a second
+int16_t prevS = 0;
+bool half = false;                      // the in-between sample of the doubling is next
+
+int bgmMix(int16_t *lr, int n, int had) {   // adds the music under the sounds' `had` frames
+  uint8_t st = bgmState.load();
+  if (st != B_PLAY && st != B_FADING) return had;
+  for (int i = had; i < n; i++) lr[2 * i] = lr[2 * i + 1] = 0;
+  uint32_t rd = ringRd.load(), wr = ringWr.load();
+  int32_t g = bgmGain;
+  for (int i = 0; i < n; i++) {
+    int32_t x;
+    if (half) { x = prevS; half = false; }   // the sample itself, after the one between
+    else {
+      if (rd == wr) { x = 0; }               // the card hasn't kept up: a moment of quiet
+      else {
+        int16_t c = ring[rd++ & (RING - 1)];
+        x = (prevS + c) / 2;
+        prevS = c;
+        half = true;
+      }
+    }
+    if (st == B_FADING) { if (fadeAt > 0) fadeAt--; }
+    else if (fadeAt < FADE) fadeAt++;
+    x = x * g / 4096 * fadeAt / FADE;
+    int32_t l = lr[2 * i] + x;
+    lr[2 * i] = lr[2 * i + 1] = (int16_t)(l > 32767 ? 32767 : l < -32768 ? -32768 : l);
+  }
+  ringRd.store(rd);
+  if (st == B_FADING && fadeAt == 0) bgmState.store(B_HALT);   // the main loop may change the track now
+  return n;
+}
+
+int fill(int16_t *lr, int n) { return bgmMix(lr, n, sfxFill(lr, n)); }
+
 bool outputOn = false;   // the headphone output is ours (not the music's)
 uint32_t until = 0;      // when the last sound ends
 int8_t lastSfx = -1;
+
+// the main loop's side
+HalFile *bgmFile = nullptr;
+char bgmKey[24] = "", bgmWant[24] = "", bgmMissing[24] = "";
+uint32_t missingAt = 0;   // when it was looked for
+uint32_t bgmLoop = 0, bgmN = 0, bgmAt = 0;   // the loop start, the length, and the next sample to read
+struct Kept { char key[24]; uint32_t at; };   // where each loop was left, to carry on there
+Kept kept[24];
+int nKept = 0;
+
+void keep(const char *key, uint32_t at) {
+  int i = 0;
+  while (i < nKept && strcmp(kept[i].key, key)) i++;
+  if (i == nKept) { if (nKept < 24) nKept++; else i = (int)hal_random(24); }
+  snprintf(kept[i].key, sizeof kept[i].key, "%s", key);
+  kept[i].at = at;
+}
+uint32_t keptAt(const char *key) {
+  for (int i = 0; i < nKept; i++) if (!strcmp(kept[i].key, key)) return kept[i].at;
+  return 0;
+}
+void bgmClose() {
+  if (bgmFile) {   // where it is in the loop, less what's still waiting in the ring
+    uint32_t left = ringWr.load() - ringRd.load();
+    uint32_t at = bgmAt >= bgmLoop + left ? bgmAt - left : bgmLoop;
+    keep(bgmKey, at);
+    hal_fclose(bgmFile);
+    bgmFile = nullptr;
+  }
+  bgmKey[0] = 0;
+}
+void bgmRead(int chunks) {
+  for (int c = 0; c < chunks && bgmFile; c++) {
+    uint32_t wr = ringWr.load();
+    if (wr - ringRd.load() > RING - CHUNK) return;   // full enough
+    static int16_t tmp[CHUNK];
+    uint32_t want = CHUNK < bgmN - bgmAt ? CHUNK : bgmN - bgmAt;
+    int got = hal_fread(bgmFile, tmp, (int)want * 2) / 2;
+    if (got <= 0) { bgmClose(); return; }
+    for (int i = 0; i < got; i++) ring[(wr + i) & (RING - 1)] = tmp[i];
+    ringWr.store(wr + got);
+    bgmAt += got;
+    if (bgmAt >= bgmN) { bgmAt = bgmLoop; hal_fseek(bgmFile, 16 + bgmLoop * 2); }   // round again
+  }
+}
+bool bgmOpen(const char *key) {
+  char path[48];
+  snprintf(path, sizeof path, "/bgm/%s.bgm", key);
+  HalFile *f = hal_fopen(path);
+  if (!f) return false;
+  uint8_t h[16];
+  uint32_t v[3];
+  if (hal_fread(f, h, 16) != 16 || memcmp(h, "TBGM", 4)) { hal_fclose(f); return false; }
+  memcpy(v, h + 4, 12);
+  if (v[0] != 22050 || v[2] < 2 * CHUNK || v[1] >= v[2]) { hal_fclose(f); return false; }
+  bgmFile = f;
+  snprintf(bgmKey, sizeof bgmKey, "%s", key);
+  bgmLoop = v[1];
+  bgmN = v[2];
+  bgmAt = keptAt(key);
+  if (bgmAt >= bgmN) bgmAt = 0;
+  hal_fseek(f, 16 + bgmAt * 2);
+  return true;
+}
 }  // namespace
+
+void soundMusic(const char *key) {
+  snprintf(bgmWant, sizeof bgmWant, "%s", key && settings.music ? key : "");
+}
+const char *soundMusicNow() { return bgmKey; }
+void soundMusicRetry() { bgmMissing[0] = 0; }
+
+static void bgmService() {
+  bgmGain = (uint16_t)(settings.music * 4096 / 10 * 3 / 10);   // 10: about a third of full; under the sounds
+  if (playerActive()) {   // the jukebox has the headphones (our fill isn't called): let go at once
+    if (bgmFile || bgmKey[0]) bgmClose();
+    bgmState.store(B_OFF);
+    return;
+  }
+  if (bgmMissing[0] && hal_millis() - missingAt > 30000) bgmMissing[0] = 0;   // look again now and then
+  bool want = bgmWant[0] && strcmp(bgmWant, bgmMissing);
+  uint8_t st = bgmState.load();
+  if (want && !strcmp(bgmWant, bgmKey) && st == B_PLAY) { bgmRead(2); return; }   // playing the right one
+  if (st == B_PLAY) { bgmState.store(B_FADING); bgmRead(2); return; }   // the wrong one, or none: fade it out first
+  if (st == B_FADING) { bgmRead(2); return; }
+  // off or halted: change over
+  if (bgmFile || bgmKey[0]) bgmClose();
+  bgmState.store(B_OFF);
+  if (!want) return;
+  if (!ring) ring = (int16_t *)hal_big_alloc(RING * 2);
+  if (!ring) return;
+  ringRd.store(0);
+  ringWr.store(0);
+  if (!bgmOpen(bgmWant)) {   // no file: quiet (not looked for again until another is wanted)
+    snprintf(bgmMissing, sizeof bgmMissing, "%s", bgmWant);
+    missingAt = hal_millis();
+    return;
+  }
+  bgmMissing[0] = 0;
+  bgmRead(8);
+  fadeAt = 0;
+  prevS = 0;
+  half = false;
+  bgmState.store(B_PLAY);
+  hal_audio_begin(fill);
+  outputOn = true;
+}
 
 uint32_t soundLengthMs(Sfx s) {
   if (RECORDINGS[s].pcm) return RECORDINGS[s].n * 1000 / RATE;
@@ -271,8 +427,10 @@ void soundScrub(Sfx s, int from, int to, int parts) {
 }
 
 void soundService(uint32_t now) {
+  bgmService();
   if (!outputOn) return;
   if (playerActive()) { outputOn = false; return; }   // the music has the output now
+  if (bgmFile) return;                                // background music: on all the while
   if ((int32_t)(now - until) > 3000) {                // a few seconds after: off, for the battery
     hal_audio_end();
     outputOn = false;

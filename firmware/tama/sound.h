@@ -42,3 +42,10 @@ void soundPlay(Sfx s);
 void soundScrub(Sfx s, int from, int to, int parts);
 void soundService(uint32_t now);   // each loop: lets the headphone output go quiet a little after the last sound
 uint32_t soundLengthMs(Sfx s);
+
+// Background music (decision 113): the loop for what's on screen, /bgm/<key>.bgm on the card, under
+// the sounds at Settings > Music. A change fades over to the new one, which carries on from where it
+// was last left. nullptr or "" = none; no file = none (looked for again every 30 s). The app calls it every loop (soundService plays it).
+void soundMusic(const char *key);
+const char *soundMusicNow();   // the loop playing ("" = none)
+void soundMusicRetry();       // look for a missing loop again now (tests; after a card copy)

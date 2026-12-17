@@ -207,6 +207,7 @@ static bool cheerPending = false;  // a room log cleared a need: the pet cheers 
 
 // ---------------------------------------------------------------- Home
 struct HomeScreen : Screen {
+  const char *music() const override { return "home"; }
   static const int GROUND = HUD_H + HOME_FEET;  // where the pet's feet are
   static const uint16_t OUTLINE = 0x28A4;  // dark plum, around text on the wallpaper
   static const int MIN_X = 70, MAX_X = 170;
@@ -548,6 +549,7 @@ struct StatusScreen : Screen {
 // light bursts out of it, the screen goes white, and the white fades to show the creature
 // with bits of shell flying off.
 struct HatchScreen : Screen {
+  const char *music() const override { return "hatch"; }
   static const int GROUND = HUD_H + HOME_FEET, EGG_CY = GROUND - 40;  // on the Living Room floor (or rug), where Home has the pet
   static const uint16_t OUTLINE = 0x28A4;
   static const uint32_t BURST_MS = 3700, WHITE_MS = 4100, REVEAL_MS = 4300, CLEAR_MS = 5300;
@@ -1072,6 +1074,7 @@ static void habitStatusText(HabitID h, char *out, int n) {
 //           long ago the last one was
 // Bathroom and Living Room go back to the floor plan once the prompt has gone (spec).
 struct HabitRoomScreen : Screen {
+  const char *music() const override { return room == R_KITCHEN ? "kitchen" : room == R_BATHROOM ? "bathroom" : "living"; }
   static const uint32_t TOAST_MS = 3000, FX_MS = 1400;
   Room room = R_KITCHEN;
   HabitID items[3];
@@ -1394,6 +1397,7 @@ struct SleepPickScreen : Screen {
 } sleepPickScreen;
 
 struct BedroomScreen : Screen {
+  const char *music() const override { return "bedroom"; }
   int sel = 0;
   RoomView view;
   BedroomScreen() : Screen("Bedroom") {}
@@ -1429,6 +1433,7 @@ struct BedroomScreen : Screen {
 // A paused session is saved with a long click (stopwatch) or when the timer reaches 0;
 // A asks before throwing a session away. The screen stays on while it runs.
 struct FocusScreen : Screen {
+  const char *music() const override { return "focus"; }
   bool timerMode = false;
   int target = 25;           // minutes, timer mode
   bool running = false;
@@ -1551,6 +1556,7 @@ struct FocusScreen : Screen {
 
 // Focus timer / today's focus minutes (edit by hand) / books (later).
 struct LibraryScreen : Screen {
+  const char *music() const override { return "library"; }
   int sel = 0;
   bool editing = false;
   int editVal = 0;
@@ -1610,6 +1616,7 @@ struct LibraryScreen : Screen {
 } libraryScreen;
 
 struct FloorPlanScreen : Screen {
+  const char *music() const override { return "floorplan"; }
   int pos = 0;  // index into RING
   FloorPlanScreen() : Screen("Floor plan") {}
   bool event(Ev e) override {
@@ -2538,6 +2545,7 @@ static void over(Canvas &g, int cam) {
 // The search's letter wheel (a space shows as _)
 static const char JB_WHEEL[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789'&-.!";
 struct JukeboxScreen : Screen {
+  const char *music() const override { return ""; }   // none: the jukebox plays only what's picked
   enum Level : uint8_t { L_MAIN, L_LISTS, L_ARTISTS, L_ALBUMS, L_SONGS, L_SEARCH, L_QUEUE, L_COUNT };
   enum MainItem : uint8_t { M_LISTS, M_ARTISTS, M_ALBUMS, M_SONGS, M_SEARCH, M_QUEUE, M_EXIT, M_COUNT };
   // The pop-up (decision 104): a little card of choices over the jukebox
@@ -3276,7 +3284,8 @@ Screen *scrNowPlaying = &jukeboxScreen;
 
 // ---------------------------------------------------------------- Settings
 struct SettingsScreen : Screen {
-  enum { NAME, HABITS, BRIGHT, SOUND, SLEEP, BKEY, CLOCK, SETTIME, WIFI, CYCLE, ABOUT, RESET, COUNT };
+  const char *music() const override { return "attic"; }
+  enum { NAME, HABITS, BRIGHT, SOUND, MUSIC, SLEEP, BKEY, CLOCK, SETTIME, WIFI, CYCLE, ABOUT, RESET, COUNT };
   int sel = 0;
   bool editing = false;
   SettingsScreen() : Screen("Attic: Settings") {}
@@ -3297,6 +3306,11 @@ struct SettingsScreen : Screen {
         int s = settings.sound + dir;
         settings.sound = s < 0 ? 0 : s > 10 ? 10 : s;
         soundPlay(SFX_LOG);   // hear how loud
+        break;
+      }
+      case MUSIC: {   // the Attic's own music gets louder or quieter as it turns
+        int m = settings.music + dir;
+        settings.music = m < 0 ? 0 : m > 10 ? 10 : m;
         break;
       }
       case SLEEP: settings.sleepIdx = (settings.sleepIdx + SLEEP_COUNT + dir) % SLEEP_COUNT; break;
@@ -3338,6 +3352,8 @@ struct SettingsScreen : Screen {
     char snd[8];
     if (settings.sound) snprintf(snd, sizeof snd, "%d", settings.sound); else snprintf(snd, sizeof snd, "off");
     sign.row(g, y += R, SOUND, sel == SOUND, editing, "Sounds", snd);
+    if (settings.music) snprintf(snd, sizeof snd, "%d", settings.music); else snprintf(snd, sizeof snd, "off");
+    sign.row(g, y += R, MUSIC, sel == MUSIC, editing, "Music", snd);
     sign.row(g, y += R, SLEEP, sel == SLEEP, editing, "Screen off", SLEEP_NAMES[settings.sleepIdx]);
     sign.row(g, y += R, BKEY, sel == BKEY, editing, "B button", B_ACTION_NAMES[settings.bAction]);
     sign.row(g, y += R, CLOCK, sel == CLOCK, editing, "Clock", settings.clock24 ? "24 h" : "12 h");
@@ -3422,6 +3438,7 @@ struct SetClockScreen : Screen {
 // Click does the thing on each page (toggle, edit, set the clock); B goes on; A goes back.
 // Cycle tracking is asked when it's built (step 5).
 struct SetupScreen : Screen {
+  const char *music() const override { return "setup"; }
   enum Page { WELCOME, TIME, HABITS, GOALS, HOURS, PAGES };
   int page = WELCOME, sel = 0;
   bool editing = false;
