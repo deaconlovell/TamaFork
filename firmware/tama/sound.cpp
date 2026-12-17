@@ -383,11 +383,15 @@ uint32_t soundLengthMs(Sfx s) {
 }
 
 static bool mayPlay(Sfx s, uint32_t now) {
-  if (s >= SFX_COUNT || !settings.sound || playerActive()) return false;
+  if (s >= SFX_COUNT || !settings.sound) return false;
+  if (playerActive() && !settings.jukeAll) return false;   // the jukebox, in the jukebox: just the song
   if (lastSfx >= 0 && SFX_PRIO[lastSfx] > SFX_PRIO[s] && (int32_t)(until - now) > 0 && until - now < 10000)
     return false;   // something more important is playing
   return true;
 }
+
+// The jukebox's song has the headphones: its fill mixes the sounds in (Jukebox everywhere, decision 114).
+static bool overMusic() { return playerActive(); }
 
 void soundPlay(Sfx s) {
   uint32_t now = hal_millis();
@@ -398,6 +402,7 @@ void soundPlay(Sfx s) {
   pendingFrom = 0;
   recEnd = 0xFFFFFFFF;
   pending = s;
+  if (overMusic()) return;
   hal_audio_begin(fill);
   outputOn = true;
 }
@@ -422,8 +427,32 @@ void soundScrub(Sfx s, int from, int to, int parts) {
   }
   lastSfx = s;
   until = now + (b > here ? (b - here) * 1000 / RATE : 0) + 60;
+  if (overMusic()) return;
   hal_audio_begin(fill);
   outputOn = true;
+}
+
+int soundOverMusic(int16_t *lr, int had, int n) {   // the audio thread, from the jukebox's fill
+  if (pending < 0 && playing < 0) return had;
+  static int16_t tmp[256 * 2];
+  int done = 0, last = had;
+  while (done < n) {
+    int m = n - done < 256 ? n - done : 256;
+    int k = sfxFill(tmp, m);
+    if (!k) break;
+    for (int i = 0; i < k; i++) {
+      int f = done + i;
+      if (f >= had) lr[2 * f] = lr[2 * f + 1] = 0;
+      for (int c = 0; c < 2; c++) {
+        int32_t x = lr[2 * f + c] + tmp[2 * i + c];
+        lr[2 * f + c] = (int16_t)(x > 32767 ? 32767 : x < -32768 ? -32768 : x);
+      }
+    }
+    done += k;
+    if (done > last) last = done;
+    if (k < m) break;
+  }
+  return last;
 }
 
 void soundService(uint32_t now) {

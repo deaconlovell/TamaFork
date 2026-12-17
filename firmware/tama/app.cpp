@@ -116,7 +116,7 @@ static void fadeStep(uint32_t t) {
 static void wake(uint32_t t) {
   asleep = false;
   if (petAsleep()) petWake(now);  // put to bed: any button wakes it early (spec 6.4)
-  if (!playerActive()) app_home();   // music plays only in the jukebox: wake up still in it (decision 102)
+  if (!playerActive() || settings.jukeAll) app_home();   // music in the jukebox: wake up still in it (decision 102)
   wakeGuard = true;
   guardQuietSince = t;
   lastInput = t;
@@ -340,7 +340,7 @@ void app_loop() {
       if (petAsleep() && app_top() != scrGoodnight) {   // woken early
         petWake(now);
         dirty = true;
-        if (!playerActive()) { app_home(); continue; }   // in the jukebox with music on: stay, and use the press
+        if (!playerActive() || settings.jukeAll) { app_home(); continue; }   // in the jukebox with music on: stay, and use the press
       }
       bool knob = e == EV_ZOOM_STEP_IN || e == EV_ZOOM_STEP_OUT || e == EV_ZOOM_END;
       if (transBusy() && !knob) transEnd();  // skip to the new screen, then act on it

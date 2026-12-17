@@ -14,7 +14,8 @@ struct Settings {
   uint8_t sound;        // UI sounds: 0 off, 1..10 how loud
   uint8_t soundSet;     // 1 once sound was saved (older records had 0 here: they get the default)
   uint8_t music;        // background music: 0 off, 1..10 how loud (decision 113)
-  uint8_t spare[3];
+  uint8_t jukeAll;      // 1 = the jukebox's song plays on everywhere, over the rooms' music (decision 114)
+  uint8_t spare[2];
 };
 
 extern Settings settings;

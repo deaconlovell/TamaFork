@@ -341,7 +341,7 @@ static void testApp() {
 
   // About shows the version and the card; Reset asks first (No is the default), then resets
   openSettings();
-  turn(11);                        // to "About"
+  turn(12);                        // to "About"
   press(BTN_PUSH);
   run(400);
   shot("6f-about");
@@ -384,7 +384,7 @@ static void testApp() {
 
   // Set the clock: Attic > Settings > Date & time, year +1, then click through to save
   openSettings();
-  turn(8);                         // down to "Date & time"
+  turn(9);                         // down to "Date & time"
   press(BTN_PUSH);
   CHECK(app_top() == scrSetClock);
   turn(1);                         // 2027
@@ -411,7 +411,7 @@ static void testApp() {
   CHECK(emu.backlight == settingsBacklight());
 
   // Any input wakes to Home, even from deep in a menu
-  openSettings(); turn(8); press(BTN_PUSH);
+  openSettings(); turn(9); press(BTN_PUSH);
   CHECK(app_top() == scrSetClock);
   run(31000);
   CHECK(app_asleep());
@@ -459,7 +459,7 @@ static void testApp() {
   backHome();
 
   // B can be set to open Settings instead
-  openSettings(); turn(6); press(BTN_PUSH); turn(1); press(BTN_PUSH);
+  openSettings(); turn(7); press(BTN_PUSH); turn(1); press(BTN_PUSH);
   CHECK(settings.bAction == B_SETTINGS);
   backHome();
   press(BTN_B);
@@ -1780,7 +1780,7 @@ static void testNet() {
   onboard();
   run(500);
   openScreen(scrSettings);
-  turn(9);
+  turn(10);
   run(600);
   shot("28a-settings-wifi");
   press(BTN_PUSH);
@@ -2545,6 +2545,45 @@ static void testMusic() {
   app_home();                      // leaving, any way at all, stops it
   run(400);
   CHECK(app_top() == scrHome && !playerActive());
+  // Jukebox everywhere (decision 114): Settings > Jukebox plays; then the song carries on out of it,
+  // over the rooms' music, with the sounds on top; turning it off stops it
+  openScreen(scrSettings);
+  turn(5);
+  press(BTN_PUSH);
+  turn(1);
+  press(BTN_PUSH);
+  CHECK(settings.jukeAll == 1);
+  shot("31b-jukebox-everywhere");
+  backHome();
+  openScreen(scrLibrary);
+  run(400);
+  turn(-1);
+  run(300);
+  press(BTN_PUSH);                 // Music: the last song again
+  run(800);
+  CHECK(app_top() == scrMusic && playerPlaying());
+  app_home();
+  run(400);
+  CHECK(app_top() == scrHome && playerPlaying() && !soundMusicNow()[0]);
+  emu.audioPeak = 0;
+  int quietPeak = 0;
+  {
+    std::vector<int16_t> a(4410 * 2);
+    settings.sound = 10;
+    soundPlay(SFX_NEED_MET);       // the sounds play over the song
+    int got = emuAudioPull(a.data(), 4410);
+    CHECK(got > 0);
+    for (int i = 0; i < got * 2; i++) quietPeak = a[i] > quietPeak ? a[i] : quietPeak;
+    settings.sound = 5;
+  }
+  CHECK(quietPeak > 3000);
+  openScreen(scrSettings);
+  turn(5);
+  press(BTN_PUSH);
+  turn(1);
+  press(BTN_PUSH);
+  CHECK(settings.jukeAll == 0 && !playerActive());
+  backHome();
   app_push(scrMusicSync);          // Settings > Wi-Fi > Music sync (spec 20.4): off, never run
   run(400);
   shot("31a-music-sync");
@@ -2868,7 +2907,7 @@ static void testCheckinScreens() {
   shot("24k-home-nudge");
   // the Attic: Cycle settings and the history calendar
   openSettings();
-  turn(10); press(BTN_PUSH);
+  turn(11); press(BTN_PUSH);
   shot("24l-attic-cycle");
   press(BTN_PUSH);                    // fertility info on
   CHECK(cycleCfg().fertility == 1);

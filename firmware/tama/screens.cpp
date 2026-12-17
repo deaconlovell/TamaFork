@@ -2633,7 +2633,7 @@ struct JukeboxScreen : Screen {
   }
   // The music plays only in here (decision 102): leaving the jukebox stops it, so it can't be
   // forgotten and run the battery down. The screen going dark doesn't leave it.
-  void leave() override { playerStop(); }
+  void leave() override { if (!settings.jukeAll) playerStop(); }   // Jukebox everywhere: it plays on (decision 114)
   void slideTo(bool down) { camTo = down ? jb::PAN : 0; }
   int listAt(int i) const { return allList >= 0 && i >= allList ? i + 1 : i; }   // the Playlists level skips "All songs"
   void runSearch() {
@@ -3285,7 +3285,7 @@ Screen *scrNowPlaying = &jukeboxScreen;
 // ---------------------------------------------------------------- Settings
 struct SettingsScreen : Screen {
   const char *music() const override { return "attic"; }
-  enum { NAME, HABITS, BRIGHT, SOUND, MUSIC, SLEEP, BKEY, CLOCK, SETTIME, WIFI, CYCLE, ABOUT, RESET, COUNT };
+  enum { NAME, HABITS, BRIGHT, SOUND, MUSIC, JUKE, SLEEP, BKEY, CLOCK, SETTIME, WIFI, CYCLE, ABOUT, RESET, COUNT };
   int sel = 0;
   bool editing = false;
   SettingsScreen() : Screen("Attic: Settings") {}
@@ -3316,6 +3316,10 @@ struct SettingsScreen : Screen {
       case SLEEP: settings.sleepIdx = (settings.sleepIdx + SLEEP_COUNT + dir) % SLEEP_COUNT; break;
       case BKEY: settings.bAction = (settings.bAction + B_ACTION_COUNT + dir) % B_ACTION_COUNT; break;
       case CLOCK: settings.clock24 = !settings.clock24; break;
+      case JUKE:
+        settings.jukeAll = !settings.jukeAll;
+        if (!settings.jukeAll) playerStop();   // back to the jukebox only: what's playing out here stops
+        break;
     }
   }
   bool event(Ev e) override {
@@ -3354,6 +3358,7 @@ struct SettingsScreen : Screen {
     sign.row(g, y += R, SOUND, sel == SOUND, editing, "Sounds", snd);
     if (settings.music) snprintf(snd, sizeof snd, "%d", settings.music); else snprintf(snd, sizeof snd, "off");
     sign.row(g, y += R, MUSIC, sel == MUSIC, editing, "Music", snd);
+    sign.row(g, y += R, JUKE, sel == JUKE, editing, "Jukebox plays", settings.jukeAll ? "everywhere" : "in jukebox");
     sign.row(g, y += R, SLEEP, sel == SLEEP, editing, "Screen off", SLEEP_NAMES[settings.sleepIdx]);
     sign.row(g, y += R, BKEY, sel == BKEY, editing, "B button", B_ACTION_NAMES[settings.bAction]);
     sign.row(g, y += R, CLOCK, sel == CLOCK, editing, "Clock", settings.clock24 ? "24 h" : "12 h");

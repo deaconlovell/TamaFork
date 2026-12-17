@@ -48,4 +48,6 @@ uint32_t soundLengthMs(Sfx s);
 // was last left. nullptr or "" = none; no file = none (looked for again every 30 s). The app calls it every loop (soundService plays it).
 void soundMusic(const char *key);
 const char *soundMusicNow();   // the loop playing ("" = none)
-void soundMusicRetry();       // look for a missing loop again now (tests; after a card copy)
+void soundMusicRetry();
+// Jukebox everywhere (decision 114): the song's fill adds the sounds over its `had` frames (of n).
+int soundOverMusic(int16_t *lr, int had, int n);       // look for a missing loop again now (tests; after a card copy)

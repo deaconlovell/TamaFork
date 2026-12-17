@@ -1,4 +1,5 @@
 #include "music.h"
+#include "sound.h"
 #include <mutex>
 #include <stdio.h>
 #include <string.h>
@@ -533,7 +534,7 @@ static void setGain() {   // a gentle curve: the low steps are quiet enough for 
   gain = v * v * 256 / (VOLUME_MAX * VOLUME_MAX);
 }
 
-static int audioFill(int16_t *lr, int n) {
+static int songFill(int16_t *lr, int n) {
   std::lock_guard<std::mutex> g(lock);
   if (!playing || loading) return 0;
   int out = 0;
@@ -564,6 +565,7 @@ static int audioFill(int16_t *lr, int n) {
   }
   return out;
 }
+static int audioFill(int16_t *lr, int n) { return soundOverMusic(lr, songFill(lr, n), n); }   // the sounds on top
 
 // Read the next piece of the file in (the app's thread only).
 static void readAhead() {

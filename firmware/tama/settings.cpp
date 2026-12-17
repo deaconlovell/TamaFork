@@ -41,6 +41,7 @@ void settingsLoad() {
     settings.setupDone = s.setupDone ? 1 : 0;
     if (s.soundSet && s.sound <= 10) settings.sound = s.sound;
     if (got == sizeof s && s.music <= 10) settings.music = s.music;
+    if (got == sizeof s) settings.jukeAll = s.jukeAll ? 1 : 0;
   }
   saved = settings;
 }
