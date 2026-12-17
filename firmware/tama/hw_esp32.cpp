@@ -342,13 +342,13 @@ uint8_t *hal_file_load(const char *path, size_t *size, size_t maxSize) {
 
 // USB upload, so the card can be filled without taking it out (tools/sd/sd_upload.py):
 //   PUT /animals/<name> <bytes>\n   -> OK, then 4096-byte blocks each answered "#", then DONE
-//   LS\n                            -> "<name> <bytes>" per file in /animals, then DONE
+//   LS [/folder]\n                 -> "<name> <bytes>" per file in /animals (or the folder), then DONE
 bool sdSerialCommand(const String &line) {
   if (line.startsWith("PUT ")) {
     int sp = line.lastIndexOf(' ');
     String path = line.substring(4, sp);
     uint32_t size = line.substring(sp + 1).toInt();
-    if (!sdOk || size == 0 || size > 16UL * 1024 * 1024 || !(path.startsWith("/animals/") || path.startsWith("/music/")) ||
+    if (!sdOk || size == 0 || size > 16UL * 1024 * 1024 || !(path.startsWith("/animals/") || path.startsWith("/music/") || path.startsWith("/bgm/")) ||
         path.indexOf("..") >= 0) {
       Serial.println("ERR");
       return true;
@@ -377,8 +377,8 @@ bool sdSerialCommand(const String &line) {
     Serial.println(left ? "ERR" : "DONE");
     return true;
   }
-  if (line == "LS") {
-    File dir = SD.open("/animals");
+  if (line == "LS" || line.startsWith("LS /")) {
+    File dir = SD.open(line == "LS" ? String("/animals") : line.substring(3));
     if (dir) {
       for (File e = dir.openNextFile(); e; e = dir.openNextFile()) {
         Serial.printf("%s %u\n", e.name(), (unsigned)e.size());
