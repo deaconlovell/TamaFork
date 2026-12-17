@@ -2281,6 +2281,7 @@ static void testMusic() {
   CHECK(!playerActive() && !emu.audioOn);
 
   // the screens: Library > Music > a playlist > Now playing
+  { uint8_t none = 0; hal_save("mresume", &none, 1); }   // the first time in: nothing to pick up again
   backHome();
   openScreen(scrLibrary);
   run(800);
@@ -2447,9 +2448,12 @@ static void testMusic() {
   run(500);
   CHECK(app_top() == scrLibrary && !playerActive() && !emu.audioOn);
   // the screen going off doesn't stop it, and waking comes back to the jukebox, still playing
-  press(BTN_PUSH);                 // Music, then Playlists > Tree Sap > Play all
+  press(BTN_PUSH);                 // Music: the last song again, on the record (decision 112)
   run(800);
   CHECK(app_top() == scrMusic);
+  CHECK(playerPlaying() && !strcmp(playerSong()->title, "Middle Tone"));
+  longPress();                     // to the cards, then Playlists > Tree Sap > Play all
+  run(800);
   press(BTN_PUSH);
   run(400);
   press(BTN_PUSH);

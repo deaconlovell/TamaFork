@@ -2607,6 +2607,7 @@ struct JukeboxScreen : Screen {
     level = L_MAIN;
     sel = 0;
     scroll = 0;
+    if (have && !playerActive()) playerResume();   // the last song again, from the same list (decision 112)
     cam = camTo = playerActive() ? 0 : jb::PAN;   // playing: the record; otherwise the cards
     lastT = 0;
     volShownAt = letterAt = 0;

@@ -62,6 +62,7 @@ void playerStartBrowse(int from, bool shuffle);          // whatever is browsed 
 void playerToggle();              // pause / carry on
 void playerNext();
 void playerPrev();                // back to the start, or the song before if it's only just begun
+bool playerResume();              // the song last playing, from the same list (playerStop keeps it); false = none
 void playerStop();                // the queue is dropped and the DAC turned off
 // The queue (decision 104): Up next (picked songs, played first, in order, never shuffled), then Later
 // (the rest of the list). Places in it count Up next first: 0..playerUpCount()-1, then Later.

@@ -95,6 +95,10 @@ static Group *artists = nullptr, *albums = nullptr;
 static int nArtists = 0, nAlbums = 0;
 static int16_t *browseLib = nullptr;       // each browsed song's place in lib (-1: not in it)
 static char browseName[40] = "";           // what's browsed, for the player ("Tree Sap", an artist...)
+// where the browsed songs came from, so the jukebox can pick up where it left off (decision 112)
+enum Src : uint8_t { SRC_NONE, SRC_LIST, SRC_ARTIST, SRC_ALBUM, SRC_SEARCH };
+struct Source { uint8_t kind; char key[48]; char by[36]; };   // a playlist's slug, an artist, an album (by its artist)
+static Source browseSrc = {}, queueSrc = {};
 static const char *sortKey(const char *s) { return !strncasecmp(s, "the ", 4) && s[4] ? s + 4 : s; }   // The Killers: under K
 static int cmpByArtist(const void *a, const void *b) {
   const LibSong &x = lib[*(const uint16_t *)a], &y = lib[*(const uint16_t *)b];
@@ -328,6 +332,8 @@ int musicOpen(int i) {
   if (nBrowse) lists[i].count = (uint16_t)nBrowse;
   browseIdx = i;
   snprintf(browseName, sizeof browseName, "%s", lists[i].name);
+  browseSrc = {SRC_LIST, "", ""};
+  snprintf(browseSrc.key, sizeof browseSrc.key, "%s", lists[i].slug);
   return nBrowse;
 }
 int musicArtistCount() { return nArtists; }
@@ -343,6 +349,8 @@ int musicOpenArtist(int a) {
   for (int k = 0; k < artists[a].count; k++) browseAdd(byArtist[artists[a].first + k]);   // by album, then title
   browseIdx = -1;
   snprintf(browseName, sizeof browseName, "%s", musicArtistName(a));
+  browseSrc = {SRC_ARTIST, "", ""};
+  snprintf(browseSrc.key, sizeof browseSrc.key, "%s", musicArtistName(a));
   return nBrowse;
 }
 int musicOpenAlbum(int b) {
@@ -351,6 +359,9 @@ int musicOpenAlbum(int b) {
   for (int k = 0; k < albums[b].count; k++) browseAdd(byAlbum[albums[b].first + k]);
   browseIdx = -1;
   snprintf(browseName, sizeof browseName, "%s", musicAlbumName(b));
+  browseSrc = {SRC_ALBUM, "", ""};
+  snprintf(browseSrc.key, sizeof browseSrc.key, "%s", musicAlbumName(b));
+  snprintf(browseSrc.by, sizeof browseSrc.by, "%s", musicAlbumArtist(b));
   return nBrowse;
 }
 const char *musicSongAlbum(int k) { return k >= 0 && k < nBrowse && browseLib && browseLib[k] >= 0 ? lib[browseLib[k]].album : ""; }
@@ -393,6 +404,7 @@ int musicSearch(const char *q, MusicHit *out, int cap) {
     if (holds(lib[byArtist[k]].s.title, q)) { browseAdd(byArtist[k]); out[n++] = {HIT_SONG, (uint16_t)(nBrowse - 1)}; }
   browseIdx = -1;
   snprintf(browseName, sizeof browseName, "Search");
+  browseSrc = {SRC_SEARCH, "", ""};
   return n;
 }
 
@@ -637,6 +649,7 @@ void playerStartBrowse(int from, bool shuffle) {
   }
   memcpy(queue, browse, sizeof(Song) * nBrowse);
   nQueue = nBrowse;
+  queueSrc = browseSrc;
   snprintf(listName, sizeof listName, "%s", browseName);
   shuffled = shuffle;
   for (int i = 0; i < nQueue; i++) order[i] = (uint16_t)i;
@@ -772,7 +785,45 @@ void playerSetRepeat(int r) {
   repeatMode = (uint8_t)(r < 0 || r > REPEAT_OFF ? REPEAT_ALL : r);
   saveVolume();
 }
+// The song playing and where it came from, kept for next time (decision 112).
+struct Resume { uint8_t version, shuffle; Source src; char id[24]; };
+static void remember() {
+  const Song *s = playerSong();
+  if (!s || queueSrc.kind == SRC_NONE) return;
+  Resume r = {};
+  r.version = 1;
+  r.shuffle = shuffled;
+  r.src = queueSrc;
+  snprintf(r.id, sizeof r.id, "%s", s->id);
+  hal_save("mresume", &r, sizeof r);
+}
+bool playerResume() {
+  Resume r;
+  if (hal_load("mresume", &r, sizeof r) != sizeof r || r.version != 1) return false;
+  r.src.key[sizeof r.src.key - 1] = r.src.by[sizeof r.src.by - 1] = r.id[sizeof r.id - 1] = 0;
+  int n = 0;
+  if (r.src.kind == SRC_LIST) {
+    for (int i = 0; i < nLists; i++) if (!strcmp(lists[i].slug, r.src.key)) { n = musicOpen(i); break; }
+  } else if (r.src.kind == SRC_ARTIST) {
+    for (int a = 0; a < nArtists; a++) if (!strcmp(musicArtistName(a), r.src.key)) { n = musicOpenArtist(a); break; }
+  } else if (r.src.kind == SRC_ALBUM) {
+    for (int b = 0; b < nAlbums; b++)
+      if (!strcmp(musicAlbumName(b), r.src.key) && !strcmp(musicAlbumArtist(b), r.src.by)) { n = musicOpenAlbum(b); break; }
+  }
+  int from = -1;
+  for (int k = 0; k < n; k++) if (!strcmp(browse[k].id, r.id)) { from = k; break; }
+  if (from < 0) {   // a search, an Up next song from elsewhere, or the list has gone: the song, in All songs
+    n = 0;
+    for (int i = 0; i < nLists; i++) if (!strcmp(lists[i].slug, ALL)) { n = musicOpen(i); break; }
+    for (int k = 0; k < n; k++) if (!strcmp(browse[k].id, r.id)) { from = k; break; }
+  }
+  if (from < 0) return false;   // the song is gone: start fresh
+  playerStartBrowse(from, r.shuffle);
+  return playerActive();
+}
+
 void playerStop() {
+  remember();
   {
     std::lock_guard<std::mutex> g(lock);
     playing = false;
