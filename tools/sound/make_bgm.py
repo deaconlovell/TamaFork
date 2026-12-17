@@ -10,7 +10,7 @@ From MSYS2 UCRT64 (needs python-soundfile and python-numpy):
     python3 tools/sound/make_bgm.py --cache DIR --out DIR [--preview DIR] [key ...]
 Then copy the .bgm files to the card's /bgm/ (tools/sd/sd_upload.py --bgm DIR) and the emulator's sdcard/bgm/.
 """
-import argparse, json, os, struct, sys, urllib.request
+import argparse, json, os, struct, sys, urllib.parse, urllib.request
 import numpy as np
 import soundfile as sf
 
@@ -51,9 +51,10 @@ def main():
     ap.add_argument('--cache', required=True, help='where the downloads go (kept, so a rerun fetches nothing)')
     ap.add_argument('--out', required=True)
     ap.add_argument('--preview', help='also .ogg previews here, at the level heard at Music 5')
+    ap.add_argument('--list', help='another list in bgm.json\'s form (options to try), in place of bgm.json')
     ap.add_argument('keys', nargs='*')
     a = ap.parse_args()
-    loops = {k: v for k, v in json.load(open(os.path.join(HERE, 'bgm.json'), encoding='utf-8')).items() if not k.startswith('_')}
+    loops = {k: v for k, v in json.load(open(a.list or os.path.join(HERE, 'bgm.json'), encoding='utf-8')).items() if not k.startswith('_')}
     os.makedirs(a.cache, exist_ok=True)
     os.makedirs(a.out, exist_ok=True)
     if a.preview:
@@ -64,7 +65,7 @@ def main():
         ext = v['file'].rsplit('.', 1)[-1].lower()
         src = os.path.join(a.cache, f'{key}.{ext}')
         if not os.path.exists(src):
-            urllib.request.urlretrieve('https://opengameart.org/sites/default/files/' + v['file'], src)
+            urllib.request.urlretrieve('https://opengameart.org/sites/default/files/' + urllib.parse.quote(urllib.parse.unquote(v['file'])), src)
         s, lead, tail = convert(src, ext == 'mp3')
         with open(os.path.join(a.out, key + '.bgm'), 'wb') as f:
             f.write(b'TBGM' + struct.pack('<III', RATE, 0, len(s)))
