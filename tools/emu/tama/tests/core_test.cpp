@@ -273,9 +273,15 @@ static void testSetup() {
   press(BTN_B);
   shot("0e-setup-hours");
   CHECK(!settings.setupDone);
+  // setup left waiting for a week: no pet yet, and no days counted
+  DateTime later = {2026, 12, 14, 9, 0, 0};
+  hal_rtc_write(later);
+  run(1500);
+  CHECK(!petAlive() && app_top() == scrSetup);
   press(BTN_B);
   run(100);
   CHECK(settings.setupDone && app_top() == scrHatch);
+  CHECK(petAlive() && petDay() == 1);   // day 1 is the day setup finished
 
   // restart: setup doesn't come back
   app_setup();

@@ -224,11 +224,14 @@ static void readClock(uint32_t t) {
   if (ok != timeOk || (ok && d.mi != lastMinute)) dirty = true;
   timeOk = ok;
   lastMinute = ok ? d.mi : -1;
+  // Days count only once the first setup is done: the egg's day 1 is the day setup finishes, however
+  // long the setup screen waited (a pet from before setup existed is named, and finishes it on Home).
+  bool counting = timeOk && settings.setupDone;
   int before = petAlive() ? petSpecies() * 100 + petDay() : 0;
-  petUpdate(now, timeOk);
+  petUpdate(now, counting);
   if ((petAlive() ? petSpecies() * 100 + petDay() : 0) != before) dirty = true;
-  if (habitsUpdate(now, timeOk, petDay(), petWakeMinute(), petSleepMinute(), petAsleep())) dirty = true;
-  if (timeOk && walletHabitsUpdate()) dirty = true;
+  if (habitsUpdate(now, counting, petDay(), petWakeMinute(), petSleepMinute(), petAsleep())) dirty = true;
+  if (counting && walletHabitsUpdate()) dirty = true;
 }
 
 static void readBattery(uint32_t t) {
