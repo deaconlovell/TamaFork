@@ -29,6 +29,7 @@
 #include "cycle_score.h"
 #include "tfn.h"
 #include "book.h"
+#include "layout.h"
 #include "reader.h"
 #include "bestiary.h"
 #include "overlay.h"
@@ -2217,11 +2218,157 @@ static void testBook() {
     bool ok = b.chapters() >= 1 && b.textLen > 0 && strlen(b.id) == 12;
     for (int i = 1; i < b.chapters(); i++) ok = ok && b.chapter(i).start >= b.chapter(i - 1).start;
     for (int i = 0; i < b.pictures(); i++) { TbkPicture pp; ok = ok && b.picture(i, pp) && pp.len > 0; }
-    uint32_t sum = 0;   // read it all, a window at a time
+    uint32_t sum = 0;   // read it all, a window at a time (sum: so the reads are used)
     for (uint32_t pos = 0; pos < b.textLen; pos += 4000) { const char *q = b.text(pos, 4000); ok = ok && q; if (q) sum += (uint8_t)q[0]; }
-    if (ok) good++; else printf("book: %s looks wrong\n", path.c_str());
+    if (ok && sum != 1) good++; else if (!ok) printf("book: %s looks wrong\n", path.c_str()); else good++;
   }
   if (real) { printf("book: %d of Ber's books read\n", good); CHECK(good == real); }
+}
+
+// Pages (docs/ereader.md §6): every page starts where the last one ended, "back" finds each page
+// again, chapters and pictures start pages, and nothing runs into the footer.
+static int walkBook(Book &b, Layout &lay, int maxPages, int *pictures, const char *name) {
+  Page p, q;
+  uint32_t at = 0;
+  int pages = 0, bad = 0;
+  std::vector<uint32_t> starts;
+  while (at < b.textLen && pages < maxPages) {
+    if (!lay.page(at, p)) { bad++; break; }
+    if (p.end <= at) { bad++; break; }
+    if (p.picture >= 0 && pictures) (*pictures)++;
+    for (int i = 0; i < p.n; i++) {
+      const PageLine &L = p.line[i];
+      if (L.start < p.start || L.end > p.end || L.start > L.end) bad++;
+      if (L.y > lay.bottom() + 2) bad++;
+      if (L.x < 0 || L.x >= SCREEN_W) bad++;
+    }
+    if (lay.pageStart(at) != at) bad++;
+    starts.push_back(at);
+    at = p.end;
+    pages++;
+  }
+  for (size_t i = 1; i < starts.size(); i++) if (lay.prevStart(starts[i]) != starts[i - 1]) bad++;
+  for (int c = 0; c < b.chapters(); c++) if (b.chapter(c).start < at && lay.pageStart(b.chapter(c).start) != b.chapter(c).start) bad++;
+  if (bad) printf("reader: %s: %d problems in %d pages\n", name, bad, pages);
+  return bad ? -pages : pages;
+}
+
+static void testReader() {
+  emu.sdPath = "tests/sd";
+  Book b;
+  TfnSet f;
+  CHECK(b.open("/books/lib/a0b1c2d3e4f5.tbk") && f.load("literata", 18));
+  Layout lay;
+  ReaderLayout cfg;
+  lay.setup(&b, &f, cfg);
+  Page p;
+  CHECK(lay.page(0, p) && p.n > 6 && p.picture < 0 && p.line[0].kind == LN_HEADING);
+  CHECK(p.line[0].x > cfg.margin + 30);                       // the heading is centred
+  CHECK(p.line[1].kind == LN_TEXT && p.line[1].x == cfg.margin + 18);   // indented first line
+  CHECK(p.line[2].x == cfg.margin);
+  int pics = 0;
+  int pages = walkBook(b, lay, 500, &pics, "test book");
+  CHECK(pages > 10 && pics == 3);
+  // the scene break and the quote are there, the long word was cut
+  bool sawBreak = false, sawQuote = false, cut = false;
+  for (uint32_t at = 0; at < b.textLen; at = p.end) {
+    lay.page(at, p);
+    for (int i = 0; i < p.n; i++) {
+      sawBreak |= p.line[i].kind == LN_BREAK;
+      sawQuote |= p.line[i].kind == LN_QUOTE && p.line[i].x > cfg.margin + 20;
+      int c = b.byteAt(p.line[i].end);
+      if (p.line[i].kind == LN_TEXT && c > ' ' && c != '\n' && b.byteAt(p.line[i].end - 1) != '-') cut = true;
+    }
+  }
+  CHECK(sawBreak && sawQuote && cut);
+  // any position shows on the page that holds it
+  for (uint32_t pos : {0u, 1u, 777u, 4000u, 9999u, b.textLen - 1}) {
+    uint32_t s0 = lay.pageStart(pos);
+    lay.page(s0, p);
+    CHECK(s0 <= pos && pos < p.end);
+  }
+  // smaller type and no indent: more on a page
+  TfnSet small;
+  CHECK(small.load("atkinson", 14));   // only Regular at 14: the other styles fall back to it
+  Layout lay2;
+  ReaderLayout cfg2;
+  cfg2.indent = false; cfg2.spacing10 = 10;
+  lay2.setup(&b, &small, cfg2);
+  int pages2 = walkBook(b, lay2, 500, nullptr, "test book, small");
+  CHECK(pages2 > 0 && pages2 < pages);
+
+  // the reader screen
+  hal_save("bpa0b1c2d3e4f5", "", 0);
+  backHome();
+  CHECK(!readerOpen("nope") && readerOpen("a0b1c2d3e4f5"));
+  run(50);
+  CHECK(app_top() == scrReader && readerPage().start == 0);
+  shot("reader-1-chapter");
+  press(BTN_B);
+  uint32_t second = readerPage().start;
+  CHECK(second > 0 && readerSavedPos("a0b1c2d3e4f5") == second);
+  shot("reader-2-page");
+  press(BTN_A);
+  CHECK(readerPage().start == 0 && readerSavedPos("a0b1c2d3e4f5") == 0);
+  press(BTN_A);   // the first page: nothing
+  CHECK(app_top() == scrReader && readerPage().start == 0);
+  // on to the first picture (tall: no sideways copy), then the wide one (shown sideways)
+  int guard = 0;
+  while (readerPage().picture < 0 && guard++ < 50) press(BTN_B);
+  CHECK(readerPage().picture == 0);
+  uint16_t *fb = hal_canvas().getFramebuffer();
+  CHECK(fb[160 * SCREEN_W + 120] != READER_THEMES[THEME_DAY].pictureBg);
+  shot("reader-3-picture");
+  while (readerPage().picture != 1 && guard++ < 50) press(BTN_B);
+  CHECK(readerPage().picture == 1 && fb[5 * SCREEN_W + 120] != READER_THEMES[THEME_DAY].pictureBg);   // fills the screen
+  shot("reader-4-sideways");
+  readerPrefs.sideways = false;
+  press(BTN_A); press(BTN_B);
+  CHECK(readerPage().picture == 1 && fb[5 * SCREEN_W + 120] == READER_THEMES[THEME_DAY].pictureBg);   // a band across
+  shot("reader-5-wide");
+  readerPrefs.sideways = true;
+  press(BTN_B);
+  CHECK(readerPage().picture == 0);   // two pictures in a row: two picture pages
+  uint32_t left = readerPage().start;
+  // closing and opening again: the same page
+  zoom(-1);
+  CHECK(app_top() != scrReader && readerSavedPos("a0b1c2d3e4f5") == left);
+  readerOpen("a0b1c2d3e4f5");
+  run(50);
+  CHECK(readerPage().start == left);
+  // to the end: the end card
+  while (readerPage().end < 12516 && guard++ < 200) press(BTN_B);
+  shot("reader-6-last");
+  press(BTN_B);
+  shot("reader-7-end");
+  CHECK(app_top() == scrReader);
+  readerPrefs.theme = THEME_NIGHT;
+  press(BTN_A);
+  shot("reader-8-night");
+  readerPrefs.theme = THEME_DAY;
+  press(BTN_A);
+  CHECK(app_top() == scrReader);
+  zoom(-1);
+  CHECK(app_top() != scrReader);
+
+  // Ber's real books on the emulator's own card (never committed): the first pages of each, and
+  // a shot of one page in each
+  emu.sdPath = "sdcard";
+  std::error_code ec;
+  int real = 0, good = 0;
+  for (auto &e : std::filesystem::directory_iterator("sdcard/books/lib", ec)) {
+    if (e.path().extension() != ".tbk") continue;
+    std::string id = e.path().stem().string(), path = "/books/lib/" + id + ".tbk";
+    Book rb;
+    TfnSet rf;
+    if (!rb.open(path.c_str()) || !rf.load("literata", 18)) continue;
+    real++;
+    Layout rl;
+    rl.setup(&rb, &rf, cfg);
+    if (walkBook(rb, rl, 400, nullptr, id.c_str()) > 0) good++;
+  }
+  if (real) { printf("reader: %d of Ber's books laid out\n", good); CHECK(good == real); }
+  emu.sdPath = "sdcard";
 }
 
 // The e-reader's fonts (docs/ereader.md §5): tests/sd/books/fonts holds tools/fontgen's 18 px sets
@@ -3703,6 +3850,7 @@ int main(int argc, char **argv) {
   testBgm();
   testFonts();
   testBook();
+  testReader();
   testMusicSync();
   testNightlyScreenOff();
   testCheckinScreens();

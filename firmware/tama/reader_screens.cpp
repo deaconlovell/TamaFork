@@ -1,13 +1,19 @@
-// The e-reader's screens. For now: the font test (docs/ereader.md §13 step 1): both faces, every
-// size on the card, all four styles, the whole character set, every theme.
-//   Rotate = page   Click = size   Long click = face   B = theme   A = back
+// The e-reader's screens (docs/ereader.md): the reader itself, and the font test (both faces,
+// every size on the card, all four styles, the whole character set, every theme:
+//   Rotate = page   Click = size   Long click = face   B = theme   A = back).
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <JPEGDEC.h>
 #include "app.h"
+#include "book.h"
 #include "hal.h"
+#include "layout.h"
 #include "reader.h"
 #include "screens.h"
 #include "tfn.h"
+
+ReaderPrefs readerPrefs;
 
 const ReaderTheme READER_THEMES[THEME_PRESETS] = {
     {"Day", RGB565(30, 26, 22), RGB565(250, 246, 236), RGB565(255, 233, 138), RGB565(222, 232, 246), RGB565(58, 123, 213), RGB565(250, 246, 236)},
@@ -194,3 +200,247 @@ class FontTestScreen : public Screen {
 
 static FontTestScreen fontTestScreen;
 Screen *scrFontTest = &fontTestScreen;
+
+// ---------------------------------------------------------------------------------------------
+// Pictures: a baseline JPEG, already sized for the screen by the server; centred.
+
+static JPEGDEC jpeg;
+static int picX0, picY0, picX1, picY1;   // where the picture may draw
+
+static int jpegDraw(JPEGDRAW *d) {
+  Canvas *g = (Canvas *)d->pUser;
+  uint16_t *fb = g->getFramebuffer();
+  for (int y = 0; y < d->iHeight; y++) {
+    int py = d->y + y;
+    if (py < picY0 || py >= picY1) continue;
+    for (int x = 0; x < d->iWidthUsed; x++) {
+      int px = d->x + x;
+      if (px < picX0 || px >= picX1) continue;
+      fb[py * SCREEN_W + px] = d->pPixels[y * d->iWidth + x];
+    }
+  }
+  return 1;
+}
+
+static bool drawJpeg(Canvas &g, uint8_t *data, uint32_t len, int w, int h) {
+  if (!jpeg.openRAM(data, len, jpegDraw)) return false;
+  jpeg.setUserPointer(&g);
+  jpeg.setPixelType(RGB565_LITTLE_ENDIAN);
+  int jw = jpeg.getWidth(), jh = jpeg.getHeight();
+  if (jw <= 0 || jh <= 0) { jpeg.close(); return false; }
+  (void)w; (void)h;
+  picX0 = (SCREEN_W - jw) / 2; picY0 = (SCREEN_H - jh) / 2;
+  if (picX0 < 0) picX0 = 0;
+  if (picY0 < 0) picY0 = 0;
+  picX1 = picX0 + jw < SCREEN_W ? picX0 + jw : SCREEN_W;
+  picY1 = picY0 + jh < SCREEN_H ? picY0 + jh : SCREEN_H;
+  bool ok = jpeg.decode(picX0, picY0, 0) == 1;
+  jpeg.close();
+  return ok;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The reader (docs/ereader.md §6). B = next page, A = previous page, hold + turn back = close.
+// The page's start is saved the moment it shows ("bp" + the book's id, in NVS).
+
+struct SavedSpot { uint32_t pos; uint32_t textLen; char anchor[33]; };
+
+static char openId[13];
+
+bool readerOpen(const char *id) {
+  char path[48];
+  snprintf(path, sizeof path, "/books/lib/%s.tbk", id);
+  if (strlen(id) != 12 || !hal_file_exists(path)) return false;
+  snprintf(openId, sizeof openId, "%s", id);
+  app_push(scrReader);
+  return true;
+}
+
+uint32_t readerSavedPos(const char *id) {
+  char key[16];
+  snprintf(key, sizeof key, "bp%s", id);
+  SavedSpot s;
+  return hal_load(key, &s, sizeof s) == sizeof s ? s.pos : 0;
+}
+
+class ReaderScreen : public Screen {
+ public:
+  ReaderScreen() : Screen("Reader") {}
+  bool showHud() const override { return false; }
+  bool zoomable() const override { return false; }
+  bool ownsZoomSteps() const override { return true; }
+  bool coversScreen() const override { return true; }
+  const char *music() const override { return ""; }
+
+  void enter() override {
+    char path[48];
+    snprintf(path, sizeof path, "/books/lib/%s.tbk", openId);
+    ok = book.open(path) && fonts.load(readerPrefs.face, readerPrefs.size);
+    if (!ok && book.ok() && !fonts.ok()) fonts.load("literata", 18);
+    ok = book.ok() && fonts.ok();
+    footer.load("/books/fonts/atkinson-r-14.tfn");
+    ending = false;
+    msgUntil = 0;
+    if (!ok) { hal_log("[reader] couldn't open %s\n", openId); return; }
+    layout.setup(&book, &fonts, readerPrefs.layout);
+    uint32_t pos = readerSavedPos(openId);
+    if (pos >= book.textLen) pos = 0;
+    show(layout.pageStart(pos));
+    hal_log("[reader] %s by %s: %u bytes, %d chapters, at %u\n", book.title, book.author,
+            (unsigned)book.textLen, book.chapters(), (unsigned)page.start);
+  }
+  void leave() override {
+    book.close();
+    fonts.unload();
+    footer.unload();
+    free(pic); pic = nullptr;
+  }
+
+  bool event(Ev e) override {
+    if (!ok) { if (e == EV_A || e == EV_CLICK || e == EV_ZOOM_OUT || e == EV_ZOOM_STEP_OUT) app_pop(); return true; }
+    if (ending) {   // the end card
+      if (e == EV_A || e == EV_CCW) ending = false;
+      else if (e == EV_B || e == EV_CLICK || e == EV_ZOOM_OUT || e == EV_ZOOM_STEP_OUT) app_pop();
+      return true;
+    }
+    switch (e) {
+      case EV_B: case EV_CW: next(); return true;
+      case EV_A: case EV_CCW: prev(); return true;
+      case EV_CLICK: say("The reader menu comes next"); return true;
+      case EV_LONG_CLICK: return true;
+      case EV_ZOOM_OUT: case EV_ZOOM_STEP_OUT: app_pop(); return true;   // hold + turn back: close
+      case EV_ZOOM_STEP_IN: case EV_ZOOM_END: case EV_ZOOM_IN: return true;
+      default: return false;
+    }
+  }
+
+  bool animate(uint32_t now) override {
+    if (msgUntil && now >= msgUntil) { msgUntil = 0; return true; }
+    return false;
+  }
+
+  void draw(Canvas &g) override {
+    const ReaderTheme &t = READER_THEMES[readerPrefs.theme % THEME_PRESETS];
+    if (!ok) {
+      g.fillScreen(t.bg);
+      g.setTextColor(t.text);
+      g.setTextSize(1);
+      g.setCursor(10, 150);
+      g.print(fonts.ok() ? "This book couldn't be opened." : "No reader fonts on the card.");
+      return;
+    }
+    if (ending) { drawEnd(g, t); return; }
+    if (page.picture >= 0) {
+      g.fillScreen(t.pictureBg);
+      if (!drawPicture(g)) {
+        g.setTextColor(t.text);
+        g.setTextSize(1);
+        g.setCursor(70, 155);
+        g.print("(a picture)");
+      }
+    } else {
+      g.fillScreen(t.bg);
+      layout.draw(g, page, t);
+      drawFooter(g, t);
+    }
+    if (msgUntil) drawMsg(g, t);
+  }
+
+  // for tests
+  const Page &current() const { return page; }
+  Book &theBook() { return book; }
+
+ private:
+  Book book;
+  TfnSet fonts;
+  Tfn footer;
+  Layout layout;
+  Page page;
+  bool ok = false, ending = false;
+  uint32_t msgUntil = 0;
+  char msg[48];
+  uint8_t *pic = nullptr;
+
+  void show(uint32_t start) {
+    layout.page(start, page);
+    save();
+  }
+  void save() {
+    char key[16];
+    snprintf(key, sizeof key, "bp%s", openId);
+    SavedSpot s;
+    memset(&s, 0, sizeof s);
+    s.pos = page.start;
+    s.textLen = book.textLen;
+    book.anchor(page.start, s.anchor);
+    hal_save(key, &s, sizeof s);
+  }
+  void next() {
+    if (page.end >= book.textLen) { ending = true; return; }
+    show(page.end);
+  }
+  void prev() {
+    if (page.start == 0) return;
+    show(layout.prevStart(page.start));
+  }
+  void say(const char *m) {
+    snprintf(msg, sizeof msg, "%s", m);
+    msgUntil = hal_millis() + 1800;
+  }
+
+  bool drawPicture(Canvas &g) {
+    TbkPicture p;
+    if (!book.picture(page.picture, p)) return false;
+    bool side = readerPrefs.sideways && p.sideLen > 0;
+    uint32_t off = side ? p.sideOff : p.off, len = side ? p.sideLen : p.len;
+    if (!len || len > 512 * 1024) return false;
+    free(pic);
+    pic = (uint8_t *)malloc(len);
+    if (!pic || !book.readPicture(off, len, pic)) return false;
+    bool good = drawJpeg(g, pic, len, side ? p.sideW : p.w, side ? p.sideH : p.h);
+    free(pic); pic = nullptr;
+    return good;
+  }
+
+  void drawFooter(Canvas &g, const ReaderTheme &t) {
+    const Tfn &f = footer.ok() ? footer : fonts.style(TFN_R);
+    uint16_t c = rgb565Mix(t.bg, t.text, 9);
+    char left[32], right[8] = "";
+    int ch = book.chapterAt(page.start);
+    unsigned pct = book.textLen ? (unsigned)((uint64_t)page.start * 100 / book.textLen) : 0;
+    snprintf(left, sizeof left, "Ch %d \xC2\xB7 %u%%", ch + 1, pct);
+    int y = SCREEN_H - 5;
+    tfnDraw(g, f, readerPrefs.layout.margin * 16, y, left, strlen(left), c);
+    if (app_time_ok()) {
+      const DateTime &n = app_now();
+      int h = n.h % 12 ? n.h % 12 : 12;
+      snprintf(right, sizeof right, "%d:%02d", h, n.mi);
+      int w = f.width16(right, strlen(right));
+      tfnDraw(g, f, (SCREEN_W - readerPrefs.layout.margin) * 16 - w, y, right, strlen(right), c);
+    }
+  }
+
+  void drawMsg(Canvas &g, const ReaderTheme &t) {
+    const Tfn &f = footer.ok() ? footer : fonts.style(TFN_R);
+    int w = f.width16(msg, strlen(msg)) / 16 + 20;
+    int x = (SCREEN_W - w) / 2, y = SCREEN_H - 48;
+    g.fillRoundRect(x, y, w, f.line + 10, 6, t.text);
+    tfnDraw(g, f, (x + 10) * 16, y + 5 + f.ascent, msg, strlen(msg), t.bg);
+  }
+
+  void drawEnd(Canvas &g, const ReaderTheme &t) {
+    g.fillScreen(t.bg);
+    const Tfn &b = fonts.style(TFN_B), &i = fonts.style(TFN_I);
+    const char *end = "The End";
+    tfnDraw(g, b, (SCREEN_W * 16 - b.width16(end, strlen(end))) / 2, 120, end, strlen(end), t.text);
+    char line[140];
+    snprintf(line, sizeof line, "You finished %s!", book.title);
+    int w = i.width16(line, strlen(line));
+    if (w > (SCREEN_W - 20) * 16) { snprintf(line, sizeof line, "You finished it!"); w = i.width16(line, strlen(line)); }
+    tfnDraw(g, i, (SCREEN_W * 16 - w) / 2, 160, line, strlen(line), t.text);
+  }
+};
+
+static ReaderScreen readerScreen;
+Screen *scrReader = &readerScreen;
+const Page &readerPage() { return readerScreen.current(); }

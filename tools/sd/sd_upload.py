@@ -158,12 +158,14 @@ if __name__ == "__main__":
     g.add_argument("--out", help="write into this folder (it gets an animals/ inside)")
     g.add_argument("--port", help="send to the board on this serial port, e.g. COM3")
     ap.add_argument("--bgm", metavar="DIR", help="send the background music's .bgm files from DIR to /bgm (with --port or --out)")
+    ap.add_argument("--books", metavar="DIR", help="send .tbk books from DIR to /books/lib (testing; borrowing does this over Wi-Fi)")
     ap.add_argument("--fonts", metavar="DIR", help="send tools/fontgen's .tfn files from DIR to /books/fonts (with --port or --out)")
     ap.add_argument("--force", nargs="*", default=[], metavar="FILE",
                     help="send these again even if the card has them, e.g. c001 j037 (with --port)")
     a = ap.parse_args()
     extra = []   # (card folder, local folder, file ending)
     if a.bgm: extra.append(("bgm", a.bgm, ".bgm"))
+    if a.books: extra.append(("books/lib", a.books, ".tbk"))
     if a.fonts:   # tools/fontgen's output, custom/<name>/ folders included
         for root, _, names in sorted(os.walk(a.fonts)):
             rel = os.path.relpath(root, a.fonts).replace(os.sep, "/")

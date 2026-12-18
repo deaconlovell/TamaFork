@@ -188,8 +188,11 @@ static void zoomInput(Ev e) {
 }
 
 static void dispatch(Ev e) {
-  if (e == EV_ZOOM_STEP_IN || e == EV_ZOOM_STEP_OUT || e == EV_ZOOM_END) { zoomInput(e); dirty = true; return; }
   Screen *top = app_top();
+  if (e == EV_ZOOM_STEP_IN || e == EV_ZOOM_STEP_OUT || e == EV_ZOOM_END) {
+    if (top->ownsZoomSteps() && top->event(e)) { dirty = true; return; }   // a screen with its own use (the reader)
+    zoomInput(e); dirty = true; return;
+  }
   if (e == EV_CW || e == EV_CCW) soundPlay(SFX_TICK);
   else if (e == EV_CLICK && !top->wantsPress()) soundPlay(SFX_CLICK);   // (a game playing makes its own)
   else if (e == EV_A) soundPlay(SFX_BACK);

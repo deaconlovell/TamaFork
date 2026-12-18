@@ -124,9 +124,9 @@ bool Book::readCover(uint16_t *px) {
   return true;
 }
 
-bool Book::fill(uint32_t pos) {
+bool Book::fill(uint32_t pos, bool exact) {
   if (!f || pos >= textLen) return false;
-  uint32_t start = pos > 256 ? pos - 256 : 0;   // a little before, for stepping back
+  uint32_t start = exact ? pos : pos > 256 ? pos - 256 : 0;   // a little before, for stepping back
   int n = textLen - start < (uint32_t)WINDOW ? textLen - start : WINDOW;
   if (!hal_fseek(f, textOff + start) || hal_fread(f, win, n) != n) { winLen = 0; return false; }
   winPos = start;
@@ -139,7 +139,10 @@ const char *Book::text(uint32_t pos, int need, int *avail) {
   if (need > WINDOW - 256) need = WINDOW - 256;
   uint32_t want = textLen - pos < (uint32_t)need ? textLen - pos : need;
   if (!winLen || pos < winPos || pos + want > winPos + winLen) {
-    if (!fill(pos)) { if (avail) *avail = 0; return nullptr; }
+    // stepping back (finding a paragraph's start): put pos near the window's end instead
+    bool back = winLen && pos < winPos;
+    uint32_t from = back ? (pos + want + 64 > (uint32_t)WINDOW ? pos + want + 64 - WINDOW : 0) : pos;
+    if (!fill(from, back)) { if (avail) *avail = 0; return nullptr; }
   }
   if (avail) *avail = winPos + winLen - pos;
   return win + (pos - winPos);
@@ -158,6 +161,20 @@ uint32_t Book::charStart(uint32_t pos) {
     pos--;
   }
   return pos;
+}
+
+uint32_t Book::paraStart(uint32_t pos) {
+  if (pos > textLen) pos = textLen;
+  while (pos > 0) {
+    int avail = 0;
+    uint32_t from = pos > 1024 ? pos - 1024 : 0;
+    const char *p = text(from, pos - from, &avail);
+    if (!p) return 0;
+    for (uint32_t i = pos; i > from; i--)
+      if (p[i - 1 - from] == '\n') return i;
+    pos = from;
+  }
+  return 0;
 }
 
 void Book::anchor(uint32_t pos, char out[33]) {

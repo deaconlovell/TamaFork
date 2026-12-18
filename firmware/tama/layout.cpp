@@ -1,0 +1,219 @@
+#include "layout.h"
+#include <string.h>
+#include <stdio.h>
+#include "hal.h"
+
+void Layout::setup(Book *b, const TfnSet *f, const ReaderLayout &l) {
+  book = b; fonts = f; cfg = l;
+  reset();
+}
+
+void Layout::reset() {
+  chainChapter = -1;
+  chain.clear();
+  chainEnd = 0;
+}
+
+static bool isCode(uint8_t c) { return c == TBK_ITALIC || c == TBK_BOLD; }
+
+uint8_t Layout::styleAt(uint32_t ps, uint32_t pos) {
+  uint8_t st = 0;
+  uint32_t p = ps;
+  while (p < pos) {
+    int avail = 0;
+    const char *t = book->text(p, 1024, &avail);
+    if (!t) break;
+    int n = pos - p < (uint32_t)avail ? pos - p : avail;
+    for (int i = 0; i < n; i++) {
+      if (t[i] == TBK_ITALIC) st ^= 1;
+      else if (t[i] == TBK_BOLD) st ^= 2;
+    }
+    p += n;
+  }
+  return st;
+}
+
+static int utf8Len(uint8_t c) { return c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1; }
+
+Layout::LineOut Layout::lineAt(uint32_t pos, uint32_t limit, int kind, uint8_t style, int width16) {
+  LineOut o = {pos, pos, 0, style, false};
+  int x16 = 0;
+  bool haveBreak = false;
+  LineOut brk = o;
+  uint32_t prev = 0;
+  uint32_t p = pos;
+  while (p < limit) {
+    int avail = 0;
+    const char *t = book->text(p, 4, &avail);
+    if (!t) break;
+    uint8_t c = (uint8_t)t[0];
+    if (c == '\n') { o.end = p; o.next = p + 1; o.w16 = x16; o.styleAfter = 0; o.endsPara = true; return o; }
+    if (isCode(c)) { style ^= c == TBK_ITALIC ? 1 : 2; p++; prev = 0; continue; }
+    if (c < 0x20) { p++; continue; }   // a code with no meaning here
+    int n = utf8Len(c);
+    if (n > avail) n = avail;
+    const char *q = t;
+    uint32_t cp = utf8Next(q, t + n);
+    const Tfn &f = fonts->style(kind == LN_HEADING ? (style | TFN_B) : style);
+    TfnGlyph g;
+    f.glyph(cp, g);
+    int adv = g.adv16 + (prev ? f.kern16(prev, cp) : 0);
+    if (c == ' ') {   // a place to break: the line can end before it
+      brk.end = p; brk.next = p + 1; brk.w16 = x16; brk.styleAfter = style; brk.endsPara = false;
+      haveBreak = x16 > 0;
+    } else if (x16 + adv > width16) {
+      if (haveBreak) return brk;
+      if (p > pos) { o.end = p; o.next = p; o.w16 = x16; o.styleAfter = style; return o; }   // a word too long: cut it
+    }
+    x16 += adv;
+    prev = cp;
+    p += n;
+    if (c == '-' && x16 < width16) {   // after a hyphen is a place to break too
+      brk.end = p; brk.next = p; brk.w16 = x16; brk.styleAfter = style; brk.endsPara = false;
+      haveBreak = true;
+    }
+  }
+  o.end = p; o.next = p; o.w16 = x16; o.styleAfter = style; o.endsPara = p >= book->textLen;
+  return o;
+}
+
+bool Layout::page(uint32_t start, Page &pg) {
+  pg.start = start; pg.end = start; pg.n = 0; pg.picture = -1;
+  if (!book || !fonts || !fonts->ok() || start >= book->textLen) return false;
+  int ch = book->chapterAt(start);
+  uint32_t limit = book->chapter(ch).start + book->chapter(ch).len;
+  if (limit > book->textLen || limit <= start) limit = book->textLen;
+  uint32_t ps = book->paraStart(start);
+  bool first = ps == start;
+  uint8_t style = first ? 0 : styleAt(ps, start);
+  int kind = LN_TEXT;
+  if (!first) {   // carry on a paragraph from the last page: its kind is at its start
+    int c = book->byteAt(ps);
+    kind = c == TBK_HEADING ? LN_HEADING : c == TBK_QUOTE ? LN_QUOTE : LN_TEXT;
+  }
+  const Tfn &reg = fonts->style(TFN_R);
+  const int W16 = (SCREEN_W - 2 * cfg.margin) * 16;
+  int y = TOP;
+  uint32_t pos = start;
+  while (pos < limit) {
+    int extra = 0;
+    if (first) {
+      int c = book->byteAt(pos);
+      if (c == TBK_PICTURE) {   // a picture has a page of its own
+        if (pg.n) break;
+        int num = 0;
+        uint32_t p = pos + 1;
+        for (int d; (d = book->byteAt(p)) >= '0' && d <= '9'; p++) num = num * 10 + d - '0';
+        while (p < limit && book->byteAt(p) != '\n') p++;
+        pg.picture = num;
+        pg.end = p < limit ? p + 1 : limit;
+        return true;
+      }
+      kind = c == TBK_HEADING ? LN_HEADING : c == TBK_QUOTE ? LN_QUOTE : c == TBK_BREAK ? LN_BREAK : LN_TEXT;
+      if (kind != LN_TEXT) pos++;   // past its code
+      style = 0;
+      if (pg.n && (kind == LN_HEADING || kind == LN_BREAK)) extra = reg.line / 2;
+      else if (pg.n && cfg.paraSpace) extra = reg.line / 3;
+    }
+    const Tfn &f = fonts->style(kind == LN_HEADING ? TFN_B : style);
+    int lh = lineH(f);
+    int base = y + extra + f.ascent;
+    if (pg.n && base + f.descent > bottom()) break;   // the page is full
+    if (pg.n >= Page::MAX_LINES) break;
+    PageLine &L = pg.line[pg.n];
+    L.style = style; L.kind = kind; L.y = base;
+    if (kind == LN_BREAK) {   // the scene break: the whole paragraph is one centred ornament
+      while (pos < limit && book->byteAt(pos) != '\n') pos++;
+      L.start = L.end = pos; L.x = SCREEN_W / 2;
+      pos = pos < limit ? pos + 1 : limit;
+      y = base + f.descent + reg.line / 2;
+      pg.n++;
+      first = true;
+      continue;
+    }
+    int indent = 0, w16 = W16;
+    if (kind == LN_QUOTE) { indent = em() * 3 / 2; w16 -= 2 * indent * 16; }
+    if (first && kind == LN_TEXT && cfg.indent) { indent = em(); w16 -= em() * 16; }
+    LineOut o = lineAt(pos, limit, kind, style, w16);
+    if (o.next == pos && !o.endsPara) { o.next = pos + 1; o.end = pos + 1; }   // never stand still
+    L.start = pos; L.end = o.end;
+    L.x = cfg.margin + indent;
+    if (kind == LN_HEADING) L.x = cfg.margin + ((W16 - o.w16) / 2) / 16;
+    pg.n++;
+    y = base + f.descent + (lh - f.line);
+    pos = o.next;
+    style = o.styleAfter;
+    first = o.endsPara;
+    if (first && kind == LN_HEADING) y += reg.line / 3;
+  }
+  pg.end = pos > limit ? limit : pos;
+  if (pg.end <= start) pg.end = start + 1;
+  return true;
+}
+
+uint32_t Layout::pageStart(uint32_t pos) {
+  if (!book || !book->textLen) return 0;
+  if (pos >= book->textLen) pos = book->textLen - 1;
+  int ch = book->chapterAt(pos);
+  if (ch != chainChapter) {
+    chainChapter = ch;
+    chain.clear();
+    chain.push_back(book->chapter(ch).start);
+    chainEnd = book->chapter(ch).start;
+  }
+  static Page tmp;
+  while (chainEnd <= pos) {   // lay the chapter out until the page holding pos
+    uint32_t s = chain.back();
+    if (s < chainEnd) { chain.push_back(chainEnd); s = chainEnd; }
+    if (!page(s, tmp)) break;
+    chainEnd = tmp.end;
+  }
+  // the last start at or before pos
+  int lo = 0, hi = (int)chain.size() - 1, at = 0;
+  while (lo <= hi) {
+    int mid = (lo + hi) / 2;
+    if (chain[mid] <= pos) { at = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return chain[at];
+}
+
+uint32_t Layout::prevStart(uint32_t start) {
+  if (start == 0) return 0;
+  return pageStart(start - 1);
+}
+
+void Layout::draw(Canvas &g, const Page &pg, const ReaderTheme &t) {
+  for (int i = 0; i < pg.n; i++) {
+    const PageLine &L = pg.line[i];
+    if (L.kind == LN_BREAK) {
+      const Tfn &f = fonts->style(TFN_R);
+      static const char *ORN = "*   *   *";
+      int w = f.width16(ORN, strlen(ORN));
+      tfnDraw(g, f, L.x * 16 - w / 2, L.y, ORN, strlen(ORN), t.text);
+      continue;
+    }
+    uint8_t style = L.style;
+    int x16 = L.x * 16;
+    uint32_t prev = 0;
+    for (uint32_t p = L.start; p < L.end;) {
+      int avail = 0;
+      const char *s = book->text(p, 4, &avail);
+      if (!s) break;
+      uint8_t c = (uint8_t)s[0];
+      if (isCode(c)) { style ^= c == TBK_ITALIC ? 1 : 2; p++; prev = 0; continue; }
+      if (c < 0x20) { p++; continue; }
+      int n = utf8Len(c);
+      if (n > avail) n = avail;
+      const char *q = s;
+      uint32_t cp = utf8Next(q, s + n);
+      const Tfn &f = fonts->style(L.kind == LN_HEADING ? (style | TFN_B) : style);
+      TfnGlyph gl;
+      f.glyph(cp, gl);
+      if (prev) x16 += f.kern16(prev, cp);
+      tfnDrawGlyph(g, gl, (x16 + 8) >> 4, L.y, t.text);
+      x16 += gl.adv16;
+      prev = cp;
+      p += n;
+    }
+  }
+}

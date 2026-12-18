@@ -149,3 +149,17 @@ font test screen (serial `fonts`) shows both faces, the sizes on the card, the s
 themes. Tests use a made-up book (`tests/make_tbk.py`); Ber's real books are only read when a copy is on the
 emulator's own card, never committed.
 
+116. **Pages and the reader** (docs/ereader.md §6, build step 3). The device lays text out a page at a time, forward
+from a byte offset: ragged right, breaking at spaces and after hyphens, a word too long for a line cut by characters;
+headings bold and centred with space around them, block quotes set in on both sides, scene breaks as a centred
+`*   *   *`, first lines indented an em. **Every chapter starts a page** (the doc's [TBD], decided yes), so pages chain
+from each chapter's start: "previous page" lays the chapter out from its start and keeps the page starts in memory, and
+any saved position (or a different font size) shows on the page that holds it. The page index on the card
+(`.pg` files) waits until a slow book shows a need for it: Ber's 12 test books lay out without it. Pictures get their
+own full-screen page through JPEGDEC (bitbank2, Apache-2.0; the emulator compiles a copy in `tools/emu/third_party/`),
+sideways when the server made that copy. The reader: B next, A back, hold + turn back closes the book (screens can now
+take hold + turn themselves, `ownsZoomSteps`); the dial also turns pages until the reading ruler arrives, and a click
+says the menu comes next. The page's start and anchor are saved in NVS the moment it shows. The footer reads
+"Ch 3 · 42%" and the time; the last page leads to a "The End" card. For now books are opened by serial
+(`read <id>`); My Books comes in step 7, and `sd_upload.py --books DIR` puts test books on the card.
+

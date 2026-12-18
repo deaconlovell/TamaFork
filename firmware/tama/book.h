@@ -45,6 +45,7 @@ class Book {
   void anchor(uint32_t pos, char out[33]);
   // Back to the start of the UTF-8 character pos is in
   uint32_t charStart(uint32_t pos);
+  uint32_t paraStart(uint32_t pos);      // the start of the paragraph pos is in
 
  private:
   HalFile *f = nullptr;
@@ -54,7 +55,7 @@ class Book {
   char *win = nullptr;
   uint32_t winPos = 0;
   int winLen = 0;
-  bool fill(uint32_t pos);
+  bool fill(uint32_t pos, bool exact = false);
 };
 
 uint32_t tbkCrc32(uint32_t crc, const void *buf, int n);   // zlib's CRC-32, as the server computes it

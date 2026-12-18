@@ -8,3 +8,4 @@ shots/
 sdcard/
 bgm_card/
 book_card/
+*.o

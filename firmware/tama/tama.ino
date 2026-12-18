@@ -13,6 +13,7 @@
 #include "games.h"
 #include "wallet.h"
 #include "screens.h"
+#include "reader.h"
 #include "market.h"
 #include "items.h"
 #include "net.h"
@@ -38,6 +39,7 @@ static void help() {
       "  ckclear                                 forget today's check-in\n"
       "  carnival | play maths|dino|clock        go outdoors / straight to a game\n"
       "  fonts                                   the e-reader's font test (rotate, click, long click, B)\n"
+      "  read ID                                 open /books/lib/ID.tbk in the reader\n"
       "  market | wardrobe | decorate            open the Market, the wardrobe, Decorate\n"
       "  itemsclear                              own nothing again (coins kept)\n"
       "  coins N                                 add N coins (or take, with -N)\n"
@@ -112,6 +114,9 @@ static void handle(String s) {
     GameID g = n == "dino" ? G_DINO : n == "clock" ? G_CLOCK : G_MATHS;
     app_home();
     carnivalPlay(g);
+  } else if (s.startsWith("read ")) {   // open a book on the card: read <id>
+    app_home();
+    if (!readerOpen(s.substring(5).c_str())) Serial.println("[reader] no such book in /books/lib");
   } else if (s == "fonts") {   // the e-reader's font test (docs/ereader.md)
     app_home();
     app_push(scrFontTest);

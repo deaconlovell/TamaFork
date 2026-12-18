@@ -19,6 +19,7 @@ struct Screen {
   virtual bool animate(uint32_t now) { (void)now; return false; }  // true = redraw now
   virtual bool showHud() const { return true; }
   virtual bool zoomable() const { return true; }        // false in games
+  virtual bool ownsZoomSteps() const { return false; }  // gets hold + turn (EV_ZOOM_STEP_*) itself (the reader)
   virtual int houseRoom() const { return -1; }          // its room's opening on the dollhouse, if any
   virtual int backdropDim() const { return 165; }       // how dim its room is behind it (0..256)
   virtual bool coversScreen() const { return false; }
