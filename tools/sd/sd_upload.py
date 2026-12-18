@@ -9,6 +9,7 @@ HD set lacks. Real animals (dex 1-325) and fantasy legends (326-385) are taken; 
     python tools/sd/sd_upload.py --port COM3                      # over USB to the board
     python tools/sd/sd_upload.py --port COM3 --bgm DIR            # the background music (make_bgm.py's .bgm files)
     python tools/sd/sd_upload.py --port COM3 --fonts DIR          # the e-reader's fonts (tools/fontgen's output)
+    python tools/sd/sd_upload.py --port COM3 --dict DIR           # the dictionary, en.tdx (the nightly sync does this later)
 
 Over USB it first asks the board what is already on the card and skips files that
 are there at the right size, so an interrupted run picks up where it stopped.
@@ -159,6 +160,7 @@ if __name__ == "__main__":
     g.add_argument("--port", help="send to the board on this serial port, e.g. COM3")
     ap.add_argument("--bgm", metavar="DIR", help="send the background music's .bgm files from DIR to /bgm (with --port or --out)")
     ap.add_argument("--books", metavar="DIR", help="send .tbk books from DIR to /books/lib (testing; borrowing does this over Wi-Fi)")
+    ap.add_argument("--dict", metavar="DIR", help="send the dictionary (en.tdx) from DIR to /books/dict (testing; the nightly sync does this)")
     ap.add_argument("--fonts", metavar="DIR", help="send tools/fontgen's .tfn files from DIR to /books/fonts (with --port or --out)")
     ap.add_argument("--force", nargs="*", default=[], metavar="FILE",
                     help="send these again even if the card has them, e.g. c001 j037 (with --port)")
@@ -166,6 +168,7 @@ if __name__ == "__main__":
     extra = []   # (card folder, local folder, file ending)
     if a.bgm: extra.append(("bgm", a.bgm, ".bgm"))
     if a.books: extra.append(("books/lib", a.books, ".tbk"))
+    if a.dict: extra.append(("books/dict", a.dict, ".tdx"))
     if a.fonts:   # tools/fontgen's output, custom/<name>/ folders included
         for root, _, names in sorted(os.walk(a.fonts)):
             rel = os.path.relpath(root, a.fonts).replace(os.sep, "/")

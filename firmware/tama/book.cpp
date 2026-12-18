@@ -78,7 +78,16 @@ bool Book::open(const char *path, bool checkCrc) {
   return true;
 }
 
+void Book::openText(const char *t, uint32_t len) {
+  close();
+  mem = t;
+  textLen = len;
+  chap = (TbkChapter *)malloc(sizeof(TbkChapter));
+  if (chap) { chap[0] = {0, len, ""}; nChapters = 1; }
+}
+
 void Book::close() {
+  mem = nullptr;
   if (f) hal_fclose(f);
   f = nullptr;
   free(chap); chap = nullptr;
@@ -135,6 +144,11 @@ bool Book::fill(uint32_t pos, bool exact) {
 }
 
 const char *Book::text(uint32_t pos, int need, int *avail) {
+  if (mem) {
+    if (pos >= textLen) { if (avail) *avail = 0; return nullptr; }
+    if (avail) *avail = textLen - pos;
+    return mem + pos;
+  }
   if (!f || pos >= textLen) { if (avail) *avail = 0; return nullptr; }
   if (need > WINDOW - 256) need = WINDOW - 256;
   uint32_t want = textLen - pos < (uint32_t)need ? textLen - pos : need;

@@ -21,7 +21,9 @@ class Book {
   // check it (after a download); otherwise only the header's numbers are checked.
   bool open(const char *path, bool checkCrc = false);
   void close();
-  bool ok() const { return f != nullptr; }
+  bool ok() const { return f != nullptr || mem != nullptr; }
+  // Text from memory instead of a file (a dictionary entry): one chapter, no pictures. Kept, not copied.
+  void openText(const char *text, uint32_t len);
   ~Book() { close(); }
 
   char id[13] = "", title[96] = "", author[64] = "";
@@ -49,6 +51,7 @@ class Book {
 
  private:
   HalFile *f = nullptr;
+  const char *mem = nullptr;
   uint32_t textOff = 0, coverOff = 0, picOff = 0, fileSize = 0;
   int nChapters = 0, nPictures = 0;
   TbkChapter *chap = nullptr;

@@ -73,3 +73,6 @@ The "place" tunes are traditional, public-domain melodies: *Twinkle, Twinkle*, *
   both under the SIL Open Font License 1.1; the fonts and their licence files are in `tools/fontgen/fonts/`.
 - Picture decoding: JPEGDEC by Larry Bank (bitbank2), Apache License 2.0 (a copy for the emulator is in
   `tools/emu/third_party/jpegdec/` with its licence).
+- The e-reader's dictionary (`/books/dict/en.tdx`, built by Tama Helper) is from Open English WordNet 2025
+  (https://en-word.net/), licensed under Creative Commons Attribution 4.0 (CC BY 4.0); it's converted to the TDX format
+  and otherwise unchanged. The little test dictionary in `tools/emu/tama/tests/` has made-up definitions.

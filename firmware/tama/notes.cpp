@@ -100,6 +100,12 @@ int BookNotes::markOn(uint32_t from, uint32_t to) const {
   return -1;
 }
 
+int BookNotes::highlightAt(uint32_t pos) const {
+  for (size_t i = 0; i < highlights.size(); i++)
+    if (highlights[i].start <= pos && pos < highlights[i].end) return i;
+  return -1;
+}
+
 void BookNotes::addMark(const Bookmark &b) {
   if ((int)marks.size() >= MAX_MARKS) return;
   auto at = std::lower_bound(marks.begin(), marks.end(), b, [](const Bookmark &x, const Bookmark &y) { return x.pos < y.pos; });

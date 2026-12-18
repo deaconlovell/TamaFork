@@ -182,14 +182,16 @@ uint32_t Layout::prevStart(uint32_t start) {
   return pageStart(start - 1);
 }
 
-void Layout::draw(Canvas &g, const Page &pg, const ReaderTheme &t) {
+void Layout::draw(Canvas &g, const Page &pg, const ReaderTheme &t, int dy) {
   for (int i = 0; i < pg.n; i++) {
     const PageLine &L = pg.line[i];
+    int y = L.y + dy;
+    if (y < -40 || y > SCREEN_H + 40) continue;
     if (L.kind == LN_BREAK) {
       const Tfn &f = fonts->style(TFN_R);
       static const char *ORN = "*   *   *";
       int w = f.width16(ORN, strlen(ORN));
-      tfnDraw(g, f, L.x * 16 - w / 2, L.y, ORN, strlen(ORN), t.text);
+      tfnDraw(g, f, L.x * 16 - w / 2, y, ORN, strlen(ORN), t.text);
       continue;
     }
     uint8_t style = L.style;
@@ -210,7 +212,7 @@ void Layout::draw(Canvas &g, const Page &pg, const ReaderTheme &t) {
       TfnGlyph gl;
       f.glyph(cp, gl);
       if (prev) x16 += f.kern16(prev, cp);
-      tfnDrawGlyph(g, gl, (x16 + 8) >> 4, L.y, t.text);
+      tfnDrawGlyph(g, gl, (x16 + 8) >> 4, y, t.text);
       x16 += gl.adv16;
       prev = cp;
       p += n;
@@ -323,5 +325,53 @@ int Layout::sentences(const Page &p, uint32_t *starts, int max) {
     pos += c >= 0x80 ? utf8Len(c) : 1;
   }
   starts[n] = p.end;
+  return n;
+}
+
+// A letter or digit starting at t[i] (any non-ASCII letter counts; the general punctuation
+// block, E2 80-BF, and Latin-1's C2 signs don't)
+static bool letterAt(const uint8_t *t, int i, int n) {
+  uint8_t c = t[i];
+  if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return true;
+  if (c < 0xC3) return false;
+  if (c == 0xE2 && i + 1 < n && t[i + 1] >= 0x80 && t[i + 1] <= 0xBF) return false;   // dashes, quotes, arrows...
+  return true;
+}
+// An apostrophe (' or ’) or a hyphen at t[i]: its length, 0 if neither
+static int joinerAt(const uint8_t *t, int i, int n) {
+  if (t[i] == '\'' || t[i] == '-') return 1;
+  if (t[i] == 0xE2 && i + 2 < n && t[i + 1] == 0x80 && t[i + 2] == 0x99) return 3;
+  return 0;
+}
+
+int Layout::words(const Page &p, uint32_t *starts, uint32_t *ends, int max) {
+  if (p.picture >= 0 || !p.n || p.end <= p.start) return 0;
+  int len = p.end - p.start;
+  if (len > Book::WINDOW - 256) len = Book::WINDOW - 256;
+  int avail = 0;
+  const uint8_t *t = (const uint8_t *)book->text(p.start, len, &avail);
+  if (!t) return 0;
+  if (avail < len) len = avail;
+  int n = 0;
+  for (int i = 0; i < len && n < max;) {
+    uint8_t c = t[i];
+    if (c == TBK_PICTURE) { i++; while (i < len && t[i] >= '0' && t[i] <= '9') i++; continue; }
+    if (!letterAt(t, i, len)) { i += c >= 0x80 ? utf8Len(c) : 1; continue; }
+    int a = i;
+    int e = i;
+    while (i < len) {
+      if (letterAt(t, i, len)) { i += t[i] >= 0x80 ? utf8Len(t[i]) : 1; e = i; continue; }
+      int j = i;
+      while (j < len && isCode(t[j])) j++;                        // italic or bold inside a word
+      int jl = j < len ? joinerAt(t, j, len) : 0;
+      if (jl && j + jl < len && letterAt(t, j + jl, len)) { i = j + jl; continue; }   // inner ' or -
+      if (j > i && j < len && letterAt(t, j, len)) { i = j; continue; }
+      break;
+    }
+    starts[n] = p.start + a;
+    ends[n] = p.start + e;
+    n++;
+    if (i == a) i++;
+  }
   return n;
 }

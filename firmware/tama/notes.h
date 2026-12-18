@@ -27,6 +27,7 @@ struct BookNotes {
   bool save(const char *id) const;
   void clear() { marks.clear(); highlights.clear(); }
   int markOn(uint32_t from, uint32_t to) const;   // a bookmark in [from, to), or -1
+  int highlightAt(uint32_t pos) const;           // the highlight holding pos, or -1
   void addMark(const Bookmark &b);
   void addHighlight(const Highlight &h);
 };

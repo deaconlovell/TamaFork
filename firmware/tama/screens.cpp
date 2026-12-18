@@ -1991,7 +1991,7 @@ struct HabitListScreen : Screen {
 
 // ---------------------------------------------------------------- Attic > About (spec 14.8: About, Storage)
 struct AboutScreen : Screen {
-  enum { VERSION, BATTERY, CARD, COUNT };
+  enum { VERSION, BATTERY, CARD, DICT, COUNT };
   WoodSign sign{COUNT, 34, 40};
   AboutScreen() : Screen("About") {}
   int backdropDim() const override { return 90; }
@@ -2012,6 +2012,7 @@ struct AboutScreen : Screen {
     sign.row(g, y, 0, false, false, "Version", TAMA_VERSION);
     sign.row(g, y += sign.rowH, 1, false, false, "Battery", bat);
     sign.row(g, y += sign.rowH, 2, false, false, "SD card", card);
+    sign.row(g, y += sign.rowH, 3, false, false, "Dictionary", "WordNet, CC BY");   // Open English WordNet
     sign.foot(g, y + sign.rowH, "Forked from Tamanimals", "Credits: CREDITS.md");
     drawKeys(g, "A", "back");
   }

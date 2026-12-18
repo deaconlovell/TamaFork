@@ -178,3 +178,17 @@ live in `/books/lib/<id>.notes.json` as the doc lays it out (highlights kept the
 **The reader's settings are kept in NVS for now** ("rdprefs"); `/books/state.json` comes with My Books (step 7).
 The JSON reader learned every string escape (\uXXXX included), since anchors can hold the book's style codes.
 
+118. **The dictionary and the highlighter** (docs/ereader.md §6.4, §6.5, build step 6). Both start from the menu
+(now led by Dictionary and Highlighter, as the doc's table orders it) with a word cursor, a box in the theme's cursor
+colour, on the page's first word; turning steps a word at a time and turns pages at either end. A word is a run of
+letters and digits (any non-ASCII letter counts, but not the dashes and quotes of Unicode's punctuation block), with
+apostrophes (' and ’) and hyphens joined in only between letters, and italic or bold codes inside it skipped over.
+The lookup follows the doc: lower case (accented capitals too), ’ to ', the punctuation around it and a trailing 's
+taken off, a binary search of the keys, then each part of a hyphenated word. The entry is laid out by the reader's
+own layout from memory (`Book::openText`) in the reader's font, then scrolled 3 lines a detent; click goes back to
+reading, A to another word. A missing dictionary gives a two-line note instead of word picking. Highlights are drawn
+on every page in the theme's highlight colour, the live selection too; starting a highlight on a highlighted word
+asks to remove it. The menu's Bookmarks list became **Bookmarks & highlights**, one list in book order (long click
+deletes either). Open English WordNet is credited on the About screen and in CREDITS.md. `sd_upload.py --dict DIR`
+copies the dictionary over USB until the nightly sync fetches it (step 11).
+

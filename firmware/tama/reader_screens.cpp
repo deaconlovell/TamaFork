@@ -12,6 +12,7 @@
 #include "hal.h"
 #include "layout.h"
 #include "notes.h"
+#include "dict.h"
 #include "reader.h"
 #include "screens.h"
 #include "tfn.h"
@@ -303,7 +304,8 @@ static const uint8_t MARGINS[] = {0, 4, 6, 8, 10, 12, 16, 20, 24};
 
 class ReaderScreen : public Screen {
  public:
-  enum Mode : uint8_t { READ, MENU, LIST, PERCENT, COLOUR, INFO, CONFIRM };
+  enum Mode : uint8_t { READ, MENU, LIST, PERCENT, COLOUR, INFO, CONFIRM, PICK, ENTRY };
+  enum Pick : uint8_t { P_DICT, P_HL_START, P_HL_END };
   enum ListKind : uint8_t { L_CHAPTERS, L_MARKS, L_FONT, L_SIZE, L_LAYOUT, L_COLOURS, L_CUSTOM };
 
   ReaderScreen() : Screen("Reader") {}
@@ -340,6 +342,8 @@ class ReaderScreen : public Screen {
     fonts.unload();
     footer.unload();
     notes.clear();
+    dict.close();
+    closeEntry();
     free(pic); pic = nullptr;
   }
 
@@ -360,8 +364,10 @@ class ReaderScreen : public Screen {
       case INFO: if (e == EV_A || e == EV_CLICK || e == EV_B) mode = MENU; return true;
       case CONFIRM:
         if (e == EV_CLICK) { confirmYes(); }
-        else if (e == EV_A) mode = LIST;
+        else if (e == EV_A) mode = confirmFrom;
         return true;
+      case PICK: return pickEvent(e);
+      case ENTRY: return entryEvent(e);
     }
     return true;
   }
@@ -391,9 +397,12 @@ class ReaderScreen : public Screen {
         g.print("(a picture)");
       }
     } else {
+      if (mode == ENTRY) { drawEntry(g, t); if (msgUntil) drawMsg(g, t); return; }
       g.fillScreen(t.bg);
+      drawHighlights(g, t);
       drawRuler(g, t);
       layout.draw(g, page, t);
+      if (mode == PICK || (mode == CONFIRM && confirmFrom == READ)) drawCursor(g, t);
       drawFooter(g, t);
       if (notes.markOn(page.start, page.end) >= 0) drawRibbon(g, t);
     }
@@ -402,7 +411,7 @@ class ReaderScreen : public Screen {
       case PERCENT: drawPercent(g, t); break;
       case COLOUR: drawColour(g, t); break;
       case INFO: drawInfo(g, t); break;
-      case CONFIRM: drawList(g, t); drawConfirm(g, t); break;
+      case CONFIRM: if (confirmFrom == LIST) drawList(g, t); drawConfirm(g, t); break;
       default: break;
     }
     if (msgUntil) drawMsg(g, t);
@@ -412,7 +421,7 @@ class ReaderScreen : public Screen {
   const Page &current() const { return page; }
   int rulerAt() const { return ruler; }
   const char *modeName() const {
-    static const char *N[] = {"read", "menu", "list", "percent", "colour", "info", "confirm"};
+    static const char *N[] = {"read", "menu", "list", "percent", "colour", "info", "confirm", "pick", "entry"};
     return N[mode];
   }
 
@@ -425,12 +434,27 @@ class ReaderScreen : public Screen {
   BookNotes notes;
   bool ok = false, ending = false;
   uint32_t msgUntil = 0;
-  char msg[64];
+  char msg[96];
   uint8_t *pic = nullptr;
   Mode mode = READ;
   int ruler = -1;              // the line (an index into page.line) or sentence it's on; -1 none
   uint32_t sent[80];           // the page's sentences (sentences mode)
   int nSent = 0;
+  // word picking (the dictionary and the highlighter)
+  static const int MAX_WORDS = 400;
+  uint32_t wS[MAX_WORDS], wE[MAX_WORDS];
+  int nW = 0, wIdx = 0;
+  Pick pick = P_DICT;
+  uint32_t selStart = 0;
+  Dict dict;
+  // the dictionary entry on screen: laid out like a book, scrolled
+  Book entryBook;
+  Layout entryLayout;
+  std::string entryText;
+  std::vector<Page> entryPages;
+  std::vector<int> entryOff;   // each page's place in the scroll
+  int entryH = 0, scroll = 0;
+  char entryKey[48];
 
   // --- pages, autosave and the ruler ---
 
@@ -439,6 +463,7 @@ class ReaderScreen : public Screen {
     nSent = readerPrefs.ruler == RULER_SENTENCES ? layout.sentences(page, sent, 80) : 0;
     ruler = -1;
     if (rulerLast) ruler = units() - 1;
+    nW = mode == PICK ? layout.words(page, wS, wE, MAX_WORDS) : 0;
     save();
   }
   void save() {
@@ -497,7 +522,7 @@ class ReaderScreen : public Screen {
 
   // --- the menu and its lists (docs/ereader.md §6.3) ---
 
-  enum MenuItem : uint8_t { M_MARK, M_RULER, M_MARKS, M_CHAPTERS, M_PERCENT, M_FONT, M_SIZE, M_LAYOUT, M_COLOURS,
+  enum MenuItem : uint8_t { M_DICT, M_HIGHLIGHT, M_MARK, M_RULER, M_MARKS, M_CHAPTERS, M_PERCENT, M_FONT, M_SIZE, M_LAYOUT, M_COLOURS,
                             M_SIDEWAYS, M_INFO, M_CLOSE, M_COUNT };
   ListKind kind = L_CHAPTERS;
   int sel = 0, top = 0, count = 0;
@@ -510,6 +535,8 @@ class ReaderScreen : public Screen {
   int swatch = 0;
   uint16_t before = 0;            // the colour as it was (A puts it back)
   int confirmIx = -1;
+  Mode confirmFrom = LIST;
+  std::vector<int> listRef;       // L_MARKS: >= 0 a bookmark, < 0 the highlight -1 - n
 
   void openMenu() {
     mode = MENU;
@@ -520,11 +547,12 @@ class ReaderScreen : public Screen {
   void fillMenu() {
     items.clear();
     char b[64];
+    items.push_back("Dictionary");
+    items.push_back("Highlighter");
     bool marked = notes.markOn(page.start, page.end) >= 0;
     items.push_back(marked ? "Remove bookmark" : "Bookmark this page");
     items.push_back(readerPrefs.ruler == RULER_LINES ? "Reading ruler: Lines" : "Reading ruler: Sentences");
-    snprintf(b, sizeof b, "Bookmarks (%d)", (int)notes.marks.size());
-    items.push_back(b);
+    items.push_back("Bookmarks & highlights");
     items.push_back("Chapters");
     items.push_back("Go to %");
     snprintf(b, sizeof b, "Font: %s", faceName(readerPrefs.face));
@@ -549,6 +577,11 @@ class ReaderScreen : public Screen {
     if (moveSel(e)) return true;
     if (e != EV_CLICK) return true;
     switch (sel) {
+      case M_DICT:
+        if (!dict.ok() && !dict.open()) { say("The dictionary isn't on the card yet.\nIt comes with the next sync."); break; }
+        startPick(P_DICT);
+        break;
+      case M_HIGHLIGHT: startPick(P_HL_START); break;
       case M_MARK: toggleMark(); mode = READ; break;
       case M_RULER:
         readerPrefs.ruler ^= 1;
@@ -627,14 +660,26 @@ class ReaderScreen : public Screen {
         sel = book.chapterAt(page.start);
         break;
       case L_MARKS:
-        snprintf(title, sizeof title, "Bookmarks");
-        for (auto &m : notes.marks) {
+        snprintf(title, sizeof title, "Bookmarks & highlights");
+        listRef.clear();
+        // both lists are in book order: merge them
+        for (size_t m = 0, h = 0; m < notes.marks.size() || h < notes.highlights.size();) {
+          bool mark = h >= notes.highlights.size() || (m < notes.marks.size() && notes.marks[m].pos <= notes.highlights[h].start);
           char words[34];
-          cleanAnchor(m.anchor, words, sizeof words);
-          snprintf(b, sizeof b, "%u%% \xC2\xB7 %s", (unsigned)((uint64_t)m.pos * 100 / (book.textLen ? book.textLen : 1)), words);
+          if (mark) {
+            const Bookmark &k = notes.marks[m];
+            cleanAnchor(k.anchor, words, sizeof words);
+            snprintf(b, sizeof b, "Ch %d \xC2\xB7 %u%% \xC2\xB7 %s", book.chapterAt(k.pos) + 1,
+                     (unsigned)((uint64_t)k.pos * 100 / (book.textLen ? book.textLen : 1)), words);
+            listRef.push_back(m++);
+          } else {
+            cleanAnchor(notes.highlights[h].text.substr(0, 40).c_str(), words, sizeof words);
+            snprintf(b, sizeof b, "\xE2\x80\x9C%s\xE2\x80\xA6", words);
+            listRef.push_back(-1 - (int)h++);
+          }
           items.push_back(b);
         }
-        if (items.empty()) { say("No bookmarks yet"); mode = MENU; return; }
+        if (items.empty()) { say("No bookmarks or highlights yet"); mode = MENU; return; }
         break;
       case L_FONT:
         snprintf(title, sizeof title, "Font");
@@ -701,11 +746,11 @@ class ReaderScreen : public Screen {
       mode = MENU; fillMenu(); sel = menuSelFor(kind); return true;
     }
     if (moveSel(e)) return true;
-    if (e == EV_LONG_CLICK && kind == L_MARKS) { confirmIx = sel; mode = CONFIRM; return true; }
+    if (e == EV_LONG_CLICK && kind == L_MARKS) { confirmIx = listRef[sel]; confirmFrom = LIST; mode = CONFIRM; return true; }
     if (e != EV_CLICK && e != EV_LONG_CLICK) return true;
     switch (kind) {
       case L_CHAPTERS: jump(book.chapter(sel).start); break;
-      case L_MARKS: jump(notes.marks[sel].pos); break;
+      case L_MARKS: jump(listRef[sel] >= 0 ? notes.marks[listRef[sel]].pos : notes.highlights[-1 - listRef[sel]].start); break;
       case L_FONT: {
         const std::string &f = faces[sel];
         int sz = hasSize(f.c_str(), readerPrefs.size) ? readerPrefs.size : nearestSize(f.c_str(), readerPrefs.size);
@@ -776,14 +821,162 @@ class ReaderScreen : public Screen {
   }
 
   void confirmYes() {
+    if (confirmFrom == READ) {   // "Remove this highlight?" from the highlighter
+      if (confirmIx >= 0 && confirmIx < (int)notes.highlights.size()) {
+        notes.highlights.erase(notes.highlights.begin() + confirmIx);
+        notes.save(openId);
+        say("Highlight removed");
+      }
+      mode = READ;
+      return;
+    }
     if (confirmIx >= 0 && confirmIx < (int)notes.marks.size()) {
       notes.marks.erase(notes.marks.begin() + confirmIx);
       notes.save(openId);
       say("Bookmark deleted");
+    } else if (confirmIx < 0 && -1 - confirmIx < (int)notes.highlights.size()) {
+      notes.highlights.erase(notes.highlights.begin() + (-1 - confirmIx));
+      notes.save(openId);
+      say("Highlight deleted");
     }
-    confirmIx = -1;
-    if (notes.marks.empty()) { mode = MENU; fillMenu(); sel = M_MARKS; }
+    if (notes.marks.empty() && notes.highlights.empty()) { mode = MENU; fillMenu(); sel = M_MARKS; }
     else { int keep = sel; openList(L_MARKS); sel = keep < count ? keep : count - 1; }
+  }
+
+  // --- word picking: the dictionary (docs/ereader.md §6.4) and the highlighter (§6.5) ---
+
+  void startPick(Pick p) {
+    mode = PICK;
+    pick = p;
+    ruler = -1;
+    nW = layout.words(page, wS, wE, MAX_WORDS);
+    wIdx = 0;
+    if (!nW) stepWord(1);
+  }
+  void stepWord(int d) {
+    if (d > 0) {
+      if (wIdx < nW - 1) { wIdx++; return; }
+      uint32_t at = page.start;
+      do {   // the next page with words on it
+        if (page.end >= book.textLen) { show(at); wIdx = nW - 1; return; }
+        show(page.end);
+      } while (!nW);
+      wIdx = 0;
+    } else {
+      if (pick == P_HL_END && nW && wS[wIdx] <= selStart) return;   // not before the start
+      if (wIdx > 0) { wIdx--; return; }
+      uint32_t at = page.start;
+      do {
+        if (page.start == 0) { show(at); wIdx = 0; return; }
+        show(layout.prevStart(page.start));
+      } while (!nW);
+      wIdx = nW - 1;
+    }
+  }
+  bool pickEvent(Ev e) {
+    switch (e) {
+      case EV_CW: stepWord(1); return true;
+      case EV_CCW: stepWord(-1); return true;
+      case EV_A: case EV_ZOOM_OUT: case EV_ZOOM_STEP_OUT: mode = READ; return true;
+      case EV_CLICK: break;
+      default: return true;
+    }
+    if (!nW) return true;
+    if (pick == P_DICT) { lookUp(); return true; }
+    if (pick == P_HL_START) {
+      int h = notes.highlightAt(wS[wIdx]);
+      if (h >= 0) { confirmIx = h; confirmFrom = READ; mode = CONFIRM; return true; }
+      selStart = wS[wIdx];
+      pick = P_HL_END;
+      return true;
+    }
+    Highlight h;   // P_HL_END: keep it
+    h.start = selStart;
+    h.end = wE[wIdx];
+    h.text = plainText(h.start, h.end, 2000);
+    nowStamp(h.created);
+    notes.addHighlight(h);
+    notes.save(openId);
+    mode = READ;
+    say("Highlighted");
+    return true;
+  }
+  std::string plainText(uint32_t a, uint32_t b, size_t max) {   // the text without its codes
+    std::string out;
+    for (uint32_t pos = a; pos < b && out.size() < max;) {
+      int avail = 0;
+      const char *t = book.text(pos, 2048, &avail);
+      if (!t) break;
+      int n = avail < (int)(b - pos) ? avail : (int)(b - pos);
+      if (n > 2048) n = 2048;
+      for (int i = 0; i < n && out.size() < max; i++) {
+        uint8_t c = t[i];
+        if (c == '\n') { if (!out.empty() && out.back() != ' ') out += ' '; }
+        else if (c >= 0x20) out += (char)c;
+      }
+      pos += n;
+    }
+    size_t k = out.size();   // don't end in half a character
+    if (k == max) { while (k && ((uint8_t)out[k - 1] & 0xC0) == 0x80) k--; if (k && ((uint8_t)out[k - 1] & 0x80)) k--; out.resize(k); }
+    return out;
+  }
+
+  void lookUp() {
+    int avail = 0;
+    const char *w = book.text(wS[wIdx], wE[wIdx] - wS[wIdx], &avail);
+    if (!w) return;
+    std::string found;
+    if (!dict.lookup(w, wE[wIdx] - wS[wIdx], found, entryKey, sizeof entryKey)) {
+      char m[64];
+      snprintf(m, sizeof m, "No entry for \xE2\x80\x98%s\xE2\x80\x99", entryKey);
+      say(m);
+      return;
+    }
+    openEntry(found);
+  }
+  void openEntry(std::string &text) {
+    closeEntry();
+    entryText.swap(text);
+    entryBook.openText(entryText.data(), entryText.size());
+    ReaderLayout l = readerPrefs.layout;
+    l.indent = false;
+    l.paraSpace = false;
+    entryLayout.setup(&entryBook, &fonts, l);
+    const Tfn &f = fonts.style(TFN_R);
+    int lh = (f.line * l.spacing10 + 5) / 10;
+    int off = 0;
+    for (uint32_t at = 0; at < entryBook.textLen && entryPages.size() < 200;) {
+      entryPages.emplace_back();
+      Page &p = entryPages.back();
+      entryLayout.page(at, p);
+      if (p.end <= at) { entryPages.pop_back(); break; }
+      if (entryOff.size() && p.n) off = entryOff.back() + entryPages[entryPages.size() - 2].line[entryPages[entryPages.size() - 2].n - 1].y + lh - p.line[0].y;
+      entryOff.push_back(off);
+      at = p.end;
+    }
+    entryH = 0;
+    if (entryPages.size()) {
+      const Page &p = entryPages.back();
+      entryH = entryOff.back() + (p.n ? p.line[p.n - 1].y + f.descent : 0) + Layout::TOP;
+    }
+    scroll = 0;
+    mode = ENTRY;
+  }
+  void closeEntry() {
+    entryBook.close();
+    entryPages.clear();
+    entryOff.clear();
+    std::string().swap(entryText);
+  }
+  bool entryEvent(Ev e) {
+    const Tfn &f = fonts.style(TFN_R);
+    int step = 3 * f.line, maxScroll = entryH - (SCREEN_H - Layout::FOOTER);
+    if (maxScroll < 0) maxScroll = 0;
+    if (e == EV_CW) scroll = scroll + step > maxScroll ? maxScroll : scroll + step;
+    else if (e == EV_CCW) scroll = scroll > step ? scroll - step : 0;
+    else if (e == EV_CLICK || e == EV_ZOOM_OUT || e == EV_ZOOM_STEP_OUT) { closeEntry(); mode = READ; }
+    else if (e == EV_A) { closeEntry(); mode = PICK; }
+    return true;
   }
 
   bool percentEvent(Ev e) {
@@ -815,6 +1008,48 @@ class ReaderScreen : public Screen {
 
   const Tfn &ui() const { return footer.ok() ? footer : fonts.style(TFN_R); }
 
+  void drawHighlights(Canvas &g, const ReaderTheme &t) {
+    for (auto &h : notes.highlights) {
+      if (h.start >= page.end) break;
+      if (h.end > page.start) layout.tint(g, page, h.start, h.end, t.highlight);
+    }
+    if (mode == PICK && pick == P_HL_END && nW) layout.tint(g, page, selStart, wE[wIdx], t.highlight);
+  }
+
+  // The word cursor: a box in the cursor colour around the word
+  void drawCursor(Canvas &g, const ReaderTheme &t) {
+    if (!nW || wIdx >= nW) return;
+    uint32_t a = wS[wIdx], b = wE[wIdx];
+    for (int i = 0; i < page.n; i++) {
+      const PageLine &L = page.line[i];
+      if (L.kind == LN_BREAK || L.end <= a || L.start >= b) continue;
+      int x0 = layout.xAt(L, a > L.start ? a : L.start), x1 = layout.xAt(L, b < L.end ? b : L.end);
+      int top, h;
+      layout.band(L, top, h);
+      g.drawRect(x0 - 3, top, x1 - x0 + 6, h, t.cursor);
+      g.drawRect(x0 - 2, top + 1, x1 - x0 + 4, h - 2, t.cursor);
+    }
+  }
+
+  void drawEntry(Canvas &g, const ReaderTheme &t) {
+    g.fillScreen(t.bg);
+    int view = SCREEN_H - Layout::FOOTER;
+    for (size_t i = 0; i < entryPages.size(); i++) {
+      int dy = entryOff[i] - scroll;
+      if (dy > view || dy + SCREEN_H < 0) continue;
+      entryLayout.draw(g, entryPages[i], t, dy);
+    }
+    g.fillRect(0, view, SCREEN_W, Layout::FOOTER, t.bg);
+    const Tfn &f = ui();
+    uint16_t c = rgb565Mix(t.bg, t.text, 9);
+    text(g, 6, SCREEN_H - 5, "click: back to the book   A: new word", c);
+    if (entryH > view) {   // where in the entry
+      int bar = view * view / entryH, by = (view - bar) * scroll / (entryH - view);
+      g.fillRect(SCREEN_W - 3, by, 2, bar, rgb565Mix(t.bg, t.text, 6));
+    }
+    (void)f;
+  }
+
   void drawRuler(Canvas &g, const ReaderTheme &t) {
     if (ruler < 0 || mode == COLOUR) return;
     if (readerPrefs.ruler == RULER_SENTENCES) {
@@ -836,10 +1071,12 @@ class ReaderScreen : public Screen {
   void drawFooter(Canvas &g, const ReaderTheme &t) {
     const Tfn &f = ui();
     uint16_t c = rgb565Mix(t.bg, t.text, 9);
-    char left[32], right[8] = "";
+    char left[48], right[8] = "";
     int ch = book.chapterAt(page.start);
     unsigned pct = book.textLen ? (unsigned)((uint64_t)page.start * 100 / book.textLen) : 0;
     snprintf(left, sizeof left, "Ch %d \xC2\xB7 %u%%", ch + 1, pct);
+    if (mode == PICK)
+      snprintf(left, sizeof left, "%s", pick == P_DICT ? "Dictionary: pick a word" : pick == P_HL_START ? "Highlight: the first word" : "Highlight: the last word");
     int y = SCREEN_H - 5;
     int m = readerPrefs.layout.margin < 6 ? 6 : readerPrefs.layout.margin;
     tfnDraw(g, f, m * 16, y, left, strlen(left), c);
@@ -902,7 +1139,7 @@ class ReaderScreen : public Screen {
     const Tfn &f = ui();
     int y = 120;
     g.fillRoundRect(20, y, SCREEN_W - 40, f.line * 2 + 24, 8, t.text);
-    text(g, 32, y + 8 + f.ascent, "Delete this bookmark?", t.bg);
+    text(g, 32, y + 8 + f.ascent, confirmFrom == READ ? "Remove this highlight?" : confirmIx >= 0 ? "Delete this bookmark?" : "Delete this highlight?", t.bg);
     text(g, 32, y + 14 + f.line + f.ascent, "click = yes   A = no", rgb565Mix(t.text, t.bg, 11));
   }
 
@@ -984,14 +1221,18 @@ class ReaderScreen : public Screen {
 
   void say(const char *m) {
     snprintf(msg, sizeof msg, "%s", m);
-    msgUntil = hal_millis() + 1800;
+    msgUntil = hal_millis() + (strchr(m, '\n') ? 3000 : 1800);
   }
   void drawMsg(Canvas &g, const ReaderTheme &t) {
     const Tfn &f = ui();
-    int w = f.width16(msg, strlen(msg)) / 16 + 20;
+    const char *nl = strchr(msg, '\n');   // one line or two
+    int n1 = nl ? nl - msg : strlen(msg), n2 = nl ? strlen(nl + 1) : 0;
+    int w1 = f.width16(msg, n1), w2 = nl ? f.width16(nl + 1, n2) : 0;
+    int w = (w1 > w2 ? w1 : w2) / 16 + 20, lines = nl ? 2 : 1;
     int x = (SCREEN_W - w) / 2, y = 40;
-    g.fillRoundRect(x, y, w, f.line + 10, 6, t.text);
-    tfnDraw(g, f, (x + 10) * 16, y + 5 + f.ascent, msg, strlen(msg), t.bg);
+    g.fillRoundRect(x, y, w, f.line * lines + 10, 6, t.text);
+    tfnDraw(g, f, (SCREEN_W * 16 - w1) / 2, y + 5 + f.ascent, msg, n1, t.bg);
+    if (nl) tfnDraw(g, f, (SCREEN_W * 16 - w2) / 2, y + 5 + f.line + f.ascent, nl + 1, n2, t.bg);
   }
 
   bool drawPicture(Canvas &g) {

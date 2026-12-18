@@ -31,6 +31,7 @@
 #include "book.h"
 #include "layout.h"
 #include "notes.h"
+#include "dict.h"
 #include "reader.h"
 #include "bestiary.h"
 #include "overlay.h"
@@ -2441,7 +2442,7 @@ static void testReaderMenu() {
   // sentences, from the menu
   app_inject(EV_CLICK); run(30);
   CHECK(!strcmp(readerMode(), "menu"));
-  turn(1);                          // Reading ruler: Lines
+  turn(3);                          // Reading ruler: Lines
   app_inject(EV_CLICK); run(30);    // -> Sentences
   CHECK(readerPrefs.ruler == RULER_SENTENCES);
   press(BTN_A);
@@ -2454,6 +2455,7 @@ static void testReaderMenu() {
 
   // a bookmark: the ribbon, the notes file, the list
   app_inject(EV_CLICK); run(30);
+  turn(2);
   app_inject(EV_CLICK); run(30);   // Bookmark this page
   CHECK(!strcmp(readerMode(), "read"));
   shot("reader-bookmarked");
@@ -2462,7 +2464,7 @@ static void testReaderMenu() {
   CHECK(!strncmp(nt.marks[0].anchor, "\x03" "Chapter One", 12));   // the heading code kept in the anchor
   press(BTN_B); press(BTN_B);
   app_inject(EV_CLICK); run(30);
-  turn(2);                         // Bookmarks (1)
+  turn(4);                         // Bookmarks (1)
   app_inject(EV_CLICK); run(30);
   CHECK(!strcmp(readerMode(), "list"));
   shot("reader-bookmarks");
@@ -2470,7 +2472,7 @@ static void testReaderMenu() {
   CHECK(!strcmp(readerMode(), "read") && readerPage().start == 0);
   // chapters
   app_inject(EV_CLICK); run(30);
-  turn(3);
+  turn(5);
   app_inject(EV_CLICK); run(30);
   shot("reader-chapters");
   turn(2);
@@ -2478,7 +2480,7 @@ static void testReaderMenu() {
   CHECK(readerPage().start == b.chapter(2).start);
   // Go to %
   app_inject(EV_CLICK); run(30);
-  turn(4);
+  turn(6);
   app_inject(EV_CLICK); run(30);
   CHECK(!strcmp(readerMode(), "percent"));
   int was = readerPage().start * 100 / b.textLen;
@@ -2490,7 +2492,7 @@ static void testReaderMenu() {
   CHECK(readerPage().start <= b.textLen / 2 && readerPage().end > b.textLen / 2);
   // the font: Atkinson (the card here has it at 14 and 18), then its size
   app_inject(EV_CLICK); run(30);
-  turn(5);
+  turn(7);
   app_inject(EV_CLICK); run(30);
   turn(1);
   app_inject(EV_CLICK); run(30);
@@ -2558,12 +2560,165 @@ static void testReaderMenu() {
   readerOpen("a0b1c2d3e4f5");
   run(50);
   app_inject(EV_CLICK); run(30);
-  turn(2);
+  turn(4);
   app_inject(EV_CLICK); run(30);
   app_inject(EV_LONG_CLICK); run(30);
   CHECK(!strcmp(readerMode(), "confirm"));
   app_inject(EV_CLICK); run(30);
   CHECK(nt.load("a0b1c2d3e4f5") && nt.marks.empty());
+  press(BTN_A);
+  zoom(-1);
+  hal_save("rdprefs", "", 0);
+  readerPrefs = ReaderPrefs();
+  std::filesystem::remove("tests/sd/books/lib/a0b1c2d3e4f5.notes.json");
+  emu.sdPath = "sdcard";
+}
+
+// The dictionary and the highlighter (docs/ereader.md §6.4, §6.5); tests/sd/books/dict/en.tdx is
+// make_tdx.py's little dictionary
+static void testReaderWords() {
+  emu.sdPath = "tests/sd";
+  // looking words up
+  char k[48];
+  CHECK(Dict::normalize("\xE2\x80\x9CStones,\xE2\x80\x9D", 13, k, sizeof k) == 6 && !strcmp(k, "stones"));
+  CHECK(Dict::normalize("Cat\xE2\x80\x99s", 8, k, sizeof k) == 3 && !strcmp(k, "cat"));
+  CHECK(Dict::normalize("\x01" "CAF\xC3\x89" "\x01", 7, k, sizeof k) == 5 && !strcmp(k, "caf\xC3\xA9"));
+  Dict d;
+  CHECK(!d.open("/books/dict/none.tdx"));
+  CHECK(d.open() && d.keys() == 9);
+  std::string e;
+  CHECK(d.lookup("Stones.", 7, e, k, sizeof k) && !strcmp(k, "stones") && e.rfind("\x03stone\n", 0) == 0);
+  CHECK(d.lookup("Rain", 4, e) && e.find("\x01the rain kept on all night\x01") != std::string::npos);
+  CHECK(d.lookup("CAF\xC3\x89", 5, e) && e.rfind("\x03" "cat", 0) == 0);
+  CHECK(!d.lookup("zebra", 5, e) && e.empty());
+  CHECK(!d.lookup("aardvark", 8, e) && !d.lookup("zzz", 3, e) && !d.lookup("...", 3, e, k, sizeof k) && !k[0]);
+  CHECK(d.lookup("rain-cat", 8, e) && e.find("\x03rain") == 0 && e.find("\x03" "cat") != std::string::npos);   // a part at a time
+  d.close();
+
+  // the page's words
+  Book b;
+  TfnSet f;
+  CHECK(b.open("/books/lib/a0b1c2d3e4f5.tbk") && f.load("literata", 18));
+  Layout lay;
+  lay.setup(&b, &f, ReaderLayout());
+  Page p;
+  uint32_t ws[400], we[400];
+  int total = 0;
+  bool sawMr = false;
+  for (uint32_t at = 0; at < b.textLen; at = p.end) {
+    lay.page(at, p);
+    int n = lay.words(p, ws, we, 400);
+    if (p.picture >= 0) { CHECK(n == 0); continue; }
+    for (int i = 0; i < n; i++) {
+      CHECK(ws[i] < we[i] && we[i] <= p.end && (!i || ws[i] >= we[i - 1]));
+      const char *t = b.text(ws[i], we[i] - ws[i]);
+      int c0 = (uint8_t)t[0], cl = (uint8_t)t[we[i] - ws[i] - 1];
+      CHECK(c0 != ' ' && c0 != '.' && c0 != ',' && cl != '.' && cl != ',' && cl != '-' && cl != '\'');
+      if (we[i] - ws[i] == 2 && !strncmp(t, "Mr", 2)) sawMr = true;   // "Mr." without its point
+    }
+    total += n;
+  }
+  CHECK(total > 1500 && sawMr);
+  // and a made-up page: hyphens and apostrophes inside, codes and a dash between
+  const char *txt = "well-being, don\xE2\x80\x99t \x01it\x01" "al\xE2\x80\x94ics 'quoted' -x- caf\xC3\xA9.\n";
+  Book m;
+  m.openText(txt, strlen(txt));
+  Layout ml;
+  ml.setup(&m, &f, ReaderLayout());
+  ml.page(0, p);
+  int n = ml.words(p, ws, we, 400);
+  const char *want[] = {"well-being", "don\xE2\x80\x99t", "it\x01" "al", "ics", "quoted", "x", "caf\xC3\xA9"};
+  if (n != 7) for (int i = 0; i < n; i++) printf("word %d: [%.*s]\n", i, (int)(we[i] - ws[i]), txt + ws[i]);
+  CHECK(n == 7);
+  for (int i = 0; i < n && i < 7; i++) CHECK(std::string(txt + ws[i], we[i] - ws[i]) == want[i]);
+
+  // in the reader: Dictionary, the word cursor, an entry
+  hal_save("bpa0b1c2d3e4f5", "", 0);
+  hal_save("rdprefs", "", 0);
+  readerPrefs = ReaderPrefs();
+  std::filesystem::remove("tests/sd/books/lib/a0b1c2d3e4f5.notes.json");
+  backHome();
+  CHECK(readerOpen("a0b1c2d3e4f5"));
+  run(50);
+  app_inject(EV_CLICK); run(30);
+  app_inject(EV_CLICK); run(30);    // Dictionary
+  CHECK(!strcmp(readerMode(), "pick"));
+  lay.page(0, p);
+  n = lay.words(p, ws, we, 400);
+  CHECK(!strncmp(b.text(ws[0], 7), "Chapter", 7));
+  turn(3);                          // Chapter One On stones
+  shot("reader-dict-pick");
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(readerMode(), "entry"));
+  shot("reader-dict-entry");
+  press(BTN_A);                     // another word
+  CHECK(!strcmp(readerMode(), "pick"));
+  turn(1);                          // rain
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(readerMode(), "entry"));
+  app_inject(EV_CLICK); run(30);    // straight back to reading
+  CHECK(!strcmp(readerMode(), "read") && readerPage().start == 0);
+  // no entry: stays picking
+  app_inject(EV_CLICK); run(30);
+  app_inject(EV_CLICK); run(30);
+  app_inject(EV_CLICK); run(30);    // "Chapter"
+  CHECK(!strcmp(readerMode(), "pick"));
+  shot("reader-dict-none");
+  // past the last word: the next page
+  for (int i = 0; i < n; i++) turn(1);
+  CHECK(readerPage().start == p.end);
+  turn(-1);
+  CHECK(readerPage().start == 0);
+  press(BTN_A);
+  CHECK(!strcmp(readerMode(), "read"));
+
+  // the highlighter: across a page
+  app_inject(EV_CLICK); run(30);
+  turn(1);
+  app_inject(EV_CLICK); run(30);    // Highlighter
+  CHECK(!strcmp(readerMode(), "pick"));
+  turn(3);                          // stones
+  app_inject(EV_CLICK); run(30);    // the start
+  turn(-2);                         // not before it
+  for (int i = 0; i < n - 4 + 2; i++) turn(1);   // onto the next page, its second word
+  CHECK(readerPage().start == p.end);
+  shot("reader-highlighting");
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(readerMode(), "read"));
+  BookNotes nt;
+  CHECK(nt.load("a0b1c2d3e4f5") && nt.highlights.size() == 1);
+  if (nt.highlights.size()) {
+    const Highlight &h = nt.highlights[0];
+    CHECK(h.start == ws[3] && h.end > p.end && h.text.rfind("stones rain on", 0) == 0 && h.text.find('\n') == std::string::npos);
+    CHECK(h.text.size() < h.end - h.start + 2);
+  }
+  press(BTN_A);
+  shot("reader-highlighted");
+  // in the list, after the bookmarks' place; then removing it from the highlighter
+  app_inject(EV_CLICK); run(30);
+  turn(4);
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(readerMode(), "list"));
+  shot("reader-marks-highlights");
+  press(BTN_A);
+  turn(-3);                         // Highlighter
+  app_inject(EV_CLICK); run(30);
+  turn(4);                          // "rain", inside it
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(readerMode(), "confirm"));
+  app_inject(EV_CLICK); run(30);
+  CHECK(nt.load("a0b1c2d3e4f5") && nt.highlights.empty());
+
+  // no dictionary on the card: a message, no picking
+  zoom(-1);
+  std::filesystem::rename("tests/sd/books/dict/en.tdx", "tests/sd/books/dict/en.tdx.away");
+  readerOpen("a0b1c2d3e4f5");
+  run(50);
+  app_inject(EV_CLICK); run(30);
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(readerMode(), "menu"));
+  shot("reader-dict-missing");
+  std::filesystem::rename("tests/sd/books/dict/en.tdx.away", "tests/sd/books/dict/en.tdx");
   press(BTN_A);
   zoom(-1);
   hal_save("rdprefs", "", 0);
@@ -4053,6 +4208,7 @@ int main(int argc, char **argv) {
   testBook();
   testReader();
   testReaderMenu();
+  testReaderWords();
   testMusicSync();
   testNightlyScreenOff();
   testCheckinScreens();
