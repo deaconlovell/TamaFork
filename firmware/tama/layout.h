@@ -39,6 +39,15 @@ class Layout {
   uint32_t pageStart(uint32_t pos);          // the start of the page that holds pos
   uint32_t prevStart(uint32_t start);        // the page before the one starting at start
   void draw(Canvas &g, const Page &p, const ReaderTheme &t);
+  // Where a byte of a line is drawn: px from the left (pos from L.start to L.end)
+  int xAt(const PageLine &L, uint32_t pos);
+  // The band a line takes up, for the ruler and highlights: its top and height
+  void band(const PageLine &L, int &top, int &h) const;
+  // Tints [from, to) on the page's lines (the ruler in sentences, highlights)
+  void tint(Canvas &g, const Page &p, uint32_t from, uint32_t to, uint16_t color);
+  // The page's sentences (docs/ereader.md §6.2a): starts[0] = the page's start (a sentence begun on
+  // the page before counts as the first), the last entry = the page's end. Returns how many sentences.
+  int sentences(const Page &p, uint32_t *starts, int max);
   int bottom() const { return SCREEN_H - FOOTER; }
 
  private:

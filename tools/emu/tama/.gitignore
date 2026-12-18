@@ -9,3 +9,4 @@ sdcard/
 bgm_card/
 book_card/
 *.o
+tests/sd/books/lib/*.notes.json*

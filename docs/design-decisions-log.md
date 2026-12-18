@@ -163,3 +163,18 @@ says the menu comes next. The page's start and anchor are saved in NVS the momen
 "Ch 3 · 42%" and the time; the last page leads to a "The End" card. For now books are opened by serial
 (`read <id>`); My Books comes in step 7, and `sd_upload.py --books DIR` puts test books on the card.
 
+117. **The reading ruler and the reader menu** (docs/ereader.md §6.2a, §6.3, build steps 4 and 5). Turning the dial
+moves the ruler a line (or, in Sentences, a sentence) at a time and flips the page at either end, as the doc says;
+with no ruler showing, turning back goes to the previous page with the ruler on its last line. The scene-break
+ornament is skipped. Sentences end at . ! ? or … (past closing quotes and brackets) before a space or a paragraph's end,
+but not after Mr. Mrs. Ms. Dr. St. and the doc's other abbreviations (plus a few titles like Prof. and Rev.), "e.g."
+and "i.e.", or a single capital's initial. The menu is a panel on the lower part of the screen, so the page above
+shows a font, size, layout or colour change as it's made: Bookmark this page, Reading ruler, Bookmarks, Chapters,
+Go to %, Font (Literata, Atkinson Hyperlegible, and any set in /books/fonts/custom/), Size (every size of that face on
+the card), Layout (margins, line spacing, indent, space between paragraphs), Colours (the four themes, Custom, and the
+custom editor: 16 swatches, then red, green and blue, a live preview, long click keeps and A undoes), Wide pictures
+sideways or not, Book info and Close book. Dictionary, Highlighter and Return arrive with their own steps. Bookmarks
+live in `/books/lib/<id>.notes.json` as the doc lays it out (highlights kept there too, for the highlighter).
+**The reader's settings are kept in NVS for now** ("rdprefs"); `/books/state.json` comes with My Books (step 7).
+The JSON reader learned every string escape (\uXXXX included), since anchors can hold the book's style codes.
+

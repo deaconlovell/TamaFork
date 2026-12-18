@@ -77,15 +77,49 @@ double jsonFloat(const char *p, double def) {
   return isNum(p) ? strtod(p, nullptr) : def;
 }
 
+static int hexv(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+
 bool jsonStr(const char *p, char *out, size_t n) {
   p = ws(p);
   if (n) out[0] = 0;
   if (!p || *p != '"' || !n) return false;
   size_t k = 0;
+  auto put = [&](char c) { if (k + 1 < n) out[k++] = c; };
   for (p++; *p && *p != '"'; p++) {
-    if (*p == '\\' && p[1]) p++;
-    if (k + 1 < n) out[k++] = *p;
+    if (*p != '\\' || !p[1]) { put(*p); continue; }
+    char e = *++p;
+    if (e == 'n') put('\n');
+    else if (e == 't') put('\t');
+    else if (e == 'r') put('\r');
+    else if (e == 'b') put('\b');
+    else if (e == 'f') put('\f');
+    else if (e == 'u') {   // \uXXXX: as UTF-8 (a surrogate half becomes ?)
+      unsigned v = 0;
+      int i = 0;
+      for (; i < 4 && hexv(p[1 + i]) >= 0; i++) v = v * 16 + hexv(p[1 + i]);
+      p += i;
+      if (i < 4 || (v >= 0xD800 && v < 0xE000)) put('?');
+      else if (v < 0x80) put((char)v);
+      else if (v < 0x800) { put((char)(0xC0 | v >> 6)); put((char)(0x80 | (v & 63))); }
+      else { put((char)(0xE0 | v >> 12)); put((char)(0x80 | ((v >> 6) & 63))); put((char)(0x80 | (v & 63))); }
+    } else put(e);
   }
   out[k] = 0;
   return true;
+}
+
+int jsonEscape(const char *s, char *out, size_t n) {
+  size_t k = 0;
+  auto put = [&](char c) { if (k + 1 < n) out[k++] = c; };
+  for (; *s; s++) {
+    unsigned char c = (unsigned char)*s;
+    if (c == '"' || c == '\\') { put('\\'); put((char)c); }
+    else if (c == '\n') { put('\\'); put('n'); }
+    else if (c < 0x20) {
+      static const char *H = "0123456789abcdef";
+      put('\\'); put('u'); put('0'); put('0'); put(H[c >> 4]); put(H[c & 15]);
+    } else put((char)c);
+  }
+  if (n) out[k] = 0;
+  return (int)k;
 }

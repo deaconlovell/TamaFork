@@ -217,3 +217,111 @@ void Layout::draw(Canvas &g, const Page &pg, const ReaderTheme &t) {
     }
   }
 }
+
+int Layout::xAt(const PageLine &L, uint32_t pos) {
+  if (L.kind == LN_BREAK) return L.x;
+  uint8_t style = L.style;
+  int x16 = L.x * 16;
+  uint32_t prev = 0;
+  for (uint32_t p = L.start; p < pos && p < L.end;) {
+    int avail = 0;
+    const char *s = book->text(p, 4, &avail);
+    if (!s) break;
+    uint8_t c = (uint8_t)s[0];
+    if (isCode(c)) { style ^= c == TBK_ITALIC ? 1 : 2; p++; prev = 0; continue; }
+    if (c < 0x20) { p++; continue; }
+    int n = utf8Len(c);
+    if (n > avail) n = avail;
+    const char *q = s;
+    uint32_t cp = utf8Next(q, s + n);
+    const Tfn &f = fonts->style(L.kind == LN_HEADING ? (style | TFN_B) : style);
+    TfnGlyph gl;
+    f.glyph(cp, gl);
+    if (prev) x16 += f.kern16(prev, cp);
+    x16 += gl.adv16;
+    prev = cp;
+    p += n;
+  }
+  return (x16 + 8) >> 4;
+}
+
+void Layout::band(const PageLine &L, int &top, int &h) const {
+  const Tfn &f = fonts->style(L.kind == LN_HEADING ? TFN_B : TFN_R);
+  int lh = lineH(f);
+  int pad = (lh - f.line) / 2;
+  top = L.y - f.ascent - pad - 1;
+  h = f.line + 2 * pad + 2;
+}
+
+void Layout::tint(Canvas &g, const Page &p, uint32_t from, uint32_t to, uint16_t color) {
+  for (int i = 0; i < p.n; i++) {
+    const PageLine &L = p.line[i];
+    if (L.kind == LN_BREAK || L.end <= from || L.start >= to) continue;
+    int x0 = xAt(L, from > L.start ? from : L.start);
+    int x1 = xAt(L, to < L.end ? to : L.end);
+    if (to > L.end && i + 1 < p.n) x1 += 4;   // runs on: take in the space at the end
+    int top, h;
+    band(L, top, h);
+    if (x1 > x0) g.fillRect(x0 - 1, top, x1 - x0 + 2, h, color);
+  }
+}
+
+// A sentence ends at . ! ? or an ellipsis (and any closing quotes or brackets after it) followed by
+// a space and more, or at a paragraph's end; but not after a common abbreviation or an initial.
+static bool abbreviation(const char *w, int n) {
+  static const char *ABBR[] = {"Mr", "Mrs", "Ms", "Dr", "St", "Mt", "vs", "etc", "e.g", "i.e", "a.m", "p.m", "No",
+                               "Jr", "Sr", "Prof", "Capt", "Col", "Gen", "Lt", "Rev", "Hon", "Messrs", "Mme", "Mlle"};
+  if (n == 1 && w[0] >= 'A' && w[0] <= 'Z') return true;   // an initial
+  for (const char *a : ABBR) if ((int)strlen(a) == n && !strncmp(a, w, n)) return true;
+  return false;
+}
+
+int Layout::sentences(const Page &p, uint32_t *starts, int max) {
+  int n = 0;
+  if (max < 2 || p.picture >= 0 || !p.n) return 0;
+  starts[n++] = p.start;
+  char word[12];
+  int wl = 0;
+  for (uint32_t pos = p.start; pos < p.end && n < max - 1;) {
+    int avail = 0;
+    const char *t = book->text(pos, 8, &avail);
+    if (!t) break;
+    uint8_t c = (uint8_t)t[0];
+    uint32_t endAt = 0;
+    if (c == '\n') {
+      endAt = pos + 1;
+      wl = 0;
+    } else if (c == '.' || c == '!' || c == '?' || (c == 0xE2 && avail >= 3 && (uint8_t)t[1] == 0x80 && (uint8_t)t[2] == 0xA6)) {
+      uint32_t q = pos + (c == 0xE2 ? 3 : 1);
+      bool abbr = c == '.' && abbreviation(word, wl);
+      // past closing quotes and brackets (and style codes)
+      for (;;) {
+        int a2 = 0;
+        const char *u = book->text(q, 4, &a2);
+        if (!u) break;
+        uint8_t d = (uint8_t)u[0];
+        if (d == '"' || d == '\'' || d == ')' || d == ']' || isCode(d)) { q++; continue; }
+        if (d == 0xE2 && a2 >= 3 && (uint8_t)u[1] == 0x80 && ((uint8_t)u[2] == 0x9D || (uint8_t)u[2] == 0x99)) { q += 3; continue; }
+        break;
+      }
+      int nx = book->byteAt(q);
+      if (!abbr && nx == ' ') endAt = q + 1;
+      else if (!abbr && nx == '\n') endAt = q + 1;
+      if (!endAt) { if (wl < (int)sizeof word) word[wl++] = '.'; pos = q; continue; }   // e.g. carries on
+      wl = 0;
+    } else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+      if (wl < (int)sizeof word) word[wl++] = (char)c;
+    } else if (!isCode(c)) {
+      wl = 0;
+    }
+    if (endAt) {
+      if (endAt < p.end && endAt > starts[n - 1]) starts[n++] = endAt;
+      pos = endAt;
+      wl = 0;
+      continue;
+    }
+    pos += c >= 0x80 ? utf8Len(c) : 1;
+  }
+  starts[n] = p.end;
+  return n;
+}

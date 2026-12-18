@@ -263,6 +263,20 @@ void hal_ls(const char *dir, int max) {
   hal_log("[ls] %s: %d entries (%d folders), %u MB in files; card %u of %u MB used\n", dir, n, dirs, (unsigned)(bytes >> 20),
           (unsigned)(SD.usedBytes() >> 20), (unsigned)(SD.totalBytes() >> 20));
 }
+int hal_list(const char *dir, HalListFn cb, void *user) {
+  File d = sdOk ? SD.open(dir) : File();
+  if (!d || !d.isDirectory()) return -1;
+  int n = 0;
+  for (File f = d.openNextFile(); f; f = d.openNextFile()) {
+    const char *nm = f.name();
+    const char *slash = strrchr(nm, '/');
+    if (slash) nm = slash + 1;
+    if (cb) cb(nm, f.isDirectory(), (uint32_t)f.size(), user);
+    n++;
+    f.close();
+  }
+  return n;
+}
 bool hal_fremove(const char *path) { return !sdOk ? false : !SD.exists(path) || SD.remove(path); }
 bool hal_frename(const char *from, const char *to) {
   if (!sdOk) return false;

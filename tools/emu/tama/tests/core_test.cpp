@@ -30,6 +30,7 @@
 #include "tfn.h"
 #include "book.h"
 #include "layout.h"
+#include "notes.h"
 #include "reader.h"
 #include "bestiary.h"
 #include "overlay.h"
@@ -2371,6 +2372,206 @@ static void testReader() {
   emu.sdPath = "sdcard";
 }
 
+// The reading ruler, the reader menu, bookmarks and settings (docs/ereader.md §6.2a, §6.3)
+static void testReaderMenu() {
+  emu.sdPath = "tests/sd";
+  // JSON strings: escapes both ways
+  char esc[64], back[64];
+  jsonEscape("a\"b\\c\nd\x01" "e", esc, sizeof esc);
+  CHECK(!strcmp(esc, "a\\\"b\\\\c\\nd\\u0001e"));
+  std::string doc = std::string("\"") + esc + "\"";
+  CHECK(jsonStr(doc.c_str(), back, sizeof back) && !strcmp(back, "a\"b\\c\nd\x01" "e"));
+  CHECK(jsonStr("\"caf\\u00e9 \\u2014\"", back, sizeof back) && !strcmp(back, "caf\xC3\xA9 \xE2\x80\x94"));
+  // a folder's list
+  int n = 0;
+  CHECK(hal_list("/books/fonts", [](const char *, bool, uint32_t, void *u) { (*(int *)u)++; }, &n) == 9 && n == 9);
+  CHECK(hal_list("/books/nothing", nullptr, nullptr) == -1);
+
+  // sentences: "Ms. Ada" and "Mr. Pell" don't end one
+  Book b;
+  TfnSet f;
+  CHECK(b.open("/books/lib/a0b1c2d3e4f5.tbk") && f.load("literata", 18));
+  Layout lay;
+  ReaderLayout cfg;
+  lay.setup(&b, &f, cfg);
+  Page p;
+  uint32_t st[80];
+  bool sawMs = false, splitMs = false;
+  for (uint32_t at = 0; at < b.textLen; at = p.end) {
+    lay.page(at, p);
+    int ns = lay.sentences(p, st, 80);
+    if (p.picture >= 0) { CHECK(ns == 0); continue; }
+    CHECK(ns >= 1 && st[0] == p.start && st[ns] == p.end);
+    for (int i = 0; i < ns; i++) CHECK(st[i] < st[i + 1]);
+    for (int i = 1; i < ns; i++) {
+      const char *t = b.text(st[i] - 5, 5);
+      if (t && !strncmp(t, " Ms. ", 5)) splitMs = true;
+      if (t && (!strncmp(t + 1, "Ms. ", 4) || !strncmp(t + 1, "Mr. ", 4))) splitMs = true;
+    }
+    const char *t0 = b.text(p.start, (int)(p.end - p.start));
+    if (t0 && std::string(t0, p.end - p.start).find("Ms. Ada") != std::string::npos) sawMs = true;
+  }
+  CHECK(sawMs && !splitMs);
+
+  // the ruler in lines: on, down the page, over to the next, back again
+  hal_save("bpa0b1c2d3e4f5", "", 0);
+  hal_save("rdprefs", "", 0);
+  readerPrefs = ReaderPrefs();
+  std::filesystem::remove("tests/sd/books/lib/a0b1c2d3e4f5.notes.json");
+  backHome();
+  CHECK(readerOpen("a0b1c2d3e4f5"));
+  run(50);
+  CHECK(readerRuler() == -1 && !strcmp(readerMode(), "read"));
+  turn(1);
+  CHECK(readerRuler() == 0);
+  turn(1); turn(1);
+  CHECK(readerRuler() == 2 && readerPage().start == 0);
+  shot("reader-ruler-lines");
+  int lines = readerPage().n;
+  for (int i = 2; i < lines - 1; i++) turn(1);
+  CHECK(readerRuler() == lines - 1 && readerPage().start == 0);
+  turn(1);   // past the last line: the next page, on its first
+  CHECK(readerPage().start > 0 && readerRuler() == 0);
+  uint32_t second = readerPage().start;
+  turn(-1);  // back before the first: the page before, on its last
+  CHECK(readerPage().start == 0 && readerRuler() == lines - 1);
+  press(BTN_B);   // a page turn clears it
+  CHECK(readerPage().start == second && readerRuler() == -1);
+  press(BTN_A);
+  // sentences, from the menu
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(readerMode(), "menu"));
+  turn(1);                          // Reading ruler: Lines
+  app_inject(EV_CLICK); run(30);    // -> Sentences
+  CHECK(readerPrefs.ruler == RULER_SENTENCES);
+  press(BTN_A);
+  CHECK(!strcmp(readerMode(), "read"));
+  turn(1); turn(1);
+  CHECK(readerRuler() == 1);
+  shot("reader-ruler-sentences");
+  readerPrefs.ruler = RULER_LINES;
+  readerPrefsSave();
+
+  // a bookmark: the ribbon, the notes file, the list
+  app_inject(EV_CLICK); run(30);
+  app_inject(EV_CLICK); run(30);   // Bookmark this page
+  CHECK(!strcmp(readerMode(), "read"));
+  shot("reader-bookmarked");
+  BookNotes nt;
+  CHECK(nt.load("a0b1c2d3e4f5") && nt.marks.size() == 1 && nt.marks[0].pos == readerPage().start);
+  CHECK(!strncmp(nt.marks[0].anchor, "\x03" "Chapter One", 12));   // the heading code kept in the anchor
+  press(BTN_B); press(BTN_B);
+  app_inject(EV_CLICK); run(30);
+  turn(2);                         // Bookmarks (1)
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(readerMode(), "list"));
+  shot("reader-bookmarks");
+  app_inject(EV_CLICK); run(30);   // jump to it
+  CHECK(!strcmp(readerMode(), "read") && readerPage().start == 0);
+  // chapters
+  app_inject(EV_CLICK); run(30);
+  turn(3);
+  app_inject(EV_CLICK); run(30);
+  shot("reader-chapters");
+  turn(2);
+  app_inject(EV_CLICK); run(30);
+  CHECK(readerPage().start == b.chapter(2).start);
+  // Go to %
+  app_inject(EV_CLICK); run(30);
+  turn(4);
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(readerMode(), "percent"));
+  int was = readerPage().start * 100 / b.textLen;
+  for (int i = 0; i < 50 - was; i++) turn(1);
+  for (int i = 0; i < was - 50; i++) turn(-1);
+  shot("reader-goto");
+  app_inject(EV_CLICK); run(30);
+  if (!(readerPage().start <= b.textLen / 2 && readerPage().end > b.textLen / 2)) printf("reader: goto was %d, now %u..%u of %u\n", was, (unsigned)readerPage().start, (unsigned)readerPage().end, (unsigned)b.textLen);
+  CHECK(readerPage().start <= b.textLen / 2 && readerPage().end > b.textLen / 2);
+  // the font: Atkinson (the card here has it at 14 and 18), then its size
+  app_inject(EV_CLICK); run(30);
+  turn(5);
+  app_inject(EV_CLICK); run(30);
+  turn(1);
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(readerPrefs.face, "atkinson") && readerPrefs.size == 18 && !strcmp(readerMode(), "menu"));
+  uint32_t at18 = readerPage().start;
+  turn(1);                          // Size
+  app_inject(EV_CLICK); run(30);
+  turn(-1);                         // 14 px
+  app_inject(EV_CLICK); run(30);
+  CHECK(readerPrefs.size == 14 && readerPage().start <= at18);
+  shot("reader-size14");
+  press(BTN_A);                     // back to the menu
+  turn(-1);                         // Font
+  app_inject(EV_CLICK); run(30);
+  turn(-1);
+  app_inject(EV_CLICK); run(30);    // Literata again (18, the nearest it has)
+  CHECK(!strcmp(readerPrefs.face, "literata") && readerPrefs.size == 18);
+  // layout: wider margins, no indent
+  turn(2);                          // Layout
+  app_inject(EV_CLICK); run(30);
+  app_inject(EV_CLICK); run(30);    // margins 10 -> 12
+  turn(2);
+  app_inject(EV_CLICK); run(30);    // indent off
+  CHECK(readerPrefs.layout.margin == 12 && !readerPrefs.layout.indent);
+  shot("reader-layout");
+  readerPrefs.layout = ReaderLayout();
+  press(BTN_A);
+  // colours: Sepia, then a custom background
+  turn(1);                          // Colours
+  app_inject(EV_CLICK); run(30);
+  turn(1);
+  app_inject(EV_CLICK); run(30);
+  CHECK(readerPrefs.theme == THEME_SEPIA && readerTheme().bg == READER_THEMES[THEME_SEPIA].bg);
+  turn(4);                          // Edit custom colours
+  app_inject(EV_CLICK); run(30);
+  CHECK(readerPrefs.theme == THEME_CUSTOM && readerPrefs.customSet && readerTheme().bg == READER_THEMES[THEME_SEPIA].bg);
+  turn(1);                          // Background
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(readerMode(), "colour"));
+  turn(7);                          // swatch 7, a pale green
+  app_inject(EV_CLICK); run(30);    // to red
+  turn(-2);
+  shot("reader-colour-edit");
+  app_inject(EV_LONG_CLICK); run(30);
+  CHECK(!strcmp(readerMode(), "list") && readerTheme().bg != READER_THEMES[THEME_SEPIA].bg);
+  uint16_t mine = readerTheme().bg;
+  // A undoes an edit
+  app_inject(EV_CLICK); run(30);
+  turn(3);
+  press(BTN_A);
+  CHECK(readerTheme().bg == mine);
+  // the settings outlive the reader
+  press(BTN_A); press(BTN_A);
+  CHECK(!strcmp(readerMode(), "menu"));
+  turn(2);                          // Book info
+  app_inject(EV_CLICK); run(30);
+  shot("reader-info");
+  press(BTN_A); press(BTN_A);
+  zoom(-1);
+  CHECK(app_top() != scrReader);
+  readerPrefs = ReaderPrefs();
+  readerPrefsLoad();
+  CHECK(readerPrefs.theme == THEME_CUSTOM && readerTheme().bg == mine && readerPrefs.ruler == RULER_LINES);
+  // deleting the bookmark (long click, then yes)
+  readerOpen("a0b1c2d3e4f5");
+  run(50);
+  app_inject(EV_CLICK); run(30);
+  turn(2);
+  app_inject(EV_CLICK); run(30);
+  app_inject(EV_LONG_CLICK); run(30);
+  CHECK(!strcmp(readerMode(), "confirm"));
+  app_inject(EV_CLICK); run(30);
+  CHECK(nt.load("a0b1c2d3e4f5") && nt.marks.empty());
+  press(BTN_A);
+  zoom(-1);
+  hal_save("rdprefs", "", 0);
+  readerPrefs = ReaderPrefs();
+  std::filesystem::remove("tests/sd/books/lib/a0b1c2d3e4f5.notes.json");
+  emu.sdPath = "sdcard";
+}
+
 // The e-reader's fonts (docs/ereader.md §5): tests/sd/books/fonts holds tools/fontgen's 18 px sets
 // (and Atkinson Regular at 14 px).
 static void testFonts() {
@@ -3851,6 +4052,7 @@ int main(int argc, char **argv) {
   testFonts();
   testBook();
   testReader();
+  testReaderMenu();
   testMusicSync();
   testNightlyScreenOff();
   testCheckinScreens();

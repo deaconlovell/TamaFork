@@ -83,6 +83,10 @@ struct HalWFile;
 HalWFile *hal_fcreate(const char *path, bool append);
 bool hal_fwrite(HalWFile *f, const void *buf, int n);
 void hal_ls(const char *dir, int max);   // debugging: logs a folder's first max entries and how many there are
+// A folder's entries (not . or ..), each passed to cb with its name (no folder), whether it's a folder,
+// and its size. Returns how many; -1 if there's no such folder.
+typedef void (*HalListFn)(const char *name, bool isDir, uint32_t size, void *user);
+int hal_list(const char *dir, HalListFn cb, void *user);
 void hal_fwclose(HalWFile *f);
 bool hal_fremove(const char *path);                    // true if it's gone (or wasn't there)
 bool hal_frename(const char *from, const char *to);    // replaces `to`

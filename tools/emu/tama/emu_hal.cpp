@@ -349,6 +349,20 @@ bool hal_wifi_connect(const char *ssid, const char *pass, uint32_t) {
   return ok;
 }
 void hal_ls(const char *, int) {}
+int hal_list(const char *dir, HalListFn cb, void *user) {
+  if (emu.sdPath.empty()) return -1;
+  std::error_code ec;
+  std::filesystem::directory_iterator it(emu.sdPath + dir, ec), end;
+  if (ec) return -1;
+  int n = 0;
+  for (; it != end; it.increment(ec)) {
+    if (ec) break;
+    bool d = it->is_directory(ec);
+    if (cb) cb(it->path().filename().string().c_str(), d, d ? 0 : (uint32_t)it->file_size(ec), user);
+    n++;
+  }
+  return n;
+}
 void hal_wifi_off() { emu.wifiOn = false; emu.wifiJoined.clear(); }
 static bool served(const char *url, std::string &path);
 static bool is404(const char *url);
