@@ -1,6 +1,7 @@
 // The e-reader (docs/ereader.md): themes, settings, and opening a book.
 #pragma once
 #include <stdint.h>
+#include <vector>
 
 // A colour theme's six colours (RGB565), docs/ereader.md §5.
 struct ReaderTheme {
@@ -34,8 +35,26 @@ struct ReaderPrefs {
   uint16_t custom[6] = {0};   // text, bg, highlight, ruler, cursor, picture bg
 };
 extern ReaderPrefs readerPrefs;
-void readerPrefsLoad();
-void readerPrefsSave();
+// /books/state.json: the settings above, how many books the Tama holds, and each book's progress
+void readerPrefsLoad();   // reads all of it
+void readerPrefsSave();   // writes all of it
+
+struct BookState {
+  char id[13];
+  uint32_t position;      // the start of the page last on screen
+  char anchor[33];        // the text there
+  uint8_t percent;
+  bool finished;
+  char lastRead[20];      // "YYYY-MM-DD HH:MM:SS"
+  uint32_t secondsRead;   // active reading (docs/ereader.md §8)
+};
+extern uint8_t readerMaxBooks;              // 1-10
+std::vector<BookState> &readerBooks();
+BookState *readerBook(const char *id, bool create);
+void myBooksOpen();                         // Library > Books
+int myBooksCount();                         // (tests) the books listed
+const char *myBooksId(int i);
+int myBooksPercent(int i);
 const ReaderTheme &readerTheme();   // the theme in use (a preset, or the custom colours)
 
 bool readerOpen(const char *id);          // opens /books/lib/<id>.tbk at its saved page

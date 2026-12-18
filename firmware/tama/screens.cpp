@@ -1554,7 +1554,7 @@ struct FocusScreen : Screen {
   }
 } focusScreen;
 
-// Focus timer / today's focus minutes (edit by hand) / books (later).
+// Focus timer / today's focus minutes (edit by hand) / books / Bestiary / music.
 struct LibraryScreen : Screen {
   const char *music() const override { return "library"; }
   int sel = 0;
@@ -1579,6 +1579,7 @@ struct LibraryScreen : Screen {
       if (sel == 0) app_push(&focusScreen);
       else if (sel == 3) app_push(scrBestiary);
       else if (sel == 4) app_push(scrMusic);
+      else if (sel == 2) app_push(scrMyBooks);
       else if (sel == 1) { editing = true; editVal = habitToday(HABIT_FOCUS); }
       return true;
     }
@@ -1598,7 +1599,7 @@ struct LibraryScreen : Screen {
       if (editing) snprintf(v, sizeof v, "< %d min >", editVal);
       else snprintf(v, sizeof v, "%d min so far", habitToday(HABIT_FOCUS));
       drawCaption(g, "Focus today", editing ? "Editing" : nullptr, col::GOLD, v);
-    } else if (sel == 2) drawCaption(g, "Books", "Later", 0xCE7F, "The e-reader comes last");
+    } else if (sel == 2) drawCaption(g, "Books", nullptr, 0, "Your books and the library");
     else if (sel == 3) {
       char n[32];
       snprintf(n, sizeof n, "%d pet%s so far", bestiaryCount(), bestiaryCount() == 1 ? "" : "s");
@@ -1611,7 +1612,7 @@ struct LibraryScreen : Screen {
                   s ? n : "Your playlists");
     }
     if (editing) drawKeys(g, "turn", "5 min", "click", "save", "A", "cancel");
-    else drawKeys(g, "turn", "pick", "click", sel == 2 ? "-" : sel == 1 ? "edit" : "go", "A", "back");
+    else drawKeys(g, "turn", "pick", "click", sel == 1 ? "edit" : "go", "A", "back");
   }
 } libraryScreen;
 

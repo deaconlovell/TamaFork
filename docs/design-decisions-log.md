@@ -192,3 +192,15 @@ asks to remove it. The menu's Bookmarks list became **Bookmarks & highlights**, 
 deletes either). Open English WordNet is credited on the About screen and in CREDITS.md. `sd_upload.py --dict DIR`
 copies the dictionary over USB until the nightly sync fetches it (step 11).
 
+119. **My Books and /books/state.json** (docs/ereader.md §7, §11, build step 7). Library > Books opens My Books: the
+`.tbk` files in /books/lib, three to a screen, each with its cover made small (box-averaged to fit 60 x 90), title
+over up to two lines, author, and a progress bar ("New", a percent, or "Finished"), the book read last first (never
+opened ones after, by title), with "N / max" at the top and "+ Borrow a book" last (Browse arrives in step 8; long
+click's Return in step 9, both say so for now). Click opens the reader, and closing the book comes back here with
+that book at the top and chosen. The screen takes the reader's colour theme. **The reader's settings moved from NVS to
+`/books/state.json`** with the doc's keys (an old NVS copy is read once if there is no file), and so did each book's
+progress: position, anchor, percent, finished, last read. The file is written when a setting changes and when a book
+closes; the page on screen is still saved in NVS at every turn, so a sudden power-off loses nothing, and where the
+board has no NVS copy (a new board, the same card) the file says where to open. A book counts as finished when its
+end card shows. Serial `books` opens My Books.
+

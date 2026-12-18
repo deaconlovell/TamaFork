@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <algorithm>
 #include <string>
 #include <vector>
 #include <JPEGDEC.h>
@@ -246,11 +247,6 @@ static bool drawJpeg(Canvas &g, uint8_t *data, uint32_t len, int w, int h) {
 // ---------------------------------------------------------------------------------------------
 // The reader's settings
 
-void readerPrefsLoad() {
-  ReaderPrefs p;
-  if (hal_load("rdprefs", &p, sizeof p) == sizeof p && p.version == 1) readerPrefs = p;
-}
-void readerPrefsSave() { hal_save("rdprefs", &readerPrefs, sizeof readerPrefs); }
 
 const ReaderTheme &readerTheme() {
   static ReaderTheme custom;
@@ -271,6 +267,7 @@ const ReaderTheme &readerTheme() {
 struct SavedSpot { uint32_t pos; uint32_t textLen; char anchor[33]; };
 
 static char openId[13];
+static bool shelfStale = false;   // a book was read: My Books lists them again
 
 bool readerOpen(const char *id) {
   char path[48];
@@ -285,7 +282,20 @@ uint32_t readerSavedPos(const char *id) {
   char key[16];
   snprintf(key, sizeof key, "bp%s", id);
   SavedSpot s;
-  return hal_load(key, &s, sizeof s) == sizeof s ? s.pos : 0;
+  if (hal_load(key, &s, sizeof s) == sizeof s) return s.pos;
+  const BookState *b = readerBook(id, false);   // a fresh board, the same card
+  return b ? b->position : 0;
+}
+
+// How far through a book is (the NVS spot if there is one, else state.json); -1 never opened
+static int readerPercent(const char *id, bool *finished) {
+  const BookState *b = readerBook(id, false);
+  *finished = b && b->finished;
+  char key[16];
+  snprintf(key, sizeof key, "bp%s", id);
+  SavedSpot s;
+  if (hal_load(key, &s, sizeof s) == sizeof s && s.textLen) return (int)((uint64_t)s.pos * 100 / s.textLen);
+  return b ? b->percent : -1;
 }
 
 static void nowStamp(char out[20]) {
@@ -325,6 +335,7 @@ class ReaderScreen : public Screen {
     ok = book.ok() && fonts.ok();
     footer.load("/books/fonts/atkinson-r-14.tfn");
     ending = false;
+    finishedNow = false;
     msgUntil = 0;
     mode = READ;
     ruler = -1;
@@ -338,6 +349,16 @@ class ReaderScreen : public Screen {
             (unsigned)book.textLen, book.chapters(), (unsigned)page.start);
   }
   void leave() override {
+    if (ok) {   // its progress, for My Books and the server
+      BookState *b = readerBook(openId, true);
+      b->position = page.start;
+      book.anchor(page.start, b->anchor);
+      b->percent = finishedNow ? 100 : book.textLen ? (uint8_t)((uint64_t)page.start * 100 / book.textLen) : 0;
+      if (finishedNow) b->finished = true;
+      nowStamp(b->lastRead);
+      readerPrefsSave();
+      shelfStale = true;
+    }
     book.close();
     fonts.unload();
     footer.unload();
@@ -432,7 +453,7 @@ class ReaderScreen : public Screen {
   Layout layout;
   Page page;
   BookNotes notes;
-  bool ok = false, ending = false;
+  bool ok = false, ending = false, finishedNow = false;
   uint32_t msgUntil = 0;
   char msg[96];
   uint8_t *pic = nullptr;
@@ -482,7 +503,7 @@ class ReaderScreen : public Screen {
     return page.n;
   }
   void next(bool withRuler) {
-    if (page.end >= book.textLen) { ending = true; return; }
+    if (page.end >= book.textLen) { ending = finishedNow = true; return; }
     show(page.end);
     if (withRuler && units() > 0) ruler = 0;
   }
@@ -1267,3 +1288,252 @@ Screen *scrReader = &readerScreen;
 const Page &readerPage() { return readerScreen.current(); }
 int readerRuler() { return readerScreen.rulerAt(); }
 const char *readerMode() { return readerScreen.modeName(); }
+
+// ---------------------------------------------------------------------------------------------
+// My Books (docs/ereader.md §7): the books on the Tama, the one read last first.
+//   turn = move   click = read it   long click = return it (step 9)   A = back
+//   The last row, "+ Borrow a book", opens Browse (step 8).
+
+struct ShelfBook {
+  char id[13];
+  char title[96], author[64];
+  int percent;                    // -1: never opened
+  bool finished;
+  char lastRead[20];
+  std::vector<uint16_t> thumb;    // up to 60 x 90
+  int tw = 0, th = 0;
+};
+
+// A cover made small: box-averaged into at most w x h, its shape kept
+static void shrinkCover(const uint16_t *px, int cw, int ch, int w, int h, ShelfBook &b) {
+  int tw = w, th = ch * w / cw;
+  if (th > h) { th = h; tw = cw * h / ch; }
+  if (tw < 1 || th < 1) return;
+  b.thumb.assign(tw * th, 0);
+  b.tw = tw;
+  b.th = th;
+  for (int y = 0; y < th; y++)
+    for (int x = 0; x < tw; x++) {
+      int x0 = x * cw / tw, x1 = (x + 1) * cw / tw, y0 = y * ch / th, y1 = (y + 1) * ch / th;
+      if (x1 <= x0) x1 = x0 + 1;
+      if (y1 <= y0) y1 = y0 + 1;
+      uint32_t r = 0, g = 0, bl = 0, n = 0;
+      for (int yy = y0; yy < y1; yy++)
+        for (int xx = x0; xx < x1; xx++) {
+          uint16_t c = px[yy * cw + xx];
+          r += c >> 11; g += (c >> 5) & 63; bl += c & 31; n++;
+        }
+      b.thumb[y * tw + x] = (uint16_t)((r / n) << 11 | (g / n) << 5 | (bl / n));
+    }
+}
+
+class MyBooksScreen : public Screen {
+ public:
+  MyBooksScreen() : Screen("My Books") {}
+  bool showHud() const override { return false; }
+  bool zoomable() const override { return false; }
+  bool coversScreen() const override { return true; }
+  const char *music() const override { return ""; }
+
+  void enter() override {
+    readerPrefsLoad();
+    titleFont.load("/books/fonts/literata-b-18.tfn");
+    small.load("/books/fonts/atkinson-r-14.tfn");
+    shelfStale = false;
+    scan();
+    if (sel > (int)shelf.size()) sel = 0;
+    msgUntil = 0;
+  }
+  void leave() override {
+    titleFont.unload();
+    small.unload();
+  }
+  bool animate(uint32_t now) override {
+    if (shelfStale) { shelfStale = false; scan(); sel = top = 0; return true; }   // back from the reader
+    if (msgUntil && now >= msgUntil) { msgUntil = 0; return true; }
+    return false;
+  }
+  bool event(Ev e) override {
+    if (shelfStale) { shelfStale = false; scan(); sel = top = 0; }
+    int n = shelf.size() + 1;   // and the Borrow row
+    if (e == EV_CW) { if (sel < n - 1) sel++; return true; }
+    if (e == EV_CCW) { if (sel > 0) sel--; return true; }
+    if (e == EV_A || e == EV_ZOOM_OUT) { app_pop(); return true; }
+    if (e == EV_CLICK) {
+      if (sel == (int)shelf.size()) say("Borrowing comes next");
+      else if (!readerOpen(shelf[sel].id)) say("This book couldn't be opened");
+      return true;
+    }
+    if (e == EV_LONG_CLICK && sel < (int)shelf.size()) { say("Returning comes with borrowing"); return true; }
+    return e == EV_B || e == EV_LONG_CLICK;
+  }
+
+  void draw(Canvas &g) override {
+    if (shelfStale) { shelfStale = false; scan(); sel = top = 0; }
+    const ReaderTheme &t = readerTheme();
+    g.fillScreen(t.bg);
+    const Tfn &tf = titleFont.ok() ? titleFont : small;
+    uint16_t dim = rgb565Mix(t.bg, t.text, 9);
+    // the heading: My Books, and how many of how many
+    label(g, tf, 10, 6 + tf.ascent, "My Books", t.text);
+    char b[48];
+    snprintf(b, sizeof b, "%d / %d", (int)shelf.size(), readerMaxBooks);
+    label(g, small, SCREEN_W - 10 - small.width16(b, strlen(b)) / 16, 6 + tf.ascent, b, dim);
+    g.drawFastHLine(10, HEAD - 3, SCREEN_W - 20, rgb565Mix(t.bg, t.text, 3));
+    int n = shelf.size() + 1, rows = 3;
+    if (sel < top) top = sel;
+    if (sel >= top + rows) top = sel - rows + 1;
+    for (int i = 0; i < rows && top + i < n; i++) {
+      int y = HEAD + i * ROW, k = top + i;
+      bool on = k == sel;
+      if (k == (int)shelf.size()) { drawBorrow(g, t, y, on); break; }
+      drawBook(g, t, tf, shelf[k], y, on);
+    }
+    if (shelf.empty()) label(g, small, 14, HEAD + ROW / 2 + 40 + small.ascent, "No books on the Tama yet.", dim);
+    if (n > rows) {   // where in the list
+      int h = SCREEN_H - HEAD - 4, bar = h * rows / n, by = HEAD + (h - bar) * top / (n - rows);
+      g.fillRect(SCREEN_W - 4, by, 2, bar, rgb565Mix(t.bg, t.text, 5));
+    }
+    if (msgUntil) {
+      int w = small.width16(msg, strlen(msg)) / 16 + 20, x = (SCREEN_W - w) / 2;
+      g.fillRoundRect(x, 140, w, small.line + 10, 6, t.text);
+      label(g, small, x + 10, 145 + small.ascent, msg, t.bg);
+    }
+  }
+
+  // for tests
+  int count() const { return shelf.size(); }
+  const char *idAt(int i) const { return i < (int)shelf.size() ? shelf[i].id : ""; }
+  int percentAt(int i) const { return i < (int)shelf.size() ? shelf[i].percent : -2; }
+
+ private:
+  static const int HEAD = 34, ROW = 95;
+  std::vector<ShelfBook> shelf;
+  Tfn titleFont, small;
+  int sel = 0, top = 0;
+  char msg[64];
+  uint32_t msgUntil = 0;
+
+  void say(const char *m) {
+    snprintf(msg, sizeof msg, "%s", m);
+    msgUntil = hal_millis() + 1800;
+  }
+
+  static void found(const char *name, bool isDir, uint32_t, void *u) {
+    int n = strlen(name);
+    if (!isDir && n == 16 && !strcmp(name + 12, ".tbk")) ((std::vector<std::string> *)u)->push_back(std::string(name, 12));
+  }
+
+  void scan() {
+    std::vector<std::string> ids;
+    hal_list("/books/lib", found, &ids);
+    std::vector<ShelfBook> next;
+    for (auto &id : ids) {
+      ShelfBook *had = nullptr;   // keep a cover already made
+      for (auto &s : shelf) if (id == s.id) had = &s;
+      ShelfBook b;
+      if (had) b = *had;
+      else {
+        snprintf(b.id, sizeof b.id, "%s", id.c_str());
+        char path[48];
+        snprintf(path, sizeof path, "/books/lib/%s.tbk", b.id);
+        Book bk;
+        if (!bk.open(path)) continue;
+        snprintf(b.title, sizeof b.title, "%s", bk.title[0] ? bk.title : b.id);
+        snprintf(b.author, sizeof b.author, "%s", bk.author);
+        if (bk.hasCover && bk.coverW && bk.coverH && (uint32_t)bk.coverW * bk.coverH <= 400 * 600) {
+          uint16_t *px = (uint16_t *)malloc(2 * bk.coverW * bk.coverH);
+          if (px && bk.readCover(px)) shrinkCover(px, bk.coverW, bk.coverH, 60, 90, b);
+          free(px);
+        }
+      }
+      b.percent = readerPercent(b.id, &b.finished);
+      const BookState *st = readerBook(b.id, false);
+      snprintf(b.lastRead, sizeof b.lastRead, "%s", st ? st->lastRead : "");
+      next.push_back(std::move(b));
+    }
+    // the one read last first; never opened ones after, by title
+    std::sort(next.begin(), next.end(), [](const ShelfBook &a, const ShelfBook &b) {
+      int c = strcmp(a.lastRead, b.lastRead);
+      if (c) return c > 0;
+      return strcmp(a.title, b.title) < 0;
+    });
+    shelf.swap(next);
+  }
+
+  void label(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW = SCREEN_W) {
+    if (!f.ok()) { g.setTextColor(c); g.setTextSize(1); g.setCursor(x, y - 8); g.print(s); return; }
+    int n = strlen(s);
+    bool cut = false;
+    while (n > 0 && f.width16(s, n) > (maxW - x) * 16) {
+      n--;
+      while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
+      cut = true;
+    }
+    int x16 = tfnDraw(g, f, x * 16, y, s, n, c);
+    if (cut) tfnDraw(g, f, x16, y, "\xE2\x80\xA6", 3, c);
+  }
+  // A title over at most two lines, broken between words
+  int titleLines(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW) {
+    int n = strlen(s), w = (maxW - x) * 16;
+    if (f.width16(s, n) <= w) { label(g, f, x, y, s, c, maxW); return 1; }
+    int brk = 0;
+    for (int i = 1; i < n; i++)
+      if (s[i] == ' ' && f.width16(s, i) <= w) brk = i;
+    if (!brk) { label(g, f, x, y, s, c, maxW); return 1; }
+    char first[96];
+    snprintf(first, sizeof first, "%.*s", brk, s);
+    label(g, f, x, y, first, c, maxW);
+    label(g, f, x, y + f.line, s + brk + 1, c, maxW);
+    return 2;
+  }
+
+  void drawBook(Canvas &g, const ReaderTheme &t, const Tfn &tf, const ShelfBook &b, int y, bool on) {
+    if (on) {
+      g.fillRect(4, y + 1, SCREEN_W - 10, ROW - 2, t.ruler);
+      g.fillRect(4, y + 1, 3, ROW - 2, t.cursor);
+    }
+    int cx = 12, cy = y + 3;
+    if (b.thumb.size()) {
+      int ox = cx + (60 - b.tw) / 2, oy = cy + (90 - b.th) / 2;
+      for (int yy = 0; yy < b.th; yy++)
+        for (int xx = 0; xx < b.tw; xx++) g.drawPixel(ox + xx, oy + yy, b.thumb[yy * b.tw + xx]);
+    } else {   // no cover: a plain one with the initial
+      g.fillRect(cx, cy, 60, 89, rgb565Mix(t.bg, t.text, 3));
+      char ini[5] = {b.title[0], 0};
+      label(g, tf, cx + 24, cy + 52, ini, t.bg);
+    }
+    int x = 80, ty = y + 6 + tf.ascent;
+    int lines = titleLines(g, tf, x, ty, b.title, t.text, SCREEN_W - 8);
+    uint16_t dim = rgb565Mix(t.bg, t.text, 10);
+    label(g, small, x, ty + lines * tf.line + 2, b.author, dim, SCREEN_W - 8);
+    // how far: a bar and a number
+    int by = y + ROW - 18;
+    char p[24];
+    if (b.finished) snprintf(p, sizeof p, "Finished");
+    else if (b.percent < 0) snprintf(p, sizeof p, "New");
+    else snprintf(p, sizeof p, "%d%%", b.percent);
+    int pw = small.width16(p, strlen(p)) / 16;
+    int bw = SCREEN_W - 14 - x - pw - 8;
+    g.fillRect(x, by - 4, bw, 4, rgb565Mix(t.bg, t.text, on ? 4 : 2));
+    int pct = b.finished ? 100 : b.percent < 0 ? 0 : b.percent;
+    g.fillRect(x, by - 4, bw * pct / 100, 4, t.cursor);
+    label(g, small, SCREEN_W - 14 - pw, by, p, dim);
+  }
+
+  void drawBorrow(Canvas &g, const ReaderTheme &t, int y, bool on) {
+    int h = 44;
+    if (on) g.fillRoundRect(10, y + 8, SCREEN_W - 20, h, 8, t.ruler);
+    g.drawRoundRect(10, y + 8, SCREEN_W - 20, h, 8, on ? t.cursor : rgb565Mix(t.bg, t.text, 5));
+    const char *s = "+  Borrow a book";
+    const Tfn &f = small;
+    label(g, f, (SCREEN_W - f.width16(s, strlen(s)) / 16) / 2, y + 8 + (h + f.ascent) / 2 - 2, s, t.text);
+  }
+};
+
+static MyBooksScreen myBooksScreen;
+Screen *scrMyBooks = &myBooksScreen;
+void myBooksOpen() { app_push(scrMyBooks); }
+int myBooksCount() { return myBooksScreen.count(); }
+const char *myBooksId(int i) { return myBooksScreen.idAt(i); }
+int myBooksPercent(int i) { return myBooksScreen.percentAt(i); }

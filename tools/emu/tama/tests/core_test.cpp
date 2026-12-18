@@ -2417,6 +2417,7 @@ static void testReaderMenu() {
   // the ruler in lines: on, down the page, over to the next, back again
   hal_save("bpa0b1c2d3e4f5", "", 0);
   hal_save("rdprefs", "", 0);
+  std::filesystem::remove("tests/sd/books/state.json");
   readerPrefs = ReaderPrefs();
   std::filesystem::remove("tests/sd/books/lib/a0b1c2d3e4f5.notes.json");
   backHome();
@@ -2569,6 +2570,7 @@ static void testReaderMenu() {
   press(BTN_A);
   zoom(-1);
   hal_save("rdprefs", "", 0);
+  std::filesystem::remove("tests/sd/books/state.json");
   readerPrefs = ReaderPrefs();
   std::filesystem::remove("tests/sd/books/lib/a0b1c2d3e4f5.notes.json");
   emu.sdPath = "sdcard";
@@ -2635,6 +2637,7 @@ static void testReaderWords() {
   // in the reader: Dictionary, the word cursor, an entry
   hal_save("bpa0b1c2d3e4f5", "", 0);
   hal_save("rdprefs", "", 0);
+  std::filesystem::remove("tests/sd/books/state.json");
   readerPrefs = ReaderPrefs();
   std::filesystem::remove("tests/sd/books/lib/a0b1c2d3e4f5.notes.json");
   backHome();
@@ -2722,8 +2725,95 @@ static void testReaderWords() {
   press(BTN_A);
   zoom(-1);
   hal_save("rdprefs", "", 0);
+  std::filesystem::remove("tests/sd/books/state.json");
   readerPrefs = ReaderPrefs();
   std::filesystem::remove("tests/sd/books/lib/a0b1c2d3e4f5.notes.json");
+  emu.sdPath = "sdcard";
+}
+
+// My Books and /books/state.json (docs/ereader.md §7, §11)
+static void testMyBooks() {
+  emu.sdPath = "tests/sd";
+  const char *A = "a0b1c2d3e4f5", *B = "b1c2d3e4f5a6";
+  std::filesystem::copy_file("tests/sd/books/lib/a0b1c2d3e4f5.tbk", "tests/sd/books/lib/b1c2d3e4f5a6.tbk",
+                             std::filesystem::copy_options::overwrite_existing);
+  hal_save("bpa0b1c2d3e4f5", "", 0);
+  hal_save("bpb1c2d3e4f5a6", "", 0);
+  hal_save("rdprefs", "", 0);
+  std::filesystem::remove("tests/sd/books/state.json");
+  readerPrefs = ReaderPrefs();
+  readerPrefsLoad();
+  readerBooks().clear();
+  backHome();
+  myBooksOpen();
+  run(50);
+  CHECK(app_top() == scrMyBooks && myBooksCount() == 2);
+  CHECK(myBooksPercent(0) == -1 && myBooksPercent(1) == -1);
+  shot("mybooks-new");
+  // read the second a little: it comes first after
+  turn(1);
+  app_inject(EV_CLICK); run(50);
+  CHECK(app_top() == scrReader);
+  press(BTN_B); press(BTN_B); press(BTN_B);
+  uint32_t at = readerPage().start;
+  zoom(-1);                         // close: back to My Books
+  CHECK(app_top() == scrMyBooks);
+  CHECK(!strcmp(myBooksId(0), B) && myBooksPercent(0) > 0 && myBooksPercent(1) == -1);
+  shot("mybooks");
+  // state.json has it all
+  CHECK(hal_file_exists("/books/state.json"));
+  readerBooks().clear();
+  readerPrefs = ReaderPrefs();
+  readerPrefsLoad();
+  BookState *st = readerBook(B, false);
+  CHECK(st && st->position == at && st->percent == myBooksPercent(0) && !st->finished && st->lastRead[0] == '2');
+  CHECK(st && !strncmp(st->anchor, "\x03" "Chapter", 8) == false && st->anchor[0]);
+  CHECK(!readerBook(A, false));
+  // without the board's own copy (a fresh board, the same card), the file says where
+  hal_save("bpb1c2d3e4f5a6", "", 0);
+  CHECK(readerSavedPos(B) == at);
+  // settings round trip through the file
+  readerPrefs.theme = THEME_CUSTOM;
+  readerPrefs.customSet = true;
+  readerPrefs.custom[1] = 0x1234;
+  readerPrefs.ruler = RULER_SENTENCES;
+  readerPrefs.layout.spacing10 = 15;
+  readerPrefs.layout.indent = false;
+  snprintf(readerPrefs.face, sizeof readerPrefs.face, "atkinson");
+  readerMaxBooks = 5;
+  readerPrefsSave();
+  readerPrefs = ReaderPrefs();
+  readerMaxBooks = 3;
+  readerPrefsLoad();
+  CHECK(readerPrefs.theme == THEME_CUSTOM && readerTheme().bg == 0x1234 && readerPrefs.ruler == RULER_SENTENCES);
+  CHECK(readerPrefs.layout.spacing10 == 15 && !readerPrefs.layout.indent && !strcmp(readerPrefs.face, "atkinson"));
+  CHECK(readerMaxBooks == 5 && readerBook(B, false) && readerBook(B, false)->position == at);
+  readerPrefs = ReaderPrefs();
+  readerMaxBooks = 3;
+  readerPrefsSave();
+  // finishing a book
+  backHome();
+  CHECK(readerOpen(A));
+  run(50);
+  for (int i = 0; i < 300 && app_top() == scrReader; i++) press(BTN_B);   // to the end card, then out
+  CHECK(app_top() != scrReader);
+  readerPrefsLoad();
+  CHECK(readerBook(A, false) && readerBook(A, false)->finished && readerBook(A, false)->percent == 100);
+  myBooksOpen();
+  run(50);
+  CHECK(!strcmp(myBooksId(0), A));
+  shot("mybooks-finished");
+  // the Borrow row is last
+  turn(5);
+  app_inject(EV_CLICK); run(30);
+  CHECK(app_top() == scrMyBooks);
+  press(BTN_A);
+  CHECK(app_top() != scrMyBooks);
+  std::filesystem::remove("tests/sd/books/lib/b1c2d3e4f5a6.tbk");
+  std::filesystem::remove("tests/sd/books/state.json");
+  hal_save("bpa0b1c2d3e4f5", "", 0);
+  hal_save("bpb1c2d3e4f5a6", "", 0);
+  readerBooks().clear();
   emu.sdPath = "sdcard";
 }
 
@@ -4209,6 +4299,7 @@ int main(int argc, char **argv) {
   testReader();
   testReaderMenu();
   testReaderWords();
+  testMyBooks();
   testMusicSync();
   testNightlyScreenOff();
   testCheckinScreens();

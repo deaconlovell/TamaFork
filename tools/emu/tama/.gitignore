@@ -10,3 +10,5 @@ bgm_card/
 book_card/
 *.o
 tests/sd/books/lib/*.notes.json*
+tests/sd/books/state.json*
+tests/sd/books/lib/b1c2d3e4f5a6.tbk
