@@ -1,6 +1,7 @@
 # E-reader and lending library: build doc (SPEC §21)
 
-**Status:** server side built and live (Dec 16 2026, Tama Helper). Device side to build in phase 9 (§26).
+**Status (Dec 17 2026):** server side built and live in Tama Helper: 313 books in the catalog (version 11), offline
+dictionary published (build 2), Grimmory progress/session sync built but not connected yet (Ber signs in on the dashboard). Device side to build in phase 9 (§26).
 **Audience:** the firmware Claude Code session. Read SPEC.md first; this doc replaces §21 and adds to §14.7, §14.8,
 §16.1, §22 and §23. Items marked **[TBD]** are suggestions: confirm with Ber.
 
@@ -276,7 +277,7 @@ the About screen). Layout:
   2. grave or even gloomy in character …
   ```
 - Keys include inflected forms (running → run, mice → mouse, cried → cry, happier → happy) and common contractions
-  (didn't → do). 203,525 keys, 74,441 entries.
+  (didn't → do). Build 2: 203,542 keys, 74,441 entries, 18.8 MB.
 - **Lookup:** lower-case the word, turn ’ into ', strip surrounding punctuation and a trailing `'s`; binary search the
   offsets table (~18 reads of the SD for 200k keys); if not found and the word has a hyphen, try each part.
 - **If the dictionary isn't on the SD yet**, the Dictionary item shows "Dictionary not downloaded yet: it comes with
@@ -402,6 +403,12 @@ Browse also offers **Refresh catalog** in its menu for when Ber wants new arriva
   **reading session** (start, end, duration, progress made: Grimmory's heatmap, reading speed and peak-hours stats) to
   Grimmory for the matching book (matched by its file in the library). Each session is sent once.
 - Highlights and bookmarks are **not** sent (yet). Nothing on the device changes except logging real sessions (§8).
+
+### 10.2 Household books (separate app, for context)
+- Other people in the house request books in Shelfarr under their own accounts. A separate app, **Shelf Sync**
+  (not part of the Tama), puts each person's downloads on a Grimmory shelf "My Requests · <username>" and watches their
+  Fable lists. Ber's (amberpatino's) Want to Read list stays with Tama Helper.
+- The Tama catalog is still **the whole library** (everyone's books). Nothing on the device changes.
 
 ## 11. SD card layout
 
