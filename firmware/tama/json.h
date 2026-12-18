@@ -7,6 +7,7 @@
 
 const char *jsonKey(const char *obj, const char *key);   // the value of key in the object, or nullptr
 const char *jsonAt(const char *arr, int i);              // element i of the array, or nullptr
+const char *jsonNext(const char *el);                    // the element after el in its array, or nullptr
 long jsonNum(const char *v, long def = 0);               // a whole number (a fraction is cut off)
 double jsonFloat(const char *v, double def = 0);
 bool jsonStr(const char *v, char *out, size_t n);        // a string, unescaped (simple escapes only)

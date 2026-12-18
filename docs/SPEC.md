@@ -1387,13 +1387,11 @@ The device ignores `index.html`, `status.json` and `problems.json` (the dashboar
 
 ---
 
-## 21. E-reader **[LATER]**
-- Lives in the **Library** (Library → Books).
-- Plan: the server watches an online reading list, gets matching ebooks, and **converts EPUB to a simple pre-paginated
-  format sized for 240×320** (so the ESP doesn't parse EPUB). The device pulls new books nightly in the same sync job.
-- Device: a book list with progress % → reader (full screen; rotate = turn the page; click = menu: font size, go to %, bookmarks;
-  A = back). Reading position is saved per book.
-- **[TBD]** everything else: list source, format, fonts, whether reading counts toward the Focus habit.
+## 21. E-reader
+**See `docs/ereader.md`** (Ber's build doc, Dec 17 2026): it replaces this section and adds to §14.7, §14.8, §16.1, §22
+and §23. In short: Library → Books is a library card holding a few borrowed books from the Tama Helper server, laid
+out on the device in Literata or Atkinson Hyperlegible; A/B turn pages, the dial moves a reading ruler, click opens the
+reader menu (dictionary, highlighter, bookmarks, fonts, colours); reading counts toward Focus and finishing a book earns coins.
 
 ---
 

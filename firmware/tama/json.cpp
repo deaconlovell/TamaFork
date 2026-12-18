@@ -61,6 +61,12 @@ const char *jsonAt(const char *p, int i) {
   return p;
 }
 
+const char *jsonNext(const char *el) {
+  const char *p = ws(skip(el));
+  if (!p || *p != ',') return nullptr;
+  return ws(p + 1);
+}
+
 static bool isNum(const char *p) { return p && ((*p >= '0' && *p <= '9') || *p == '-'); }
 long jsonNum(const char *p, long def) {
   p = ws(p);

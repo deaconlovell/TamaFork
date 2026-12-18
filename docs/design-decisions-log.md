@@ -135,3 +135,17 @@ Decisions made while reviewing the original six design docs (Doc 1 Core Architec
 
 113. **Background music.** Every room, screen and game has its own loop; the jukebox has none (it plays only what's picked). Loops live on the card as `/bgm/<key>.bgm` (22 kHz mono with a loop point, about 44 KB a second), are read ahead into a 3-second ring and played under the UI sounds. Changing screens fades over (a quarter second) and each loop carries on where it was last left. Settings > Music, 0-10 (5 to start). Quiet with the screen off. Keys: home, floorplan, living, kitchen, bathroom, bedroom, wardrobe, attic, library, focus, bestiary, farewell, outdoor, carnival, market, decorate, checkin, cycle, setup, hatch, and game-maths, -dino, -clock, -sword, -flip, -frog, -train, -shadow, -shape, -cubes. A screen with no loop of its own keeps the one below it (Settings' Wi-Fi page keeps the Attic's).
 114. **Jukebox everywhere** (Settings > Jukebox plays: "in jukebox", the default, or "everywhere"). Everywhere: leaving the jukebox doesn't stop the song; it plays on over every screen in place of the rooms' music, the UI sounds mix in over it, and waking goes to Home as usual. Turning it back off stops a song playing outside the jukebox. The nightly music sync still waits for the song to be stopped.
+
+115. **Phase 9 begins: the e-reader's fonts and book files** (Ber's build doc, now `docs/ereader.md`, replaces spec §21).
+`tools/fontgen` renders Literata and Atkinson Hyperlegible (SIL OFL, kept with their licences in `tools/fontgen/fonts/`)
+to 4-bit .tfn bitmap fonts with kerning, for the card's `/books/fonts/`; it uses Pillow's FreeType rather than
+freetype-py (same engine, already installed). Characters a font lacks are drawn with a stand-in (a plain hyphen for
+U+2010, L for Ŀ and so on) so nothing in the device's character set shows as ?. The five preset sizes (14, 16, 18, 21,
+24 px) come to about 1.5 MB for both faces; other sizes are one `--sizes` away. Text blends into whatever is under it
+(so it works on highlight and ruler tints without a lookup per colour). `book.cpp` reads a .tbk: header, details,
+chapters, pictures, cover, CRC check, and the text in 8 KB windows. The four colour themes are the doc's, picked by me
+(Day near-black on warm white, Sepia brown on cream, Night light grey on black, Low light dim amber on black). A
+font test screen (serial `fonts`) shows both faces, the sizes on the card, the styles, the character set and the
+themes. Tests use a made-up book (`tests/make_tbk.py`); Ber's real books are only read when a copy is on the
+emulator's own card, never committed.
+

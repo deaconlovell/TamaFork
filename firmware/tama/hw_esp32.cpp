@@ -348,7 +348,7 @@ bool sdSerialCommand(const String &line) {
     int sp = line.lastIndexOf(' ');
     String path = line.substring(4, sp);
     uint32_t size = line.substring(sp + 1).toInt();
-    if (!sdOk || size == 0 || size > 16UL * 1024 * 1024 || !(path.startsWith("/animals/") || path.startsWith("/music/") || path.startsWith("/bgm/")) ||
+    if (!sdOk || size == 0 || size > 32UL * 1024 * 1024 || !(path.startsWith("/animals/") || path.startsWith("/music/") || path.startsWith("/bgm/") || path.startsWith("/books/")) ||
         path.indexOf("..") >= 0) {
       Serial.println("ERR");
       return true;

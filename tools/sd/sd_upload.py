@@ -8,6 +8,7 @@ HD set lacks. Real animals (dex 1-325) and fantasy legends (326-385) are taken; 
     python tools/sd/sd_upload.py --out tools/emu/tama/sdcard     # for the emulator
     python tools/sd/sd_upload.py --port COM3                      # over USB to the board
     python tools/sd/sd_upload.py --port COM3 --bgm DIR            # the background music (make_bgm.py's .bgm files)
+    python tools/sd/sd_upload.py --port COM3 --fonts DIR          # the e-reader's fonts (tools/fontgen's output)
 
 Over USB it first asks the board what is already on the card and skips files that
 are there at the right size, so an interrupted run picks up where it stopped.
@@ -157,18 +158,27 @@ if __name__ == "__main__":
     g.add_argument("--out", help="write into this folder (it gets an animals/ inside)")
     g.add_argument("--port", help="send to the board on this serial port, e.g. COM3")
     ap.add_argument("--bgm", metavar="DIR", help="send the background music's .bgm files from DIR to /bgm (with --port or --out)")
+    ap.add_argument("--fonts", metavar="DIR", help="send tools/fontgen's .tfn files from DIR to /books/fonts (with --port or --out)")
     ap.add_argument("--force", nargs="*", default=[], metavar="FILE",
                     help="send these again even if the card has them, e.g. c001 j037 (with --port)")
     a = ap.parse_args()
-    if a.bgm:
-        files = {"bgm/" + f: open(os.path.join(a.bgm, f), "rb").read() for f in sorted(os.listdir(a.bgm)) if f.endswith(".bgm")}
-        if a.out:
-            os.makedirs(os.path.join(a.out, "bgm"), exist_ok=True)
-            for n, b in files.items():
-                open(os.path.join(a.out, n), "wb").write(b)
-            print(f"{len(files)} loops written to {a.out}/bgm")
-        else:
-            to_board(files, a.port, folder="bgm")
+    extra = []   # (card folder, local folder, file ending)
+    if a.bgm: extra.append(("bgm", a.bgm, ".bgm"))
+    if a.fonts:   # tools/fontgen's output, custom/<name>/ folders included
+        for root, _, names in sorted(os.walk(a.fonts)):
+            rel = os.path.relpath(root, a.fonts).replace(os.sep, "/")
+            extra.append(("books/fonts" + ("" if rel == "." else "/" + rel), root, ".tfn"))
+    if extra:
+        for folder, src, end in extra:
+            files = {folder + "/" + f: open(os.path.join(src, f), "rb").read() for f in sorted(os.listdir(src)) if f.endswith(end)}
+            if not files: continue
+            if a.out:
+                os.makedirs(os.path.join(a.out, folder), exist_ok=True)
+                for n, b in files.items():
+                    open(os.path.join(a.out, n), "wb").write(b)
+                print(f"{len(files)} files written to {a.out}/{folder}")
+            else:
+                to_board(files, a.port, a.force, folder=folder)
         sys.exit(0)
     files = collect()
     to_folder(files, a.out) if a.out else to_board(files, a.port, a.force)

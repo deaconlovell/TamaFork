@@ -27,6 +27,9 @@
 #include "species.h"
 #include "species_pool.h"
 #include "cycle_score.h"
+#include "tfn.h"
+#include "book.h"
+#include "reader.h"
 #include "bestiary.h"
 #include "overlay.h"
 #include "net.h"
@@ -2140,6 +2143,150 @@ static void writeBgm(const char *path, int hz, uint32_t loop, uint32_t n) {
   }
   fclose(f);
 }
+// A book (docs/ereader.md §4): tests/sd/books/lib/a0b1c2d3e4f5.tbk is made by tests/make_tbk.py.
+static void testBook() {
+  emu.sdPath = "tests/sd";
+  Book b;
+  CHECK(!b.open("/books/lib/none.tbk") && !b.ok());
+  CHECK(b.open("/books/lib/a0b1c2d3e4f5.tbk", true));
+  CHECK(!strcmp(b.id, "a0b1c2d3e4f5") && !strcmp(b.title, "The Test Book") && !strcmp(b.author, "Tama Tests"));
+  CHECK(b.textLen == 12516 && b.words > 1500);
+  CHECK(b.chapters() == 3 && !strcmp(b.chapter(1).title, "Chapter Two") && b.chapter(0).start == 0);
+  CHECK(b.chapter(2).start + b.chapter(2).len == b.textLen);
+  CHECK(b.chapterAt(0) == 0 && b.chapterAt(b.chapter(1).start) == 1 && b.chapterAt(b.chapter(1).start - 1) == 0);
+  CHECK(b.chapterAt(b.textLen - 1) == 2);
+  // the text: the heading code, then the heading
+  CHECK(b.byteAt(0) == TBK_HEADING && b.byteAt(b.textLen) == -1);
+  int avail = 0;
+  const char *t = b.text(1, 11, &avail);
+  CHECK(t && !strncmp(t, "Chapter One", 11) && avail >= 11);
+  // across a window's edge, and back again
+  const char *far = b.text(9000, 100, &avail);
+  CHECK(far && avail >= 100);
+  char keep[100];
+  memcpy(keep, far, 100);
+  CHECK(b.text(100, 10) && b.text(9000, 100) && !memcmp(b.text(9000, 100), keep, 100));
+  CHECK(b.text(b.textLen - 5, 50, &avail) && avail == 5);
+  // anchors and characters: the em dash is 3 bytes; its middle steps back to its start
+  t = b.text(0, 2000, &avail);
+  const char *dash = strstr(t, "\xE2\x80\x94");
+  CHECK(dash != nullptr);
+  uint32_t dp = dash - t;
+  CHECK(b.charStart(dp + 1) == dp && b.charStart(dp + 2) == dp && b.charStart(dp) == dp);
+  char an[33];
+  b.anchor(1, an);
+  CHECK(strlen(an) == 32 && !strncmp(an, "Chapter One\n", 12));
+  b.anchor(dp - 31, an);   // 31 bytes, then the dash would be cut: it's left out
+  CHECK(strlen(an) == 31);
+  b.anchor(b.textLen - 3, an);
+  CHECK(strlen(an) == 3);
+  // pictures: a tall one, and a wide one with a sideways copy
+  TbkPicture p0, p1;
+  CHECK(b.pictures() == 2 && b.picture(0, p0) && b.picture(1, p1) && !b.picture(2, p0 = p0));
+  CHECK(p0.w == 200 && p0.h == 300 && p0.sideLen == 0);
+  CHECK(p1.w == 240 && p1.h == 135 && p1.sideLen > 0 && p1.sideW == 240 && p1.sideH == 320);
+  std::vector<uint8_t> jpg(p1.len);
+  CHECK(b.readPicture(p1.off, p1.len, jpg.data()) && jpg[0] == 0xFF && jpg[1] == 0xD8);
+  CHECK(b.text(1, 11) && !strncmp(b.text(1, 11), "Chapter One", 11));   // the text still reads after
+  // the cover
+  CHECK(b.hasCover && b.coverW == 120 && b.coverH == 180);
+  std::vector<uint16_t> cov(120 * 180);
+  CHECK(b.readCover(cov.data()) && cov[0] != 0);
+  b.close();
+  CHECK(!b.ok() && !b.text(0, 1));
+  // a damaged copy: opens without the check, fails with it
+  std::error_code ec;
+  std::filesystem::create_directories("book_card/books/lib", ec);
+  std::filesystem::copy_file("tests/sd/books/lib/a0b1c2d3e4f5.tbk", "book_card/books/lib/bad.tbk",
+                             std::filesystem::copy_options::overwrite_existing, ec);
+  FILE *f = fopen("book_card/books/lib/bad.tbk", "r+b");
+  fseek(f, 5000, SEEK_SET); fputc('#', f); fclose(f);
+  emu.sdPath = "book_card";
+  CHECK(b.open("/books/lib/bad.tbk") && !b.open("/books/lib/bad.tbk", true));
+  f = fopen("book_card/books/lib/bad.tbk", "r+b");
+  fputc('X', f); fclose(f);   // not a TBK2 at all
+  CHECK(!b.open("/books/lib/bad.tbk"));
+  // Ber's real books, if a copy is on the emulator's own card (never committed)
+  emu.sdPath = "sdcard";
+  int real = 0, good = 0;
+  for (auto &e : std::filesystem::directory_iterator("sdcard/books/lib", ec)) {
+    if (e.path().extension() != ".tbk") continue;
+    real++;
+    std::string path = "/books/lib/" + e.path().filename().string();
+    if (!b.open(path.c_str(), true)) { printf("book: %s didn't open\n", path.c_str()); continue; }
+    bool ok = b.chapters() >= 1 && b.textLen > 0 && strlen(b.id) == 12;
+    for (int i = 1; i < b.chapters(); i++) ok = ok && b.chapter(i).start >= b.chapter(i - 1).start;
+    for (int i = 0; i < b.pictures(); i++) { TbkPicture pp; ok = ok && b.picture(i, pp) && pp.len > 0; }
+    uint32_t sum = 0;   // read it all, a window at a time
+    for (uint32_t pos = 0; pos < b.textLen; pos += 4000) { const char *q = b.text(pos, 4000); ok = ok && q; if (q) sum += (uint8_t)q[0]; }
+    if (ok) good++; else printf("book: %s looks wrong\n", path.c_str());
+  }
+  if (real) { printf("book: %d of Ber's books read\n", good); CHECK(good == real); }
+}
+
+// The e-reader's fonts (docs/ereader.md §5): tests/sd/books/fonts holds tools/fontgen's 18 px sets
+// (and Atkinson Regular at 14 px).
+static void testFonts() {
+  emu.sdPath = "tests/sd";
+  Tfn f;
+  CHECK(!f.load("/books/fonts/none-r-18.tfn") && !f.ok());
+  CHECK(f.load("/books/fonts/literata-r-18.tfn") && f.px == 18 && f.style == TFN_R);
+  CHECK(f.ascent > 12 && f.descent > 2 && f.line == f.ascent + f.descent);
+  TfnGlyph g;
+  CHECK(f.glyph('A', g) && g.cp == 'A' && g.w > 5 && g.h > 8 && g.y < 0 && g.bits);
+  CHECK(f.glyph(' ', g) && g.cp == ' ' && g.adv16 > 0 && !g.bits);
+  CHECK(f.glyph(0xA0, g) && g.cp == ' ');                         // a no-break space draws as a space
+  CHECK(f.glyph(0x2014, g) && g.cp == 0x2014);                    // the em dash
+  CHECK(f.glyph(0x2010, g) && g.cp == 0x2010);                    // a hyphen it lacks: a stand-in
+  CHECK(f.glyph(0x4E2D, g) && g.cp == '?');                       // not in the set: ?
+  CHECK(f.kern16('A', 'V') < 0 && f.kern16('A', 0x4E2D) == 0);
+  CHECK(f.width16("AV", 2) < f.width16("A", 1) + f.width16("V", 1));
+  // UTF-8: two, three bytes, and a broken one
+  const char *u = "\xC3\xA9\xE2\x80\x9C\xC3x", *p = u, *end = u + strlen(u);
+  CHECK(utf8Next(p, end) == 0xE9 && utf8Next(p, end) == 0x201C && utf8Next(p, end) == '?');
+  CHECK(rgb565Mix(0x0000, 0xFFFF, 0) == 0x0000 && rgb565Mix(0x0000, 0xFFFF, 15) == 0xFFFF);
+  // a set: four styles; bold is wider than regular
+  TfnSet set;
+  CHECK(set.load("atkinson", 18) && set.f[TFN_BI].ok() && set.style(TFN_B).style == TFN_B);
+  CHECK(set.style(TFN_B).width16("Hello", 5) > set.style(TFN_R).width16("Hello", 5));
+  CHECK(!set.load("atkinson", 99) && !set.ok());
+  CHECK(set.load("literata", 18));
+  // drawing: ink where the text is, paper elsewhere
+  Canvas &c = hal_canvas();
+  c.fillScreen(READER_THEMES[THEME_DAY].bg);
+  int end16 = tfnDraw(c, set.style(TFN_R), 10 * 16, 40, "Hello", 5, READER_THEMES[THEME_DAY].text);
+  CHECK(end16 > 40 * 16 && end16 < 80 * 16);
+  int ink = 0;
+  uint16_t *fb = c.getFramebuffer();
+  for (int y = 20; y < 46; y++) for (int x = 8; x < 80; x++) if (fb[y * SCREEN_W + x] != READER_THEMES[THEME_DAY].bg) ink++;
+  CHECK(ink > 60);
+  CHECK(fb[100 * SCREEN_W + 120] == READER_THEMES[THEME_DAY].bg);
+  // the font test screen: each theme, then the sizes and the second face
+  backHome();
+  app_push(scrFontTest);
+  run(50);
+  CHECK(app_top() == scrFontTest);
+  shot("reader-fonts-literata-day");
+  for (int t = 1; t < THEME_PRESETS; t++) {
+    press(BTN_B);
+    char n[64];
+    snprintf(n, sizeof n, "reader-fonts-literata-%d", t);
+    shot(n);
+  }
+  CHECK(hal_canvas().getFramebuffer()[5 * SCREEN_W + 5] == READER_THEMES[THEME_LOW].bg);
+  press(BTN_B);   // back to Day
+  turn(1);
+  shot("reader-fonts-chars");
+  turn(-1);
+  app_inject(EV_LONG_CLICK); run(50);   // Atkinson
+  shot("reader-fonts-atkinson-18");
+  app_inject(EV_CLICK); run(50);        // its next size round: 14 px
+  shot("reader-fonts-atkinson-14");
+  press(BTN_A);
+  CHECK(app_top() != scrFontTest);
+  emu.sdPath = "sdcard";
+}
+
 static void testBgm() {
   std::error_code ec;
   std::filesystem::create_directories("bgm_card/bgm", ec);
@@ -3554,6 +3701,8 @@ int main(int argc, char **argv) {
   testMusic();
   testSounds();
   testBgm();
+  testFonts();
+  testBook();
   testMusicSync();
   testNightlyScreenOff();
   testCheckinScreens();
