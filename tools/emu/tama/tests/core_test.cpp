@@ -32,6 +32,7 @@
 #include "layout.h"
 #include "notes.h"
 #include "dict.h"
+#include "catalog.h"
 #include "reader.h"
 #include "bestiary.h"
 #include "overlay.h"
@@ -2803,9 +2804,11 @@ static void testMyBooks() {
   run(50);
   CHECK(!strcmp(myBooksId(0), A));
   shot("mybooks-finished");
-  // the Borrow row is last
+  // the Borrow row is last: it opens Browse
   turn(5);
   app_inject(EV_CLICK); run(30);
+  CHECK(app_top() == scrBrowse);
+  press(BTN_A);
   CHECK(app_top() == scrMyBooks);
   press(BTN_A);
   CHECK(app_top() != scrMyBooks);
@@ -2814,6 +2817,131 @@ static void testMyBooks() {
   hal_save("bpa0b1c2d3e4f5", "", 0);
   hal_save("bpb1c2d3e4f5a6", "", 0);
   readerBooks().clear();
+  emu.sdPath = "sdcard";
+}
+
+// The library's catalog and Browse (docs/ereader.md §3, §7.1); tests/sd/books/catalog.tsv is make_catalog.py's
+static void slowTurn(int n) { for (int i = 0; i < (n < 0 ? -n : n); i++) { turn(n < 0 ? -1 : 1); run(100); } }
+
+static void testBrowse() {
+  emu.sdPath = "tests/sd";
+  Catalog c;
+  CHECK(!c.load("/books/none.tsv") && c.count() == 0);
+  CHECK(c.load() && c.count() == 14);
+  auto id = [&](const std::vector<int> &l, int i) { return std::string(c.book(l[i]).id); };
+  const std::vector<int> &t = c.list(CAT_TITLE);
+  CHECK(id(t, 0) == "c0ffee000001" && id(t, 1) == "c0ffee000002" && id(t, 12) == "c0ffee00000d");   // 1999, Apple, ..., Zebra
+  CHECK(!strcmp(c.book(t[1]).titleKey, "Apple a Day"));
+  std::vector<int> a = c.list(CAT_AUTHOR);
+  CHECK(id(a, 0) == "c0ffee000005" && id(a, 1) == "c0ffee00000a" && id(a, 3) == "c0ffee000002");    // Albers, Diver, .., Lee
+  CHECK(!strcmp(c.book(a[0]).authorKey, "albers") && !strcmp(c.book(a[3]).authorKey, "lee"));
+  CHECK(id(a, 8) == "c0ffee000003" && id(a, 9) == "c0ffee000004");                                 // Quill, by title
+  std::vector<int> nw = c.list(CAT_NEWEST);
+  CHECK(id(nw, 0) == "c0ffee000004" && id(nw, 1) == "a0b1c2d3e4f5" && id(nw, 13) == "c0ffee000005");
+  std::vector<int> f = c.list(CAT_TITLE, "lOvE");
+  CHECK(f.size() == 2 && id(f, 0) == "c0ffee000008" && id(f, 1) == "c0ffee00000a");   // a title, and an author
+  CHECK(c.list(CAT_TITLE, "zzz").empty() && c.list(CAT_TITLE, "").size() == 14);
+  CHECK(c.letterAt(t, CAT_TITLE, 'B') == 2 && c.letterAt(t, CAT_TITLE, '#') == 0 && c.letterAt(t, CAT_TITLE, 'Y') == 12);
+  CHECK(c.letterAt(a, CAT_AUTHOR, 'L') == 3);
+  CHECK(c.find("c0ffee000007") >= 0 && c.find("ffffffffffff") == -1);
+  char tm[16];
+  catReadingTime(2414, tm, sizeof tm);
+  CHECK(!strcmp(tm, "~10 min"));
+  catReadingTime(120000, tm, sizeof tm);
+  CHECK(!strcmp(tm, "~8 h"));
+  c.clear();
+
+  // the screen, from My Books' last row
+  backHome();
+  myBooksOpen();
+  run(50);
+  slowTurn(1);                      // + Borrow a book (one book on the card)
+  app_inject(EV_CLICK); run(50);
+  CHECK(app_top() == scrBrowse && !strcmp(browseMode(), "list") && browseShown() == 14 && browseSelected() == -1);
+  slowTurn(1);
+  CHECK(browseSelected() == 0);
+  shot("browse");
+  // sorting
+  press(BTN_B);
+  CHECK(browseOrder() == CAT_AUTHOR && !strcmp(browseShownId(0), "c0ffee000005"));
+  shot("browse-author");
+  press(BTN_B);
+  CHECK(browseOrder() == CAT_NEWEST && !strcmp(browseShownId(0), "c0ffee000004"));
+  app_inject(EV_LONG_CLICK); run(30);
+  CHECK(!strcmp(browseMode(), "list"));   // no letters in Newest
+  press(BTN_B);
+  CHECK(browseOrder() == CAT_TITLE);
+  // a letter: H
+  app_inject(EV_LONG_CLICK); run(30);
+  CHECK(!strcmp(browseMode(), "letter"));
+  slowTurn(8);
+  shot("browse-letter");
+  app_inject(EV_CLICK); run(30);
+  CHECK(browseSelected() == 7 && !strcmp(browseShownId(7), "c0ffee000009"));   // Harbour Lights
+  // fast turns go faster
+  turn(1); run(10); turn(1); run(10); turn(1); run(10); turn(1); run(10);
+  CHECK(browseSelected() > 11);
+  // search: L O V E
+  slowTurn(-30);
+  CHECK(browseSelected() == -1);
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(browseMode(), "search"));
+  slowTurn(11); app_inject(EV_CLICK); run(30);
+  slowTurn(3); app_inject(EV_CLICK); run(30);
+  slowTurn(7); app_inject(EV_CLICK); run(30);
+  slowTurn(-17); app_inject(EV_CLICK); run(30);
+  CHECK(browseShown() == 2);
+  shot("browse-search");
+  press(BTN_A);                     // takes the E back
+  CHECK(browseShown() == 2 && !strcmp(browseMode(), "search"));
+  slowTurn(0); app_inject(EV_CLICK); run(30);
+  app_inject(EV_LONG_CLICK); run(30);
+  CHECK(!strcmp(browseMode(), "list") && browseSelected() == 0 && !strcmp(browseShownId(0), "c0ffee000008"));
+  // its details, then the next
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(browseMode(), "detail"));
+  shot("browse-detail");
+  slowTurn(1);
+  CHECK(browseSelected() == 1);
+  app_inject(EV_CLICK); run(30);    // Borrow: not yet
+  CHECK(app_top() == scrBrowse);
+  press(BTN_A);
+  press(BTN_A);                     // clears the search
+  CHECK(browseShown() == 14 && app_top() == scrBrowse);
+  // a book on the Tama: Read opens it
+  slowTurn(11);
+  CHECK(!strcmp(browseShownId(browseSelected()), "a0b1c2d3e4f5"));
+  shot("browse-ontama");
+  app_inject(EV_CLICK); run(30);
+  shot("browse-detail-ontama");
+  app_inject(EV_CLICK); run(50);
+  CHECK(app_top() == scrReader);
+  zoom(-1);
+  CHECK(app_top() == scrBrowse);
+  press(BTN_A); press(BTN_A);
+  CHECK(app_top() == scrMyBooks);
+  press(BTN_A);
+  // a subtitle and a series on the details page
+  browseOpen();
+  run(30);
+  slowTurn(3);                      // Bramble Hollow
+  app_inject(EV_CLICK); run(30);
+  shot("browse-detail-series");
+  slowTurn(-1);                     // An Apple a Day
+  shot("browse-detail-subtitle");
+  press(BTN_A); press(BTN_A);
+  // no catalog
+  std::filesystem::rename("tests/sd/books/catalog.tsv", "tests/sd/books/catalog.tsv.away");
+  browseOpen();
+  run(30);
+  shot("browse-none");
+  CHECK(app_top() == scrBrowse);
+  press(BTN_A);
+  CHECK(app_top() != scrBrowse);
+  std::filesystem::rename("tests/sd/books/catalog.tsv.away", "tests/sd/books/catalog.tsv");
+  std::filesystem::remove("tests/sd/books/state.json");
+  hal_save("bpa0b1c2d3e4f5", "", 0);
+  backHome();
   emu.sdPath = "sdcard";
 }
 
@@ -4300,6 +4428,7 @@ int main(int argc, char **argv) {
   testReaderMenu();
   testReaderWords();
   testMyBooks();
+  testBrowse();
   testMusicSync();
   testNightlyScreenOff();
   testCheckinScreens();

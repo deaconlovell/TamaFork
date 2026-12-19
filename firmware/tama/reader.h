@@ -52,6 +52,12 @@ extern uint8_t readerMaxBooks;              // 1-10
 std::vector<BookState> &readerBooks();
 BookState *readerBook(const char *id, bool create);
 void myBooksOpen();                         // Library > Books
+void browseOpen();                          // My Books > Borrow a book: the catalog (docs/ereader.md §7.1)
+int browseShown();                          // (tests) the books listed, after any search
+const char *browseShownId(int i);
+int browseSelected();                       // -1: the Search row
+const char *browseMode();                   // "list", "letter", "search", "detail"
+int browseOrder();                          // CatOrder
 int myBooksCount();                         // (tests) the books listed
 const char *myBooksId(int i);
 int myBooksPercent(int i);

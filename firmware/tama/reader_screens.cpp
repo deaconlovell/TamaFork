@@ -14,6 +14,7 @@
 #include "layout.h"
 #include "notes.h"
 #include "dict.h"
+#include "readerui.h"
 #include "reader.h"
 #include "screens.h"
 #include "tfn.h"
@@ -1360,7 +1361,7 @@ class MyBooksScreen : public Screen {
     if (e == EV_CCW) { if (sel > 0) sel--; return true; }
     if (e == EV_A || e == EV_ZOOM_OUT) { app_pop(); return true; }
     if (e == EV_CLICK) {
-      if (sel == (int)shelf.size()) say("Borrowing comes next");
+      if (sel == (int)shelf.size()) browseOpen();
       else if (!readerOpen(shelf[sel].id)) say("This book couldn't be opened");
       return true;
     }
@@ -1441,7 +1442,8 @@ class MyBooksScreen : public Screen {
         if (!bk.open(path)) continue;
         snprintf(b.title, sizeof b.title, "%s", bk.title[0] ? bk.title : b.id);
         snprintf(b.author, sizeof b.author, "%s", bk.author);
-        if (bk.hasCover && bk.coverW && bk.coverH && (uint32_t)bk.coverW * bk.coverH <= 400 * 600) {
+        if (uiLoadThumb(b.id, b.thumb)) { b.tw = 60; b.th = 90; }   // the server's thumbnail
+        else if (bk.hasCover && bk.coverW && bk.coverH && (uint32_t)bk.coverW * bk.coverH <= 400 * 600) {
           uint16_t *px = (uint16_t *)malloc(2 * bk.coverW * bk.coverH);
           if (px && bk.readCover(px)) shrinkCover(px, bk.coverW, bk.coverH, 60, 90, b);
           free(px);

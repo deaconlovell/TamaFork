@@ -20,7 +20,7 @@ extern Screen *scrLibrary, *scrFocus;
 extern Screen *scrMusic, *scrNowPlaying;   // Library > Music (spec 20.3)
 extern Screen *scrMusicSync;               // Settings > Wi-Fi > Music sync (spec 20.4)
 extern Screen *scrBestiary;    // Library > Bestiary: every pet so far (spec 19)
-extern Screen *scrMyBooks;     // Library > Books: the books on the Tama (docs/ereader.md §7)
+extern Screen *scrMyBooks, *scrBrowse;     // Library > Books: the books on the Tama (docs/ereader.md §7)
 extern Screen *scrReader;      // reading a book (docs/ereader.md §6): readerOpen() opens one
 extern Screen *scrFontTest;    // the e-reader's fonts, every size, style and theme (docs/ereader.md)
 extern Screen *scrFarewell;    // a pet that moved out says goodbye (spec 11.6)                     // the focus timer

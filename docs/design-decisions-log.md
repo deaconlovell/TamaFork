@@ -204,3 +204,20 @@ closes; the page on screen is still saved in NVS at every turn, so a sudden powe
 board has no NVS copy (a new board, the same card) the file says where to open. A book counts as finished when its
 end card shows. Serial `books` opens My Books.
 
+120. **Browse, the library's catalog** (docs/ereader.md §7.1, build step 8). My Books' "+ Borrow a book" opens it.
+`/books/catalog.tsv` is read whole into memory (364 books is 28 KB) and indexed three ways: **Title** (ignoring
+The / A / An), **Author** (by the first author's surname, whether written "Lipsky, David" or "Ezra Klein, Derek
+Thompson") and **Newest**; B cycles them. Three books to a screen, each with its 60 x 90 cover from
+`/books/thumbs/<id>.565` (or a coloured stand-in with the title on it), up to two lines of title, the author, and
+the reading time at 250 words a minute ("~6 h", or minutes for short ones). Books already on the Tama get an
+"On Tama" strip across the cover. A run of fast turns moves four at a time. Long click jumps to a letter (# for
+digits and accented letters) in Title or Author order. The Search row at the top spells with a letter wheel (A-Z,
+0-9, space, apostrophe; click adds, A deletes, hold or B finishes), matching any part of a title or author in any
+case, and the list narrows as each letter goes in; A in the list clears the search. Click opens a book's details:
+a 90 x 135 cover, title, author, subtitle (italic), series and number, reading time, words and size, the date it
+was added, and a button: **Read** for a book already on the Tama, **Borrow** otherwise (borrowing is step 9).
+Turning on the details page goes to the next or previous book. Without a catalog on the card, a note says it comes
+with the next sync. `sd_upload.py --catalog DIR` copies a catalog and its covers over USB until then. The new
+helpers in `readerui.cpp` (cut text, wrapped titles, covers and stand-ins, toasts) are shared with My Books, which
+now uses the server's thumbnail when there is one.
+
