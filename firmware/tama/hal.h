@@ -68,6 +68,10 @@ int hal_http_get(const char *url, char *buf, size_t cap, uint32_t timeoutMs = 80
 bool hal_http_open(const char *url, uint32_t from, int &status, int32_t &length, uint32_t timeoutMs = 10000);
 int hal_http_read(void *buf, int n, uint32_t timeoutMs = 10000);   // bytes; 0 = the end, -1 = it broke off
 void hal_http_close();
+// A POST of a JSON body over the connection (the library's API, docs/ereader.md §9): the reply's body into
+// buf (cut to cap-1 bytes, ended with 0). Returns the HTTP status (200, 400, 401...), or -1 if it couldn't
+// connect. token: sent as X-Tama-Token when not empty.
+int hal_http_post(const char *url, const char *json, const char *token, char *buf, size_t cap, uint32_t timeoutMs = 15000);
 // The time from the internet (SNTP), as seconds since 2000-01-01 00:00 UTC; false if none came.
 bool hal_ntp_utc(int64_t &secs2000, uint32_t timeoutMs = 6000);
 

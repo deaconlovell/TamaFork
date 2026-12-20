@@ -13,6 +13,8 @@
 #include <ESP_I2S.h>
 #include <stdarg.h>
 #include "esp_sleep.h"
+#include "esp_heap_caps.h"
+#include "freertos/idf_additions.h"
 #include "driver/gpio.h"
 #include "soc/gpio_reg.h"
 #include "hal.h"
@@ -335,8 +337,19 @@ static void audioLoop(void *) {
 void hal_audio_begin(AudioFill fill) {
   audioFill = fill;
   audioWanted = true;
-  // minimp3 keeps about 16 KB of scratch on the stack
-  if (!audioTask) xTaskCreatePinnedToCore(audioLoop, "audio", 32768, nullptr, 3, &audioTask, 0);
+  // minimp3 keeps about 16 KB of scratch on the stack. The stack goes in PSRAM: internal RAM is short and
+  // Wi-Fi needs it (decision 121). Internal RAM only if PSRAM can't have it; no sound rather than a crash.
+  if (!audioTask) {
+    if (xTaskCreatePinnedToCoreWithCaps(audioLoop, "audio", 32768, nullptr, 3, &audioTask, 0,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) audioTask = nullptr;
+    if (!audioTask && xTaskCreatePinnedToCore(audioLoop, "audio", 32768, nullptr, 3, &audioTask, 0) != pdPASS) audioTask = nullptr;
+    if (!audioTask) {
+      Serial.printf("[audio] no room for the sound task (internal RAM: %u free, %u in one piece)\n",
+                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+      audioWanted = false;
+      return;
+    }
+  }
   xTaskNotifyGive(audioTask);
 }
 void hal_audio_end() { audioWanted = false; }
@@ -547,6 +560,34 @@ int hal_http_read(void *buf, int n, uint32_t timeoutMs) {
 void hal_http_close() {
   if (dl) { dl->end(); delete dl; dl = nullptr; }
   if (dlNet) { delete dlNet; dlNet = nullptr; }
+}
+int hal_http_post(const char *url, const char *json, const char *token, char *buf, size_t cap, uint32_t timeoutMs) {
+  if (!cap) return -1;
+  buf[0] = 0;
+  if (WiFi.status() != WL_CONNECTED) return -1;
+  WiFiClient plain;   // the library is on the home network: plain http
+  HTTPClient http;
+  http.setTimeout(timeoutMs);
+  http.setConnectTimeout(timeoutMs);
+  if (!http.begin(plain, url)) return -1;
+  http.addHeader("Content-Type", "application/json");
+  if (token && *token) http.addHeader("X-Tama-Token", token);
+  int code = http.POST((uint8_t *)json, strlen(json));
+  if (code <= 0) { http.end(); return -1; }
+  WiFiClient *st = http.getStreamPtr();
+  size_t got = 0;
+  int left = http.getSize();
+  uint32_t t0 = millis();
+  while (got < cap - 1 && (left < 0 || got < (size_t)left) && millis() - t0 < timeoutMs) {
+    int a = st->available();
+    if (a <= 0) { if (!http.connected()) break; delay(5); continue; }
+    int r = st->readBytes(buf + got, a < (int)(cap - 1 - got) ? a : (int)(cap - 1 - got));
+    if (r <= 0) break;
+    got += r;
+  }
+  buf[got] = 0;
+  http.end();
+  return code;
 }
 bool hal_ntp_utc(int64_t &secs, uint32_t timeoutMs) {
   if (WiFi.status() != WL_CONNECTED) return false;

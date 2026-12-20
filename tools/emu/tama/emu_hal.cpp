@@ -439,6 +439,18 @@ void hal_http_close() {
   if (dlFile) fclose(dlFile);
   dlFile = nullptr;
 }
+int hal_http_post(const char *url, const char *json, const char *, char *buf, size_t cap, uint32_t) {
+  if (!cap) return -1;
+  buf[0] = 0;
+  emu.postLog.push_back(std::string(url) + " " + json);
+  if (emu.wifiJoined.empty() || !emu.httpPost) return -1;
+  std::string reply;
+  int code = emu.httpPost(url, json, reply);
+  size_t n = reply.size() < cap - 1 ? reply.size() : cap - 1;
+  memcpy(buf, reply.data(), n);
+  buf[n] = 0;
+  return code;
+}
 bool hal_ntp_utc(int64_t &secs, uint32_t) {
   if (emu.wifiJoined.empty() || emu.ntpUtc == 0) return false;
   if (emu.ntpUtc > 0) { secs = emu.ntpUtc; return true; }

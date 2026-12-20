@@ -33,6 +33,7 @@
 #include "notes.h"
 #include "dict.h"
 #include "catalog.h"
+#include "library.h"
 #include "reader.h"
 #include "bestiary.h"
 #include "overlay.h"
@@ -2903,8 +2904,6 @@ static void testBrowse() {
   shot("browse-detail");
   slowTurn(1);
   CHECK(browseSelected() == 1);
-  app_inject(EV_CLICK); run(30);    // Borrow: not yet
-  CHECK(app_top() == scrBrowse);
   press(BTN_A);
   press(BTN_A);                     // clears the search
   CHECK(browseShown() == 14 && app_top() == scrBrowse);
@@ -2941,6 +2940,209 @@ static void testBrowse() {
   std::filesystem::rename("tests/sd/books/catalog.tsv.away", "tests/sd/books/catalog.tsv");
   std::filesystem::remove("tests/sd/books/state.json");
   hal_save("bpa0b1c2d3e4f5", "", 0);
+  backHome();
+  emu.sdPath = "sdcard";
+}
+
+// Borrowing, trading and returning (docs/ereader.md §7.2, §9), against a pretend library: its API answers
+// through emu.httpPost and its book files come from tests/srv/ (the pretend music server's way)
+static std::string fileText(const char *p) {
+  FILE *f = fopen(p, "rb");
+  if (!f) return "";
+  std::string s;
+  char b[4096];
+  for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) s.append(b, n);
+  fclose(f);
+  return s;
+}
+static uint32_t fileCrc(const char *p) {
+  std::string s = fileText(p);
+  return musicCrc32(0, s.data(), s.size());
+}
+static void waitTask() { for (int i = 0; i < 200 && libTaskShowing() && !strcmp(libTaskOutcome(), "working"); i++) run(50); }
+
+static void testBorrow() {
+  emu.sdPath = "tests/sd";
+  namespace fs = std::filesystem;
+  const char *SRV = "http://10.0.0.2:8484/";
+  fs::copy_file("tests/sd/books/lib/a0b1c2d3e4f5.tbk", "tests/a0b1c2d3e4f5.tbk.keep", fs::copy_options::overwrite_existing);   // in case
+  fs::create_directories("tests/srv/books/tbk");
+  for (const char *id : {"c0ffee000003", "c0ffee000009", "c0ffee00000b"})
+    fs::copy_file("tests/sd/books/lib/a0b1c2d3e4f5.tbk", std::string("tests/srv/books/tbk/") + id + ".tbk", fs::copy_options::overwrite_existing);
+  uint32_t crc = fileCrc("tests/srv/books/tbk/c0ffee000003.tbk");
+  uint32_t size = fs::file_size("tests/srv/books/tbk/c0ffee000003.tbk");
+  emu.serveUrl = SRV;
+  emu.serveDir = "tests/srv";
+  musicSyncSetUrl(SRV);
+  netSetWifi("Ber's Wi-Fi", "tama1234");
+  std::vector<std::string> returns;
+  emu.httpPost = [&](const std::string &url, const std::string &body, std::string &reply) {
+    if (url.find("/api/tama/books/return") != std::string::npos) { returns.push_back(body); reply = "{\"ok\": true}"; return 200; }
+    if (url.find("/api/tama/books/checkout") == std::string::npos) return 404;
+    for (const char *id : {"c0ffee000003", "c0ffee000009"})
+      if (body.find(std::string("\"id\":\"") + id + "\"") != std::string::npos) {
+        char r[700];
+        snprintf(r, sizeof r, "{\"ok\": true, \"url\": \"books/tbk/%s.tbk\", \"size\": %u, \"crc32\": \"%08x\", \"position\": %d, "
+                 "\"title\": \"%s\", \"author\": \"Ada Quill\", \"highlights\": [{\"start\": 700, \"end\": 720, \"text\": \"a \\\"quoted\\\" bit\", "
+                 "\"created\": \"2026-12-01 10:00:00\"}], \"bookmarks\": [{\"pos\": 900, \"anchor\": \"x\", \"label\": \"\", \"created\": \"2026-12-02 09:00:00\"}]}",
+                 id, (unsigned)size, (unsigned)crc, id[11] == '3' ? 5000 : 0, id[11] == '3' ? "Bramble Hollow" : "Harbour Lights");
+        reply = r;
+        return 200;
+      }
+    if (body.find("c0ffee00000b") != std::string::npos) {   // the file the library has is damaged
+      char r[300];
+      snprintf(r, sizeof r, "{\"ok\": true, \"url\": \"books/tbk/c0ffee00000b.tbk\", \"size\": %u, \"crc32\": \"deadbeef\", \"position\": 0}", (unsigned)size);
+      reply = r;
+      return 200;
+    }
+    reply = "{\"error\": \"That book isn't in the library anymore\"}";
+    return 400;
+  };
+  hal_save("rdprefs", "", 0);
+  fs::remove("tests/sd/books/state.json");
+  readerPrefs = ReaderPrefs();
+  readerPrefsLoad();
+  emu.postLog.clear();
+
+  // borrowing Bramble Hollow (room for it)
+  backHome();
+  myBooksOpen();
+  run(30);
+  browseOpen();
+  run(30);
+  slowTurn(3);
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(browseShownId(browseSelected()), "c0ffee000003") && !strcmp(browseMode(), "detail"));
+  app_inject(EV_CLICK); run(30);
+  CHECK(libTaskShowing());
+  waitTask();
+  CHECK(!strcmp(libTaskOutcome(), "done"));
+  shot("borrow-done");
+  CHECK(emu.wifiJoined.empty() && !emu.wifiOn);   // Wi-Fi off again
+  CHECK(emu.postLog.size() == 1 && emu.postLog[0].find("checkout {\"device\":\"tama\",\"id\":\"c0ffee000003\",\"have\":[\"a0b1c2d3e4f5\"]}") != std::string::npos);
+  CHECK(fs::file_size("tests/sd/books/lib/c0ffee000003.tbk") == size && !fs::exists("tests/sd/books/lib/c0ffee000003.tbk.part"));
+  BookNotes nt;
+  CHECK(nt.load("c0ffee000003") && nt.highlights.size() == 1 && nt.highlights[0].text == "a \"quoted\" bit" && nt.marks.size() == 1);
+  run(1600);                        // then it opens where Ber left off
+  CHECK(app_top() == scrReader && readerPage().start <= 5000 && readerPage().end > 5000);
+  shot("borrow-opened");
+  zoom(-1);
+  CHECK(app_top() == scrBrowse);
+  run(50);
+  CHECK(!strcmp(browseMode(), "detail"));
+  shot("borrow-ontama");            // the button says Read now
+
+  // refused, and damaged
+  press(BTN_A);
+  slowTurn(7);                      // Quiet Rooms
+  CHECK(!strcmp(browseShownId(browseSelected()), "c0ffee00000b"));
+  app_inject(EV_CLICK); run(30);
+  app_inject(EV_CLICK); run(30);
+  waitTask();
+  CHECK(!strcmp(libTaskOutcome(), "failed") && strstr(libTaskMessage(), "damaged"));
+  CHECK(!fs::exists("tests/sd/books/lib/c0ffee00000b.tbk") && !fs::exists("tests/sd/books/lib/c0ffee00000b.tbk.part"));
+  shot("borrow-damaged");
+  app_inject(EV_CLICK); run(30);
+  CHECK(app_top() == scrBrowse);
+  slowTurn(1);                      // The Test Book: on the Tama
+  slowTurn(1);                      // Under the Willow: not in the pretend library
+  app_inject(EV_CLICK); run(30);
+  waitTask();
+  CHECK(!strcmp(libTaskOutcome(), "failed") && !strcmp(libTaskMessage(), "That book isn't in the library anymore"));
+  app_inject(EV_CLICK); run(30);
+  // no Wi-Fi
+  netSetWifi("Ber's Wi-Fi", "wrong");
+  app_inject(EV_CLICK); run(30);
+  waitTask();
+  CHECK(!strcmp(libTaskOutcome(), "failed") && strstr(libTaskMessage(), "Wi-Fi"));
+  app_inject(EV_CLICK); run(30);
+  netSetWifi("Ber's Wi-Fi", "tama1234");
+  // a low battery
+  emu.batteryPct = 9;
+  app_inject(EV_CLICK); run(30);
+  waitTask();
+  CHECK(!strcmp(libTaskOutcome(), "failed") && strstr(libTaskMessage(), "battery"));
+  shot("borrow-battery");
+  app_inject(EV_CLICK); run(30);
+  emu.batteryPct = 87;
+
+  // full (2 of 2): trading Bramble Hollow in for Harbour Lights
+  readerMaxBooks = 2;
+  readerPrefsSave();
+  slowTurn(-4);                     // Harbour Lights
+  CHECK(!strcmp(browseShownId(browseSelected()), "c0ffee000009"));
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(browseMode(), "trade") && browseTradeChoices() == 2);
+  slowTurn(1);
+  shot("borrow-trade");
+  app_inject(EV_CLICK); run(30);
+  CHECK(!strcmp(browseMode(), "confirm"));   // it's started: ask
+  shot("borrow-trade-ask");
+  press(BTN_A);
+  CHECK(!strcmp(browseMode(), "trade"));
+  app_inject(EV_CLICK); run(30);
+  app_inject(EV_CLICK); run(30);
+  waitTask();
+  CHECK(!strcmp(libTaskOutcome(), "done"));
+  CHECK(returns.size() == 1 && returns[0].find("\"id\":\"c0ffee000003\",\"position\":") != std::string::npos);
+  CHECK(returns.size() == 1 && returns[0].find("a \\\"quoted\\\" bit") != std::string::npos && returns[0].find("\"pos\": 900") != std::string::npos);
+  CHECK(!fs::exists("tests/sd/books/lib/c0ffee000003.tbk") && !fs::exists("tests/sd/books/lib/c0ffee000003.notes.json"));
+  CHECK(fs::exists("tests/sd/books/lib/c0ffee000009.tbk") && readerSavedPos("c0ffee000003") == 0);
+  readerPrefsLoad();
+  CHECK(!readerBook("c0ffee000003", false) && readerBook("c0ffee000009", false));
+  run(1600);
+  CHECK(app_top() == scrReader);
+  zoom(-1);
+  // over the max (it was lowered): no trade
+  readerMaxBooks = 1;
+  readerPrefsSave();
+  press(BTN_A);
+  slowTurn(1);
+  app_inject(EV_CLICK); run(30);
+  app_inject(EV_CLICK); run(30);
+  CHECK(!libTaskShowing() && !strcmp(browseMode(), "detail"));
+  readerMaxBooks = 3;
+  readerPrefsSave();
+  press(BTN_A); press(BTN_A);
+
+  // returning from My Books: long click, then yes
+  CHECK(app_top() == scrMyBooks);
+  run(50);
+  CHECK(myBooksCount() == 2 && !strcmp(myBooksId(0), "c0ffee000009"));
+  app_inject(EV_LONG_CLICK); run(30);
+  shot("mybooks-return-ask");
+  press(BTN_A);                     // no
+  CHECK(app_top() == scrMyBooks && myBooksCount() == 2);
+  app_inject(EV_LONG_CLICK); run(30);
+  app_inject(EV_CLICK); run(30);
+  waitTask();
+  CHECK(!strcmp(libTaskOutcome(), "done") && returns.size() == 2);
+  shot("mybooks-returned");
+  app_inject(EV_CLICK); run(30);
+  run(50);
+  CHECK(app_top() == scrMyBooks && myBooksCount() == 1 && !fs::exists("tests/sd/books/lib/c0ffee000009.tbk"));
+  // the server can't be reached: nothing changes
+  emu.httpPost = nullptr;
+  app_inject(EV_LONG_CLICK); run(30);
+  app_inject(EV_CLICK); run(30);
+  waitTask();
+  CHECK(!strcmp(libTaskOutcome(), "failed") && strstr(libTaskMessage(), "Couldn't reach the library"));
+  CHECK(fs::exists("tests/sd/books/lib/a0b1c2d3e4f5.tbk"));
+  app_inject(EV_CLICK); run(30);
+  press(BTN_A);
+
+  // cleaning up
+  fs::copy_file("tests/a0b1c2d3e4f5.tbk.keep", "tests/sd/books/lib/a0b1c2d3e4f5.tbk", fs::copy_options::overwrite_existing);
+  fs::remove("tests/a0b1c2d3e4f5.tbk.keep");
+  emu.serveUrl.clear();
+  fs::remove_all("tests/srv");
+  for (const char *id : {"c0ffee000003", "c0ffee000009", "c0ffee00000b"}) {
+    for (const char *ext : {".tbk", ".tbk.part", ".notes.json"}) fs::remove(std::string("tests/sd/books/lib/") + id + ext);
+    hal_save((std::string("bp") + id).c_str(), "", 0);
+  }
+  fs::remove("tests/sd/books/state.json");
+  hal_save("bpa0b1c2d3e4f5", "", 0);
+  netForget();
   backHome();
   emu.sdPath = "sdcard";
 }
@@ -4429,6 +4631,7 @@ int main(int argc, char **argv) {
   testReaderWords();
   testMyBooks();
   testBrowse();
+  testBorrow();
   testMusicSync();
   testNightlyScreenOff();
   testCheckinScreens();

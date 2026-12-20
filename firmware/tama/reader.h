@@ -51,6 +51,16 @@ struct BookState {
 extern uint8_t readerMaxBooks;              // 1-10
 std::vector<BookState> &readerBooks();
 BookState *readerBook(const char *id, bool create);
+// A book's progress, for returning it: the page it's on, its anchor, %, finished
+void readerProgress(const char *id, uint32_t &pos, char anchor[33], int &percent, bool &finished);
+void readerSetPosition(const char *id, uint32_t pos);   // a borrowed book opens here
+void readerForget(const char *id);                      // a returned book: its saved page and state go
+// Borrowing (borrow.cpp): a screen that returns returnId (if any), then borrows borrowId (if any), then opens it
+void libTaskStart(const char *borrowId, const char *borrowTitle, const char *returnId, const char *returnTitle);
+const char *libTaskOutcome();               // (tests) "working", "done", "failed"
+const char *libTaskMessage();
+bool libTaskShowing();
+extern uint32_t libChanges;                 // goes up when a book comes or goes
 void myBooksOpen();                         // Library > Books
 void browseOpen();                          // My Books > Borrow a book: the catalog (docs/ereader.md §7.1)
 int browseShown();                          // (tests) the books listed, after any search
@@ -58,6 +68,7 @@ const char *browseShownId(int i);
 int browseSelected();                       // -1: the Search row
 const char *browseMode();                   // "list", "letter", "search", "detail"
 int browseOrder();                          // CatOrder
+int browseTradeChoices();                   // (tests) the books offered for a trade
 int myBooksCount();                         // (tests) the books listed
 const char *myBooksId(int i);
 int myBooksPercent(int i);

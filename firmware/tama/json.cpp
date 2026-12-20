@@ -61,6 +61,8 @@ const char *jsonAt(const char *p, int i) {
   return p;
 }
 
+const char *jsonEnd(const char *v) { return v ? skip(v) : nullptr; }
+
 const char *jsonNext(const char *el) {
   const char *p = ws(skip(el));
   if (!p || *p != ',') return nullptr;

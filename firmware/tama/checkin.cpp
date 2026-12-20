@@ -244,7 +244,7 @@ static bool learn(const int *v, int n, int &avg, int &spread) {
 // a bad day of cramps can say something a mild one doesn't
 static const int SIG = CK_ITEM_COUNT + 5 + 1 + CK_ITEM_COUNT;
 static const int KB = 46;                         // days before the next period, 1..45 (0 unused)
-static uint16_t sigHit[SIG][KB], sigAll[SIG];      // days a signal was seen, by days-before; in all
+static uint16_t (*sigHit)[KB] = nullptr, sigAll[SIG];   // sigHit (28 KB, made when first needed, so in PSRAM): days a signal was seen, by days-before; in all
 static uint16_t dayObs[KB], dayAll;                // check-ins by days-before; in all
 static float belief[CYCLE_H + 1];
 static bool beliefOk = false;
@@ -259,7 +259,8 @@ static bool signalOn(const CheckIn &c, const CheckInMore &m, int f) {
   return d && ckStrong(it, d->sev);
 }
 static void learnSignals() {
-  memset(sigHit, 0, sizeof sigHit);
+  if (!sigHit) sigHit = new uint16_t[SIG][KB];
+  memset(sigHit, 0, sizeof(uint16_t) * SIG * KB);
   memset(sigAll, 0, sizeof sigAll);
   memset(dayObs, 0, sizeof dayObs);
   dayAll = 0;

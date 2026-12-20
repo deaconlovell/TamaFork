@@ -4,6 +4,7 @@
 #include <string>
 #include <map>
 #include <vector>
+#include <functional>
 
 struct EmuState {
   int clicks = 0;               // knob clicks waiting to be read (+ = clockwise)
@@ -33,6 +34,9 @@ struct EmuState {
        "{\"latitude\":45.52,\"current\":{\"time\":\"2026-12-10T12:00\",\"temperature_2m\":47.3,\"weather_code\":61,\"is_day\":1},"
        "\"daily\":{\"sunrise\":[\"2026-12-10T07:43\"],\"sunset\":[\"2026-12-10T16:28\"]}}"}};
   std::vector<std::string> httpLog;   // tests: every URL asked for
+  // tests: a pretend server's POSTs (url, body, reply) -> HTTP status; none: they can't connect
+  std::function<int(const std::string &, const std::string &, std::string &)> httpPost;
+  std::vector<std::string> postLog;   // tests: "url body" of each POST
   // A pretend music server: URLs under serveUrl are files under serveDir (downloads, spec 20.4)
   std::string serveUrl, serveDir;
   std::string httpCutUrl;             // tests: the next download whose URL ends like this breaks off...

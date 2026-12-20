@@ -221,3 +221,24 @@ with the next sync. `sd_upload.py --catalog DIR` copies a catalog and its covers
 helpers in `readerui.cpp` (cut text, wrapped titles, covers and stand-ins, toasts) are shared with My Books, which
 now uses the server's thumbnail when there is one.
 
+121. **Borrowing, trading and returning** (docs/ereader.md §7.2, §9, build step 9). Borrow on a book's details page
+(or long click > yes on a book in My Books, to return it) opens a screen that does the work: Wi-Fi on, the call,
+Wi-Fi off. **Borrow** POSTs `checkout` with `have` (the ids on the card), downloads the file it names to
+`<id>.tbk.part` with a progress bar (hold A to stop; a part left over is resumed with a Range request next time),
+checks its size and the CRC32 of the whole file, renames it, writes the highlights and bookmarks the server sent to
+the notes file, sets the saved page to the server's position, shows "Borrowed!" and opens the book there.
+**Full** (as many books as the maximum): "The Tama is full. Trade which book?" lists them with their progress; an
+unfinished one asks "You're 42% through X. Return it?" first; then that book is returned and the new one borrowed in
+one go. **Over** the maximum (it was lowered): "Return a book first", nothing is returned on its own.
+**Return** POSTs `return` with the page, its anchor, %, finished, and the notes file's highlights and bookmarks
+whole; only after the server's ok are the `.tbk`, its notes, the saved page and its state.json entry deleted.
+Refusals show the server's own words; no server: "Couldn't reach the library. Try again when you're home."; a bad
+CRC deletes the part ("The book came damaged. Try again."). Borrowing refuses below 15% battery unless charging (the
+doc's [TBD] figure). No token is sent (none on the home network); `hal_http_post` takes one for later. Tested
+against a pretend library in the emulator (`emu.httpPost`); `libChanges` tells the lists on screen to look again.
+
+On the board this step tipped internal RAM over: the sound task's 32 KB stack no longer fit, `xTaskNotifyGive` got a
+null task and the board restarted a second after every boot. The sound task's stack now lives in PSRAM (internal RAM
+only if PSRAM can't have it, and no sound, not a crash, if neither can), and the reader's JPEG decoder (17 KB) and the
+check-in's signal table (28 KB) are made on first use, so in PSRAM: about 122 KB of internal RAM is free again, which
+Wi-Fi needs.

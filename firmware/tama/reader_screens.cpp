@@ -210,7 +210,7 @@ Screen *scrFontTest = &fontTestScreen;
 // ---------------------------------------------------------------------------------------------
 // Pictures: a baseline JPEG, already sized for the screen by the server; centred.
 
-static JPEGDEC jpeg;
+static JPEGDEC *jpegDec = nullptr;   // 17 KB: made when first needed, in PSRAM (malloc puts big blocks there)
 static int picX0, picY0, picX1, picY1;   // where the picture may draw
 
 static int jpegDraw(JPEGDRAW *d) {
@@ -229,6 +229,8 @@ static int jpegDraw(JPEGDRAW *d) {
 }
 
 static bool drawJpeg(Canvas &g, uint8_t *data, uint32_t len, int w, int h) {
+  if (!jpegDec) jpegDec = new JPEGDEC;
+  JPEGDEC &jpeg = *jpegDec;
   if (!jpeg.openRAM(data, len, jpegDraw)) return false;
   jpeg.setUserPointer(&g);
   jpeg.setPixelType(RGB565_LITTLE_ENDIAN);
@@ -286,6 +288,65 @@ uint32_t readerSavedPos(const char *id) {
   if (hal_load(key, &s, sizeof s) == sizeof s) return s.pos;
   const BookState *b = readerBook(id, false);   // a fresh board, the same card
   return b ? b->position : 0;
+}
+
+void readerProgress(const char *id, uint32_t &pos, char anchor[33], int &percent, bool &finished) {
+  readerPrefsLoad();
+  const BookState *b = readerBook(id, false);
+  pos = 0;
+  anchor[0] = 0;
+  percent = 0;
+  finished = b && b->finished;
+  char key[16];
+  snprintf(key, sizeof key, "bp%s", id);
+  SavedSpot s;
+  if (hal_load(key, &s, sizeof s) == sizeof s) {
+    pos = s.pos;
+    memcpy(anchor, s.anchor, 33);
+    anchor[32] = 0;
+    percent = s.textLen ? (int)((uint64_t)s.pos * 100 / s.textLen) : 0;
+  } else if (b) {
+    pos = b->position;
+    memcpy(anchor, b->anchor, 33);
+    percent = b->percent;
+  }
+  if (finished) percent = 100;
+}
+
+void readerSetPosition(const char *id, uint32_t pos) {
+  char path[48], key[16];
+  snprintf(path, sizeof path, "/books/lib/%s.tbk", id);
+  snprintf(key, sizeof key, "bp%s", id);
+  Book b;
+  SavedSpot s;
+  memset(&s, 0, sizeof s);
+  if (b.open(path)) {
+    s.pos = pos < b.textLen ? pos : 0;
+    s.textLen = b.textLen;
+    b.anchor(s.pos, s.anchor);
+  }
+  hal_save(key, &s, sizeof s);
+  readerPrefsLoad();
+  BookState *t = readerBook(id, true);
+  t->position = s.pos;
+  memcpy(t->anchor, s.anchor, sizeof t->anchor);
+  t->percent = s.textLen ? (uint8_t)((uint64_t)s.pos * 100 / s.textLen) : 0;
+  t->finished = false;
+  t->lastRead[0] = 0;
+  readerPrefsSave();
+  shelfStale = true;
+}
+
+void readerForget(const char *id) {
+  char key[16];
+  snprintf(key, sizeof key, "bp%s", id);
+  hal_save(key, "", 0);
+  readerPrefsLoad();
+  auto &v = readerBooks();
+  for (size_t i = 0; i < v.size(); i++)
+    if (!strcmp(v[i].id, id)) { v.erase(v.begin() + i); break; }
+  readerPrefsSave();
+  shelfStale = true;
 }
 
 // How far through a book is (the NVS spot if there is one, else state.json); -1 never opened
@@ -1341,6 +1402,7 @@ class MyBooksScreen : public Screen {
     titleFont.load("/books/fonts/literata-b-18.tfn");
     small.load("/books/fonts/atkinson-r-14.tfn");
     shelfStale = false;
+    asking = false;
     scan();
     if (sel > (int)shelf.size()) sel = 0;
     msgUntil = 0;
@@ -1356,6 +1418,11 @@ class MyBooksScreen : public Screen {
   }
   bool event(Ev e) override {
     if (shelfStale) { shelfStale = false; scan(); sel = top = 0; }
+    if (asking) {   // "Return this book?"
+      if (e == EV_CLICK) { asking = false; libTaskStart("", "", shelf[sel].id, shelf[sel].title); }
+      else if (e == EV_A) asking = false;
+      return true;
+    }
     int n = shelf.size() + 1;   // and the Borrow row
     if (e == EV_CW) { if (sel < n - 1) sel++; return true; }
     if (e == EV_CCW) { if (sel > 0) sel--; return true; }
@@ -1365,7 +1432,7 @@ class MyBooksScreen : public Screen {
       else if (!readerOpen(shelf[sel].id)) say("This book couldn't be opened");
       return true;
     }
-    if (e == EV_LONG_CLICK && sel < (int)shelf.size()) { say("Returning comes with borrowing"); return true; }
+    if (e == EV_LONG_CLICK && sel < (int)shelf.size()) { asking = true; return true; }
     return e == EV_B || e == EV_LONG_CLICK;
   }
 
@@ -1395,6 +1462,17 @@ class MyBooksScreen : public Screen {
       int h = SCREEN_H - HEAD - 4, bar = h * rows / n, by = HEAD + (h - bar) * top / (n - rows);
       g.fillRect(SCREEN_W - 4, by, 2, bar, rgb565Mix(t.bg, t.text, 5));
     }
+    if (asking && sel < (int)shelf.size()) {
+      const ShelfBook &b = shelf[sel];
+      int y = 80, h = 130;
+      g.fillRoundRect(14, y, SCREEN_W - 28, h, 10, t.text);
+      char q[200];
+      if (b.finished) snprintf(q, sizeof q, "Return %s to the library?", b.title);
+      else if (b.percent > 0) snprintf(q, sizeof q, "You're %d%% through %s. Return it to the library?", b.percent, b.title);
+      else snprintf(q, sizeof q, "Return %s to the library? You haven't started it.", b.title);
+      uiLines(g, small, 26, y + 12 + small.ascent, q, t.bg, SCREEN_W - 24, 5);
+      uiText(g, small, 26, y + h - 12, "click: return it   A: keep it", rgb565Mix(t.text, t.bg, 10), SCREEN_W);
+    }
     if (msgUntil) {
       int w = small.width16(msg, strlen(msg)) / 16 + 20, x = (SCREEN_W - w) / 2;
       g.fillRoundRect(x, 140, w, small.line + 10, 6, t.text);
@@ -1412,6 +1490,7 @@ class MyBooksScreen : public Screen {
   std::vector<ShelfBook> shelf;
   Tfn titleFont, small;
   int sel = 0, top = 0;
+  bool asking = false;
   char msg[64];
   uint32_t msgUntil = 0;
 

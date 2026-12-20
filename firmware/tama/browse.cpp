@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include "app.h"
+#include "book.h"
 #include "catalog.h"
 #include "hal.h"
 #include "reader.h"
@@ -17,7 +18,7 @@
 
 class BrowseScreen : public Screen {
  public:
-  enum Mode : uint8_t { LIST, LETTER, SEARCH, DETAIL };
+  enum Mode : uint8_t { LIST, LETTER, SEARCH, DETAIL, TRADE, CONFIRM };
 
   BrowseScreen() : Screen("Browse") {}
   bool showHud() const override { return false; }
@@ -48,7 +49,7 @@ class BrowseScreen : public Screen {
     italic.unload();
   }
   bool animate(uint32_t now) override {
-    if (shelfDirty) { shelfDirty = false; scanShelf(); return true; }
+    if (shelfDirty || seenChanges != libChanges) { shelfDirty = false; seenChanges = libChanges; scanShelf(); return true; }
     if (msgUntil && now >= msgUntil) { msgUntil = 0; return true; }
     return false;
   }
@@ -60,6 +61,11 @@ class BrowseScreen : public Screen {
       case LETTER: return letterEvent(e);
       case SEARCH: return searchEvent(e);
       case DETAIL: return detailEvent(e);
+      case TRADE: return tradeEvent(e);
+      case CONFIRM:
+        if (e == EV_CLICK) { startTrade(); mode = DETAIL; }
+        else if (e == EV_A) mode = TRADE;
+        return true;
     }
     return true;
   }
@@ -72,8 +78,10 @@ class BrowseScreen : public Screen {
               SCREEN_W - 14, 4);
       return;
     }
-    if (mode == DETAIL) drawDetail(g, t);
+    if (mode == DETAIL || mode == TRADE || mode == CONFIRM) drawDetail(g, t);
     else drawList(g, t);
+    if (mode == TRADE || mode == CONFIRM) drawTrade(g, t);
+    if (mode == CONFIRM) drawConfirm(g, t);
     if (mode == LETTER) drawLetter(g, t);
     if (mode == SEARCH) drawWheel(g, t);
     if (msgUntil) uiToast(g, small, t, 150, msg);
@@ -83,9 +91,10 @@ class BrowseScreen : public Screen {
   int shown() const { return (int)lst.size(); }
   const char *shownId(int i) const { return i >= 0 && i < (int)lst.size() ? cat.book(lst[i]).id : ""; }
   int selected() const { return sel - 1; }   // the book chosen in the list (-1: the Search row)
-  const char *modeName() const { static const char *N[] = {"list", "letter", "search", "detail"}; return N[mode]; }
+  const char *modeName() const { static const char *N[] = {"list", "letter", "search", "detail", "trade", "confirm"}; return N[mode]; }
   int sortOrder() const { return order; }
   void markShelfDirty() { shelfDirty = true; }
+  int tradeChoices() const { return loans.size(); }
 
  private:
   static const int HEAD = 28, SEARCH_H = 24, ROW = 89, ROWS = 3;
@@ -100,11 +109,19 @@ class BrowseScreen : public Screen {
   int sel = 0, top = 0;   // sel 0 = the Search row, 1.. = books
   std::string query;
   int wheel = 0, letter = 1;
-  uint32_t lastTurn = 0;
+  uint32_t lastTurn = 0, seenChanges = 0;
+  struct Loan { char id[13]; char title[96]; int percent; bool finished; };
+  std::vector<Loan> loans;   // the trade list
+  int tsel = 0;
   int fast = 0;
   Tfn title, small, italic;
   char msg[64];
   uint32_t msgUntil = 0;
+  void openTrade();
+  bool tradeEvent(Ev e);
+  void startTrade();
+  void drawTrade(Canvas &g, const ReaderTheme &t);
+  void drawConfirm(Canvas &g, const ReaderTheme &t);
   struct Thumb { std::string id; std::vector<uint16_t> px; bool none; uint32_t used; };
   std::vector<Thumb> thumbs;   // the few last drawn
   uint32_t useClock = 0;
@@ -324,8 +341,11 @@ class BrowseScreen : public Screen {
       case EV_A: case EV_ZOOM_OUT: mode = LIST; return true;
       case EV_CLICK: {
         const CatBook &b = cat.book(lst[sel - 1]);
-        if (onTama(b.id)) { readerOpen(b.id); shelfDirty = true; }
-        else say("Borrowing comes next");
+        if (onTama(b.id)) { readerOpen(b.id); shelfDirty = true; return true; }
+        int have = shelf.size();
+        if (have < readerMaxBooks) { libTaskStart(b.id, b.title, "", ""); return true; }
+        if (have > readerMaxBooks) { say("Return a book first"); return true; }
+        openTrade();   // full: trade one in
         return true;
       }
       default: return true;
@@ -374,6 +394,76 @@ class BrowseScreen : public Screen {
   }
 };
 
+// --- trading a book in, when the Tama is full ---
+
+void BrowseScreen::openTrade() {
+  loans.clear();
+  for (auto &id : shelf) {
+    Loan l;
+    snprintf(l.id, sizeof l.id, "%s", id.c_str());
+    int c = cat.find(l.id);
+    if (c >= 0) snprintf(l.title, sizeof l.title, "%s", cat.book(c).title);
+    else {
+      char path[48];
+      snprintf(path, sizeof path, "/books/lib/%s.tbk", l.id);
+      Book bk;
+      snprintf(l.title, sizeof l.title, "%s", bk.open(path) && bk.title[0] ? bk.title : l.id);
+    }
+    uint32_t pos;
+    char anchor[33];
+    readerProgress(l.id, pos, anchor, l.percent, l.finished);
+    loans.push_back(l);
+  }
+  tsel = 0;
+  mode = TRADE;
+}
+
+bool BrowseScreen::tradeEvent(Ev e) {
+  int n = loans.size();
+  if (e == EV_CW && tsel < n - 1) tsel++;
+  else if (e == EV_CCW && tsel > 0) tsel--;
+  else if (e == EV_A || e == EV_ZOOM_OUT) mode = DETAIL;
+  else if (e == EV_CLICK && n) {
+    if (loans[tsel].finished) { startTrade(); mode = DETAIL; }
+    else mode = CONFIRM;   // unfinished: ask first
+  }
+  return true;
+}
+
+void BrowseScreen::startTrade() {
+  const CatBook &b = cat.book(lst[sel - 1]);
+  libTaskStart(b.id, b.title, loans[tsel].id, loans[tsel].title);
+}
+
+void BrowseScreen::drawTrade(Canvas &g, const ReaderTheme &t) {
+  int rows = loans.size(), row = small.line + 10;
+  int y0 = SCREEN_H - 30 - rows * row - small.line - 14;
+  g.fillRoundRect(6, y0, SCREEN_W - 12, SCREEN_H - y0 - 6, 10, rgb565Mix(t.bg, t.text, 1));
+  g.drawRoundRect(6, y0, SCREEN_W - 12, SCREEN_H - y0 - 6, 10, rgb565Mix(t.bg, t.text, 5));
+  uiText(g, small, 16, y0 + 8 + small.ascent, "The Tama is full. Trade which book?", rgb565Mix(t.bg, t.text, 9), SCREEN_W - 12);
+  for (int i = 0; i < rows; i++) {
+    int y = y0 + 14 + small.line + i * row;
+    if (i == tsel) { g.fillRect(10, y, SCREEN_W - 20, row, t.ruler); g.fillRect(10, y, 3, row, t.cursor); }
+    char p[16];
+    if (loans[i].finished) snprintf(p, sizeof p, "Finished");
+    else snprintf(p, sizeof p, "%d%%", loans[i].percent);
+    int pw = uiWidth(small, p);
+    uiText(g, small, 18, y + 5 + small.ascent, loans[i].title, t.text, SCREEN_W - 24 - pw);
+    uiText(g, small, SCREEN_W - 16 - pw, y + 5 + small.ascent, p, rgb565Mix(t.bg, t.text, 9), SCREEN_W);
+  }
+  uiText(g, small, 16, SCREEN_H - 14, "click: return it  A: keep them", rgb565Mix(t.bg, t.text, 7), SCREEN_W);
+}
+
+void BrowseScreen::drawConfirm(Canvas &g, const ReaderTheme &t) {
+  const Loan &l = loans[tsel];
+  int y = 70, h = 120;
+  g.fillRoundRect(14, y, SCREEN_W - 28, h, 10, t.text);
+  char q[160];
+  snprintf(q, sizeof q, "You're %d%% through %s. Return it?", l.percent, l.title);
+  uiLines(g, small, 26, y + 12 + small.ascent, q, t.bg, SCREEN_W - 24, 4);
+  uiText(g, small, 26, y + h - 12, "click: yes   A: no", rgb565Mix(t.text, t.bg, 10), SCREEN_W);
+}
+
 static BrowseScreen browseScreen;
 Screen *scrBrowse = &browseScreen;
 void browseOpen() { app_push(scrBrowse); }
@@ -382,3 +472,4 @@ const char *browseShownId(int i) { return browseScreen.shownId(i); }
 int browseSelected() { return browseScreen.selected(); }
 const char *browseMode() { return browseScreen.modeName(); }
 int browseOrder() { return browseScreen.sortOrder(); }
+int browseTradeChoices() { return browseScreen.tradeChoices(); }
