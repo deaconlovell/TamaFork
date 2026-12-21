@@ -105,7 +105,7 @@ def tidy_people(authors) -> list[str]:
     out: list[str] = []
     for a in authors or []:
         for p in split_people(_plain(a)):
-            p = fix_case_name(p)
+            p = fix_case_name(re.sub(r"\s*\((?:firm|company|organization|corporate author)\)$", "", p, flags=re.I))
             if _key(p) in _NO_NAME:
                 continue
             if _key(p) not in {_key(x) for x in out}:
@@ -238,7 +238,6 @@ def shown(raw: dict, grim: dict | None = None) -> dict:
     people = tidy_people(g.get("authors")) or raw_people
     if raw_people and {_key(p) for p in people} == {_key(p) for p in raw_people}:
         people = raw_people                                  # same people: keep the book's own order
-    people = [re.sub(r"\s*\((?:firm|company|organization|corporate author)\)$", "", p, flags=re.I) for p in people]
 
     f_title, f_author = from_file_name(raw.get("path", ""))
     f_people = tidy_people([f_author]) if f_author else []
@@ -253,7 +252,11 @@ def shown(raw: dict, grim: dict | None = None) -> dict:
         return bool(k) and (k in names_of(people) or k in names_of(f_people)
                             or any(_sim(s, p) > 0.9 for p in people + f_people))
 
-    # title and author swapped at the source ('Donna Tartt' by 'The Secret History'): the file name has them right
+    # title and author swapped at the source ('Paulo Coelho' by 'The Alchemist'): the author field holds the title
+    if f_people and len(people) == 1 and not subtitle and _key(flip_name(title)) in names_of(f_people) \
+            and not any(_sim(p, fp) >= 0.8 for p in people for fp in f_people):
+        title, people = tidy_full_title(people[0])[0], f_people
+    # same, when only the file name has the title ('Donna Tartt' by 'The Secret History')
     if f_main and f_people and any(_sim(p, f_main) >= 0.8 for p in people) and \
             (is_person(title) or _sim(title, f_main) < 0.8):
         title, subtitle, people = f_main, "", f_people
