@@ -302,7 +302,7 @@ struct ShelfScreen : Screen {
       if (tx + tw > SCREEN_W - 4) tx = SCREEN_W - 4 - tw;
       int ty = sel % 9 / 3 < 2 ? fl + 4 : fl - 104;
       panel(g, tx, ty, tw, 34, CREAM, INK);
-      textAt(g, tx + tw / 2 - textW(it.name, 1) / 2, ty + 6, 1, PLUM, it.name);
+      textBox(g, tx + 6, ty + 6, tw - 12, 1, PLUM, it.name, true, TA_CENTRE);
       if (itemInUse(it.id)) textCentreIn(g, tx, tw, ty + 19, MINT, itemIsWorn((ItemKind)it.kind) ? "Wearing" : "In use");
       else if (itemOwned(it.id)) textCentreIn(g, tx, tw, ty + 19, STALL_DARK, "Yours");
       else if (cartHas(it.id)) textCentreIn(g, tx, tw, ty + 19, 0x8A22, "In your basket");
@@ -384,7 +384,7 @@ struct TillScreen : Screen {
         } else {
           const Item &it = *itemById(cartAt(r - 1));
           thumb(g, it, 30, y + 6, 16);
-          textAt(g, 44, y + 2, 1, PLUM, it.name);
+          textBox(g, 44, y + 2, SCREEN_W - 24 - 44 - 40, 1, PLUM, it.name, r == sel);
           coinPrice(g, SCREEN_W - 24, y + 2, itemPrice(it.id), col::GREY);
         }
       }
@@ -583,7 +583,7 @@ struct PickScreen : Screen {
       } else {
         const Item &it = *itemById(ids[i]);
         thumb(g, it, 32, y + 19, 30);
-        textAt(g, 56, y + 14, 1, PLUM, it.name);
+        textBox(g, 56, y + 14, SCREEN_W - 20 - 56, 1, PLUM, it.name, i == list.sel);
       }
       if (ids[i] == current()) textRight(g, SCREEN_W - 18, y + 14, 1, MINT, "now");
     }
@@ -637,7 +637,8 @@ struct FitScreen : Screen {
     panel(g, 8, 206, SCREEN_W - 16, 84, CREAM, STALL_BLUE);
     if (it) {
       thumb(g, *it, 30, 222, 22);
-      textAt(g, 48, 218, 1, PLUM, it->name);
+      int kw = textW(itemKindName((ItemKind)slot), 1);
+      textBox(g, 48, 218, SCREEN_W - 18 - kw - 6 - 48, 1, PLUM, it->name, true);
       textRight(g, SCREEN_W - 18, 218, 1, col::GREY, itemKindName((ItemKind)slot));
     }
     static const char *const NAME[FIT_AXES] = {"Across", "Up/down", "Size", "Tilt"};
@@ -693,7 +694,7 @@ struct WardrobeScreen : Screen {
       const Item *it = itemById(itemWorn((ItemKind)i));
       if (it) {
         thumb(g, *it, 84, y + 14, 22);
-        textAt(g, 102, y + 10, 1, PLUM, it->name);
+        textBox(g, 102, y + 10, SCREEN_W - 14 - 102, 1, PLUM, it->name, on);
       } else textAt(g, 102, y + 10, 1, col::GREY, "[ empty ]");
     }
     drawKeys(g, "turn", "pick", "click", "change", "B", "fit", "A", "back");

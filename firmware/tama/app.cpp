@@ -259,7 +259,9 @@ static void render() {
   backdropOn = depth > 1 && stack[0] == scrFloorPlan && stack[1]->houseRoom() >= 0 && !zoomBusy();
   if (!backdropOn && !top->coversScreen()) g.fillScreen(col::BLACK);  // (8 ms on the board: skip it when we can)
   if (backdropOn) drawBackdrop(g, stack[1]->houseRoom(), top->backdropDim());
+  textCheckBegin();
   top->draw(g);
+  textCheckEnd(top->title);
   if (top->showHud()) drawHud(g);
   if (transWantsPicture()) {  // the screen we are going to: keep it, and show the first step instead
     transKeep(g);
@@ -376,6 +378,9 @@ void app_loop() {
   if (hudAnimating(t)) dirty = true;
   if (app_top()->animate(t)) dirty = true;
   if (transBusy()) dirty = true;
+  static uint32_t slideDrawn = 0;   // a picked name sliding to show its end (decision 132): 25 steps a second
+  if (textSliding(t) && t - slideDrawn >= 40) dirty = true;
+  if (dirty) slideDrawn = t;
   if (dirty) render();
   fadeStep(hal_millis());
 }

@@ -1209,14 +1209,9 @@ class ReaderScreen : public Screen {
     g.fillRoundRect(4, y0, SCREEN_W - 8, SCREEN_H - y0 - 4, 8, bg);
     g.drawRoundRect(4, y0, SCREEN_W - 8, SCREEN_H - y0 - 4, 8, rgb565Mix(t.bg, t.text, 5));
   }
-  void text(Canvas &g, int x, int y, const char *s, uint16_t c, int maxW = SCREEN_W) {
-    const Tfn &f = ui();
-    int n = strlen(s);
-    while (n > 0 && f.width16(s, n) > (maxW - x) * 16) {   // too long: cut it (at a character)
-      n--;
-      while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
-    }
-    tfnDraw(g, f, x * 16, y, s, n, c);
+  // too long: cut with an ellipsis, or sliding when live (decision 132)
+  void text(Canvas &g, int x, int y, const char *s, uint16_t c, int maxW = SCREEN_W, bool live = false) {
+    if (live) uiTextLive(g, ui(), x, y, s, c, maxW); else uiText(g, ui(), x, y, s, c, maxW);
   }
 
   void drawList(Canvas &g, const ReaderTheme &t) {
@@ -1240,7 +1235,7 @@ class ReaderScreen : public Screen {
         g.fillRect(SCREEN_W - 34, y + 3, 18, row - 6, readerPrefs.custom[top + i]);
         g.drawRect(SCREEN_W - 34, y + 3, 18, row - 6, t.text);
       }
-      text(g, 16, y + 3 + f.ascent, items[top + i].c_str(), t.text, SCREEN_W - (kind == L_CUSTOM ? 40 : 14));
+      text(g, 16, y + 3 + f.ascent, items[top + i].c_str(), t.text, SCREEN_W - (kind == L_CUSTOM ? 40 : current ? 30 : 14), on);
       if (current) text(g, SCREEN_W - 26, y + 3 + f.ascent, "\xE2\x80\xA2", t.cursor);   // a dot by the one in use
     }
     if (count > rows) {   // where in the list
@@ -1277,8 +1272,8 @@ class ReaderScreen : public Screen {
     panel(g, t, y0);
     char b[128];
     int y = y0 + 8 + f.ascent, step = f.line + 4;
-    text(g, 14, y, book.title, t.text, SCREEN_W - 12); y += step;
-    text(g, 14, y, book.author, rgb565Mix(t.bg, t.text, 10), SCREEN_W - 12); y += step + 4;
+    text(g, 14, y, book.title, t.text, SCREEN_W - 12, true); y += step;
+    text(g, 14, y, book.author, rgb565Mix(t.bg, t.text, 10), SCREEN_W - 12, true); y += step + 4;
     unsigned mins = (book.words + 125) / 250;   // at 250 words a minute
     if (mins < 60) snprintf(b, sizeof b, "%u words \xC2\xB7 about %u min", (unsigned)book.words, mins ? mins : 1);
     else snprintf(b, sizeof b, "%u words \xC2\xB7 about %u h", (unsigned)book.words, (mins + 30) / 60);
@@ -1582,31 +1577,12 @@ class MyBooksScreen : public Screen {
     shelf.swap(next);
   }
 
-  void label(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW = SCREEN_W) {
-    if (!f.ok()) { g.setTextColor(c); g.setTextSize(1); g.setCursor(x, y - 8); g.print(s); return; }
-    int n = strlen(s);
-    bool cut = false;
-    while (n > 0 && f.width16(s, n) > (maxW - x) * 16) {
-      n--;
-      while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
-      cut = true;
-    }
-    int x16 = tfnDraw(g, f, x * 16, y, s, n, c);
-    if (cut) tfnDraw(g, f, x16, y, "\xE2\x80\xA6", 3, c);
+  void label(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW = SCREEN_W, bool live = false) {
+    if (live) uiTextLive(g, f, x, y, s, c, maxW); else uiText(g, f, x, y, s, c, maxW);
   }
   // A title over at most two lines, broken between words
-  int titleLines(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW) {
-    int n = strlen(s), w = (maxW - x) * 16;
-    if (f.width16(s, n) <= w) { label(g, f, x, y, s, c, maxW); return 1; }
-    int brk = 0;
-    for (int i = 1; i < n; i++)
-      if (s[i] == ' ' && f.width16(s, i) <= w) brk = i;
-    if (!brk) { label(g, f, x, y, s, c, maxW); return 1; }
-    char first[96];
-    snprintf(first, sizeof first, "%.*s", brk, s);
-    label(g, f, x, y, first, c, maxW);
-    label(g, f, x, y + f.line, s + brk + 1, c, maxW);
-    return 2;
+  int titleLines(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW, bool live = false) {
+    return uiLines(g, f, x, y, s, c, maxW, 2, live);
   }
 
   void drawBook(Canvas &g, const ReaderTheme &t, const Tfn &tf, const ShelfBook &b, int y, bool on) {
@@ -1625,9 +1601,9 @@ class MyBooksScreen : public Screen {
       label(g, tf, cx + 24, cy + 52, ini, t.bg);
     }
     int x = 80, ty = y + 6 + tf.ascent;
-    int lines = titleLines(g, tf, x, ty, b.title, t.text, SCREEN_W - 8);
+    int lines = titleLines(g, tf, x, ty, b.title, t.text, SCREEN_W - 8, on);
     uint16_t dim = rgb565Mix(t.bg, t.text, 10);
-    label(g, small, x, ty + lines * tf.line + 2, b.author, dim, SCREEN_W - 8);
+    label(g, small, x, ty + lines * tf.line + 2, b.author, dim, SCREEN_W - 8, on);
     // how far: a bar and a number
     int by = y + ROW - 18;
     char p[24];

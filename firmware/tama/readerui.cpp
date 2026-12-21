@@ -1,10 +1,34 @@
 #include "readerui.h"
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include "hal.h"
+#include "ui.h"
 
 int uiWidth(const Tfn &f, const char *s) { return f.ok() ? f.width16(s, strlen(s)) / 16 : 6 * (int)strlen(s); }
 
+void uiTextLive(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW) {
+  int n = strlen(s), over = f.ok() ? (f.width16(s, n) + 15) / 16 - (maxW - x) : 0;
+  if (over <= 0) { uiText(g, f, x, y, s, c, maxW); return; }
+  // slide it (decision 132): draw it shifted, then put back what it drew outside x..maxW
+  int off = textSlide(s, x, y, over + 1);
+  int y0 = y - f.ascent - 1, y1 = y + f.descent + 1, W = g.width();
+  if (y0 < 0) y0 = 0;
+  if (y1 > g.height()) y1 = g.height();
+  int left = x, right = W - maxW > 0 ? W - maxW : 0;
+  uint16_t *fb = g.getFramebuffer(), *keep = (uint16_t *)malloc(sizeof(uint16_t) * (left + right) * (y1 - y0 > 0 ? y1 - y0 : 1));
+  if (!keep) { uiText(g, f, x, y, s, c, maxW); return; }
+  for (int r = y0, k = 0; r < y1; r++) {
+    memcpy(keep + k, fb + r * W, left * 2); k += left;
+    memcpy(keep + k, fb + r * W + maxW, right * 2); k += right;
+  }
+  tfnDraw(g, f, (x - off) * 16, y, s, n, c);
+  for (int r = y0, k = 0; r < y1; r++) {
+    memcpy(fb + r * W, keep + k, left * 2); k += left;
+    memcpy(fb + r * W + maxW, keep + k, right * 2); k += right;
+  }
+  free(keep);
+}
 void uiText(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW) {
   if (!f.ok()) { g.setTextColor(c); g.setTextSize(1); g.setCursor(x, y - 8); g.print(s); return; }
   int n = strlen(s);
@@ -20,16 +44,19 @@ void uiText(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, in
   if (cut) tfnDraw(g, f, x16, y, "\xE2\x80\xA6", 3, c);
 }
 
-int uiLines(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW, int maxLines) {
+int uiLines(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW, int maxLines, bool live) {
   int lines = 0;
   while (*s && lines < maxLines) {
     while (*s == ' ') s++;
     int n = strlen(s), w = (maxW - x) * 16;
-    if (lines == maxLines - 1 || !f.ok() || f.width16(s, n) <= w) { uiText(g, f, x, y, s, c, maxW); return lines + 1; }
+    if (lines == maxLines - 1 || !f.ok() || f.width16(s, n) <= w) {
+      if (live) uiTextLive(g, f, x, y, s, c, maxW); else uiText(g, f, x, y, s, c, maxW);
+      return lines + 1;
+    }
     int brk = 0;
     for (int i = 1; i < n; i++)
       if (s[i] == ' ' && f.width16(s, i) <= w) brk = i;
-    if (!brk) { uiText(g, f, x, y, s, c, maxW); return lines + 1; }
+    if (!brk) { if (live) uiTextLive(g, f, x, y, s, c, maxW); else uiText(g, f, x, y, s, c, maxW); return lines + 1; }
     char part[128];
     snprintf(part, sizeof part, "%.*s", brk < 127 ? brk : 127, s);
     uiText(g, f, x, y, part, c, maxW);

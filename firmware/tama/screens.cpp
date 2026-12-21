@@ -1017,10 +1017,13 @@ static const int CAP_Y = 254, CAP_H = 40;
 static void drawCaption(Canvas &g, const char *name, const char *tag, uint16_t tagCol, const char *line, int goal = 0,
                         int done = 0) {
   candyBox(g, 6, CAP_Y, SCREEN_W - 12, CAP_H, 10, CAPTION, CAPTION_HI);
-  textOutlined(g, 16, CAP_Y + 6, 2, col::WHITE, INK, name);
-  if (tag) textOutlined(g, SCREEN_W - 17 - textW(tag, 1), CAP_Y + 25, 1, tagCol, INK, tag);
+  const int W = SCREEN_W - 32;   // the words stay in the box, sliding if long (decision 132)
+  if (textW(name, 2) <= W) textBox(g, 16, CAP_Y + 6, W, 2, col::WHITE, name, true, TA_LEFT, INK);
+  else textBox(g, 16, CAP_Y + 8, W, 1, col::WHITE, name, true, TA_LEFT, INK);
+  int tagW = tag ? textW(tag, 1) : 0;
+  if (tag) textOutlined(g, SCREEN_W - 17 - tagW, CAP_Y + 25, 1, tagCol, INK, tag);
   if (goal > 0 && goal <= 12) drawPips(g, 20, CAP_Y + 30, goal, done, done >= goal ? 0x87F0 : 0x7E5F);
-  else if (line) textOutlined(g, 16, CAP_Y + 25, 1, 0xCE7F, INK, line);
+  else if (line) textBox(g, 16, CAP_Y + 25, W - (tag ? tagW + 8 : 0), 1, 0xCE7F, line, true, TA_LEFT, INK);
 }
 
 static void homeDecorDraw(Canvas &g, uint32_t now, float pop) {
@@ -1886,8 +1889,10 @@ struct WoodSign {
     g.fillRect(BX + 4, top + 5, BW, H, rgb565(40, 26, 20));
     g.fillRoundRect(BX, top, BW, H, 6, INK);
     plank(g, top + 2, headH - 2, 2, false);
-    textCentreOutlined(g, top + 9, 2, col::CREAM, ink(), title);
-    textCentreOutlined(g, top + 29, 1, col::CREAM, ink(), sub);
+    int tw = BW - 16;   // the words stay on the board (decision 132)
+    if (textW(title, 2) <= tw) textBox(g, BX + 8, top + 9, tw, 2, col::CREAM, title, true, TA_CENTRE, ink());
+    else textBox(g, BX + 8, top + 11, tw, 1, col::CREAM, title, true, TA_CENTRE, ink());
+    textBox(g, BX + 8, top + 29, tw, 1, col::CREAM, sub, true, TA_CENTRE, ink());
     return top + headH;
   }
   // One plank: a label (with a habit's icon, if given) and its value on the right. `ed`: being
@@ -1895,7 +1900,7 @@ struct WoodSign {
   void row(Canvas &g, int y, int i, bool s, bool ed, const char *label, const char *value, int icon = -1,
            bool dim = false, bool done = false) const {
     plank(g, y, rowH, i, s);
-    char v[28] = "";
+    char v[80] = "";
     if (value) snprintf(v, sizeof v, ed ? "< %s >" : "%s", value);
     int lx = BX + 14;
     if (icon >= 0) { drawHabitIcon(g, icon, BX + 22, y + rowH / 2, 7); lx = BX + 34; }
@@ -1903,12 +1908,21 @@ struct WoodSign {
     // dimmed (off, or not reached yet): carved into the wood, unless it's the chosen one
     const uint16_t CARVED = rgb565(112, 62, 26);
     bool carved = dim && !s;
-    if (carved) textAt(g, lx, ty, 1, CARVED, label);
-    else textOutlined(g, lx, ty, 1, s ? col::WHITE : col::CREAM, ink(), label);
+    // the label and the value share the plank: the value gets what it needs (half, if both are long);
+    // what doesn't fit slides on the chosen row and is cut with ".." on the others (decision 132)
+    int right = BX + BW - 13, span = right - lx, gap = 8;
+    int vw = value ? textW(v, 1) : 0, lw = textW(label, 1);
+    if (value && lw + gap + vw > span) {
+      int half = (span - gap) / 2;
+      if (vw > span - gap - lw) vw = lw < half ? span - gap - lw : vw < half ? vw : half;
+    }
+    int lbox = value ? span - gap - vw : span;
+    if (carved) textBox(g, lx, ty, lbox, 1, CARVED, label, s);
+    else textBox(g, lx, ty, lbox, 1, s ? col::WHITE : col::CREAM, label, s, TA_LEFT, ink());
     if (value) {
-      int vx = BX + BW - 13 - textW(v, 1);
-      if (carved) textAt(g, vx, ty, 1, CARVED, v);
-      else textOutlined(g, vx, ty, 1, ed ? col::GOLD : done ? rgb565(150, 240, 120) : col::WHITE, ink(), v);
+      uint16_t vc = ed ? col::GOLD : done ? rgb565(150, 240, 120) : col::WHITE;
+      if (carved) textBox(g, right - vw, ty, vw, 1, CARVED, v, s, TA_RIGHT);
+      else textBox(g, right - vw, ty, vw, 1, vc, v, s, TA_RIGHT, ink());
     }
     if (s) {  // the pointer
       int px = 3, py = y + rowH / 2;
@@ -1921,8 +1935,10 @@ struct WoodSign {
   void foot(Canvas &g, int y, const char *l1, const char *l2) const {
     if (footH) {
       plank(g, y, footH, 1, false);
-      if (l1 && l2) { textCentreOutlined(g, y + 9, 1, col::CREAM, ink(), l1); textCentreOutlined(g, y + 23, 1, col::CREAM, ink(), l2); }
-      else if (l1) textCentreOutlined(g, y + footH / 2 - 4, 1, col::CREAM, ink(), l1);
+      if (l1 && l2) {
+        textBox(g, BX + 8, y + 9, BW - 16, 1, col::CREAM, l1, true, TA_CENTRE, ink());
+        textBox(g, BX + 8, y + 23, BW - 16, 1, col::CREAM, l2, true, TA_CENTRE, ink());
+      } else if (l1) textBox(g, BX + 8, y + footH / 2 - 4, BW - 16, 1, col::CREAM, l1, true, TA_CENTRE, ink());
       y += footH;
     }
     for (int k = 0; k < 4; k++) plank(g, y + k * 34, 34, k + 1, false);
@@ -2468,18 +2484,6 @@ struct WifiScreen : Screen {
 } wifiScreen;
 
 // ---------------------------------------------------------------- Library > Music (spec 20.3, decision 96)
-// Shortens s to fit maxW pixels at size, with ".." on the end if cut.
-static void fitText(char *out, int cap, const char *s, int maxW, int size) {
-  snprintf(out, cap, "%s", s);
-  int n = (int)strlen(out);
-  if (textW(out, size) <= maxW) return;
-  while (n > 0) {
-    do out[--n] = 0; while (n > 0 && ((unsigned char)out[n] & 0xC0) == 0x80);   // a whole character at a time
-    char t[96];
-    snprintf(t, sizeof t, "%s..", out);
-    if (textW(t, size) <= maxW) { snprintf(out, cap, "%s", t); return; }
-  }
-}
 static void fmtTime(char *out, int cap, uint32_t secs) { snprintf(out, cap, "%lu:%02lu", (unsigned long)(secs / 60), (unsigned long)(secs % 60)); }
 
 // Turning fast through a long list: each click goes further while they come quickly.
@@ -2898,8 +2902,7 @@ struct JukeboxScreen : Screen {
     g.fillRect(x + 4, y + 3, w - 8, 3, rgb565(240, 90, 150));
     g.fillRect(x + 4, y + h - 6, w - 8, 3, rgb565(240, 90, 150));
     g.fillRect(x + 3, y + 7, 4, h - 14, rgb565(190, 30, 50));
-    fitText(t, sizeof t, mTitle, w - 20, 1);
-    textAt(g, x + 12, y + 10, 1, rgb565(150, 40, 70), t);
+    textBox(g, x + 12, y + 10, w - 20, 1, rgb565(150, 40, 70), mTitle, true);
     for (int k = 0; k < mN; k++) {
       int ry = y + 24 + k * rowH;
       if (k == mSel) {
@@ -2907,7 +2910,7 @@ struct JukeboxScreen : Screen {
         g.fillRoundRect(x + 10, ry - 1, w - 18, rowH - 4, 3, rgb565(255, 210, 80));
       }
       label(mAct[k], t, sizeof t);
-      textAt(g, x + 16, ry + 3, 1, INK, t);
+      textBox(g, x + 16, ry + 3, w - 26, 1, INK, t, k == mSel);
     }
   }
   // The letter a card is filed under ("The" skipped), for hold A + turn; 0 = none, '#' = not a letter.
@@ -3162,11 +3165,9 @@ struct JukeboxScreen : Screen {
     g.fillRect(x + 1, y + h - 4, w - 2, 2, stripe);
     // a red edge down the left, like a jukebox's song cards
     g.fillRect(x + 1, y + 4, 4, h - 8, on ? rgb565(220, 40, 60) : rgb565(190, 30, 50));
-    char t[48];
-    int tx = x + 8, tw = w - 11;
-    fitText(t, sizeof t, l1, tw, 1);
-    textAt(g, tx, y + 7, 1, INK, t);
-    if (l2) { fitText(t, sizeof t, l2, tw, 1); textAt(g, tx, y + 19, 1, rgb565(150, 40, 70), t); }
+    int tx = x + 8, tw = w - 11;   // the picked card's words slide to show all of them (decision 132)
+    textBox(g, tx, y + 7, tw, 1, INK, l1, on);
+    if (l2) textBox(g, tx, y + 19, tw, 1, rgb565(150, 40, 70), l2, on);
   }
   static const char *plural(int n) { return n == 1 ? "" : "s"; }
   void cardText(int i, char *l1, int n1, char *l2, int n2, bool &lit) const {
@@ -3309,22 +3310,19 @@ struct JukeboxScreen : Screen {
     const Song *s = playerSong();
     int sy = jb::TOP - c;
     if (sy + 70 > jb::TOP) {
-      char t[64];
       const char *title = s ? s->title : "Jukebox", *sub = s ? s->artist : (have ? "Hold the knob to pick" : "No songs yet");
-      fitText(t, sizeof t, title, 130, 2);
-      if (textW(t, 2) <= 130 && !strstr(t, "..")) textCentreOutlined(g, sy + 30, 2, col::WHITE, INK, t);
-      else { fitText(t, sizeof t, title, 140, 1); textCentreOutlined(g, sy + 36, 1, col::WHITE, INK, t); }
-      fitText(t, sizeof t, sub, 170, 1);
-      textCentreOutlined(g, sy + 54, 1, rgb565(255, 240, 200), INK, t);
+      // big if it fits; else small, sliding to show all of it
+      if (textW(title, 2) <= 130) textBox(g, CX_() - 65, sy + 30, 130, 2, col::WHITE, title, true, TA_CENTRE, INK);
+      else textBox(g, CX_() - 70, sy + 36, 140, 1, col::WHITE, title, true, TA_CENTRE, INK);
+      textBox(g, CX_() - 85, sy + 54, 170, 1, rgb565(255, 240, 200), sub, true, TA_CENTRE, INK);
     }
     int py = jb::TOP + jb::DIV - c;
     if (py > jb::TOP - 18 && py < HINT_Y) {   // the plate on the band
-      char t[48];
-      fitText(t, sizeof t, levelName(), 150, 1);
-      int w = textW(t, 1) + 16;
+      const char *t = levelName();
+      int tw = textW(t, 1) < 150 ? textW(t, 1) : 150, w = tw + 16;
       g.fillRoundRect(CX_() - w / 2, py + 2, w, 14, 4, INK);
       g.fillRoundRect(CX_() - w / 2 + 1, py + 3, w - 2, 12, 3, col::CREAM);
-      textAt(g, CX_() - textW(t, 1) / 2, py + 4, 1, INK, t);
+      textBox(g, CX_() - tw / 2, py + 4, tw + 1, 1, INK, t, true, TA_CENTRE);
     }
     int ry = jb::TOP + jb::RO0 - c;
     if (ry < HINT_Y) {   // the readout: the picked card in full, in amber
@@ -3339,9 +3337,8 @@ struct JukeboxScreen : Screen {
         bool join = l2[0] && ((level == L_SONGS && sel >= 2) || level == L_ALBUMS || level == L_QUEUE || (level == L_SEARCH && hits[sel].kind >= HIT_ALBUM));
         if (join) snprintf(t, sizeof t, "%s - %s", l1, l2); else snprintf(t, sizeof t, "%s", l1);
       }
-      char f[64];
-      fitText(f, sizeof f, t, jb::SX1 - jb::SX0 - 10, 1);
-      textAt(g, CX_() - textW(f, 1) / 2, ry + 4, 1, rgb565(255, 190, 60), f);
+      int rw = jb::SX1 - jb::SX0 - 10;
+      textBox(g, CX_() - rw / 2, ry + 4, rw, 1, rgb565(255, 190, 60), t, true, TA_CENTRE);
     }
     if (menuOn) { drawMenu(g); drawKeys(g, "turn", "move", "click", "pick", "A", "close"); return; }
     if (!picking()) drawKeys(g, "click", playerPlaying() ? "pause" : "play", "turn", "volume", "B", "menu", "hold", "pick");

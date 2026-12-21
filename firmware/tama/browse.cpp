@@ -311,14 +311,14 @@ class BrowseScreen : public Screen {
     }
     const Tfn &tf = title.ok() ? title : small;
     int x = 80, ty = y + 4 + tf.ascent;
-    int lines = uiLines(g, tf, x, ty, b.title, t.text, SCREEN_W - 8, 2);
+    int lines = uiLines(g, tf, x, ty, b.title, t.text, SCREEN_W - 8, 2, on);
     uint16_t dim = rgb565Mix(t.bg, t.text, 10);
     char tm[16];
     catReadingTime(b.words, tm, sizeof tm);
     int by = y + ROW - 8, tw = uiWidth(small, tm);
     uiText(g, small, SCREEN_W - 12 - tw, by, tm, dim, SCREEN_W);
-    if (lines == 1) uiText(g, small, x, ty + small.line + 4, b.author, dim, SCREEN_W - 8);
-    else uiText(g, small, x, by, b.author, dim, SCREEN_W - 20 - tw);
+    if (lines == 1) (on ? uiTextLive : uiText)(g, small, x, ty + small.line + 4, b.author, dim, SCREEN_W - 8);
+    else (on ? uiTextLive : uiText)(g, small, x, by, b.author, dim, SCREEN_W - 20 - tw);
   }
 
   // --- jumping to a letter ---
@@ -508,7 +508,7 @@ void BrowseScreen::drawTrade(Canvas &g, const ReaderTheme &t) {
     if (loans[i].finished) snprintf(p, sizeof p, "Finished");
     else snprintf(p, sizeof p, "%d%%", loans[i].percent);
     int pw = uiWidth(small, p);
-    uiText(g, small, 18, y + 5 + small.ascent, loans[i].title, t.text, SCREEN_W - 24 - pw);
+    (i == tsel ? uiTextLive : uiText)(g, small, 18, y + 5 + small.ascent, loans[i].title, t.text, SCREEN_W - 24 - pw);
     uiText(g, small, SCREEN_W - 16 - pw, y + 5 + small.ascent, p, rgb565Mix(t.bg, t.text, 9), SCREEN_W);
   }
   uiText(g, small, 16, SCREEN_H - 14, "click: return it  A: keep them", rgb565Mix(t.bg, t.text, 7), SCREEN_W);

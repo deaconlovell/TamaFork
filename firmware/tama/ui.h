@@ -26,6 +26,21 @@ void textCentre(Canvas &g, int y, int size, uint16_t c, const char *s);
 void textOutlined(Canvas &g, int x, int y, int size, uint16_t c, uint16_t outline, const char *s);
 void textCentreOutlined(Canvas &g, int y, int size, uint16_t c, uint16_t outline, const char *s);
 void textRight(Canvas &g, int xRight, int y, int size, uint16_t c, const char *s);
+// Text that must stay inside w pixels from x (decision 132: no text is ever cut off for good).
+// If it fits it is drawn as is (aligned). If not: `live` (the selected thing) slides it sideways
+// to show the rest, pausing at each end; otherwise it is cut with "..". outline: -1 for none.
+enum TextAlign : uint8_t { TA_LEFT, TA_CENTRE, TA_RIGHT };
+void textBox(Canvas &g, int x, int y, int w, int size, uint16_t c, const char *s, bool live,
+             TextAlign align = TA_LEFT, int outline = -1);
+// s cut with ".." to fit maxW at size, into out (for text drawn some other way).
+void textShorten(char *out, int cap, const char *s, int maxW, int size);
+// How far (px) to shift a sliding text overflow px too long, drawn at x, y (for text drawn some other way).
+int textSlide(const char *s, int x, int y, int overflow);
+bool textSliding(uint32_t now);
+// The emulator's check (decision 132): text drawn in a frame that runs off the screen or over other text
+// is reported once, with the screen's name.
+void textCheckBegin();
+void textCheckEnd(const char *screen);   // sliding text was drawn lately: redraw for the next step
 void drawTitle(Canvas &g, const char *title);             // bar under the HUD
 void drawHint(Canvas &g, const char *line1, const char *line2 = nullptr);  // bottom of screen
 // The bottom bar as button pictures and what they do. Keys: "turn", "click", "hold" (the knob held), "A", "B".

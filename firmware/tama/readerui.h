@@ -9,8 +9,11 @@
 
 // Text from x (px) on baseline y, cut with an ellipsis to end before maxW; the default font if f isn't loaded
 void uiText(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW);
+// The same, but sliding sideways to show all of it when too long (the picked row; decision 132)
+void uiTextLive(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW);
 // Text broken between words over at most maxLines lines; returns the lines used
-int uiLines(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW, int maxLines);
+int uiLines(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW, int maxLines,
+            bool live = false);   // live: the last line slides instead of being cut
 int uiWidth(const Tfn &f, const char *s);   // px
 // A 60 x 90 thumbnail from /books/thumbs/<id>.565 (raw RGB565); false if there's none
 bool uiLoadThumb(const char *id, std::vector<uint16_t> &px);

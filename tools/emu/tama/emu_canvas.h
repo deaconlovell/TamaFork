@@ -12,7 +12,12 @@ extern const uint8_t GLCD_FONT[];
 
 class Canvas {
 public:
-  Canvas(int w, int h) : w_(w), h_(h), fb(w * h, 0) {}
+  Canvas(int w, int h) : w_(w), h_(h), fb(w * h, 0), owner(w * h, 0) {}
+  // The text check (decision 132): which text run each pixel shows (0: not text). A run drawn
+  // onto pixels another run still shows calls onOverlap.
+  int textRun = 0;
+  void (*onOverlap)(int was, int now) = nullptr;
+  void ownerClear() { std::fill(owner.begin(), owner.end(), 0); }
   int width() const { return w_; }
   int height() const { return h_; }
   const uint16_t *buffer() const { return fb.data(); }
@@ -25,7 +30,7 @@ public:
     if (h < 0) { y += h; h = -h; }
     int x0 = std::max(x, 0), y0 = std::max(y, 0), x1 = std::min(x + w, w_), y1 = std::min(y + h, h_);
     for (int j = y0; j < y1; j++)
-      for (int i = x0; i < x1; i++) fb[(size_t)j * w_ + i] = c;
+      for (int i = x0; i < x1; i++) { own((size_t)j * w_ + i, c); fb[(size_t)j * w_ + i] = c; }
   }
   void drawPixel(int x, int y, uint16_t c) { px(x, y, c); }
   void drawFastHLine(int x, int y, int w, uint16_t c) { fillRect(x, y, w, 1, c); }
@@ -113,12 +118,23 @@ public:
   }
 
 private:
+  std::vector<int> owner;
+  std::vector<uint16_t> ownerCol;   // the colour a letter left there: gone if something was copied over it
+  void own(size_t p, uint16_t c) {
+    if (ownerCol.size() != fb.size()) ownerCol.assign(fb.size(), 0);
+    if ((owner[p] & 1) && fb[p] != ownerCol[p]) owner[p] = 0;
+    // textRun: a run's number * 2, + 1 for its letters (not its outline). Only covered letters count.
+    if ((textRun & 1) && (owner[p] & 1) && (owner[p] >> 1) != (textRun >> 1) && onOverlap) onOverlap(owner[p] >> 1, textRun >> 1);
+    owner[p] = textRun;
+    ownerCol[p] = c;
+  }
+
   int w_, h_;
   std::vector<uint16_t> fb;
   int cx = 0, cy = 0;
   uint16_t tc = 0xFFFF;
   uint8_t ts = 1;
   void px(int x, int y, uint16_t c) {
-    if (x >= 0 && y >= 0 && x < w_ && y < h_) fb[(size_t)y * w_ + x] = c;
+    if (x >= 0 && y >= 0 && x < w_ && y < h_) { own((size_t)y * w_ + x, c); fb[(size_t)y * w_ + x] = c; }
   }
 };

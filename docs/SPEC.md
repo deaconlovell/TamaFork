@@ -1631,7 +1631,7 @@ Doc 3 scores, and the new fields. **[CHANGED: replaces MonthlyRecord]**
 | Rooms | Floor plan cells; backgrounds for Home, Bedroom, Bathroom, Kitchen, Living Room (+ messy variant), Library, Attic, Outdoor (+ weather variants), Carnival, Market |
 | Market | 20 clothing/hand sprites (anchored per archetype), 8 wallpapers, 6 floors, 10 decor/toys, 48×48 thumbnails |
 | Games | Per §17.3 (backgrounds 240×320; objects 32–48 px) |
-| Fonts | Small pixel font (HUD), medium (menus), large (timers and numbers) |
+| Fonts | Small pixel font (HUD), medium (menus), large (timers and numbers) . **No text is ever cut off** (decision 132): text stays on one line, and a name too long for its place slides sideways to show the rest (a pause, 30 px a second, a pause at the end, back). Only the picked row slides; the others end in "..". |
 | Sounds | gbsynth jingles: click, log, need-satisfied, evolution, coin, game over, end-of-cycle theme. **Built** (decisions 107-110): `sound.cpp`, 23 sounds with the dial tick, click and back, zoom whooshes that follow the dial a click at a time, and every game's; ten are recordings Ber picked (`tools/sound/sfx/`, `make_sfx.py`) |
 
 ---

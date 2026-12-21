@@ -5131,6 +5131,46 @@ static void testEmoji() {
 }
 
 // Attic > Fresh start (decision 130): everything goes but Wi-Fi, the sync settings, the songs and the books.
+// Decision 132: long text slides in its box when picked, and ends in ".." when not.
+static void testTextBox() {
+  printf("-- text box\n");
+  Canvas &g = hal_canvas();
+  const char *s = "A very long playlist name that goes on";
+  char t[64];
+  textShorten(t, sizeof t, s, 60, 1);
+  CHECK(strstr(t, "..") && textW(t, 1) <= 60);
+  textShorten(t, sizeof t, "Short", 60, 1);
+  CHECK(!strcmp(t, "Short"));
+  // what the box drew, as a fingerprint of its columns
+  auto shot = [&](bool live) {
+    g.fillRect(0, 100, SCREEN_W, 20, 0);
+    textBox(g, 40, 104, 60, 1, 0xFFFF, s, live);
+    uint32_t h = 0;
+    for (int y = 100; y < 120; y++)
+      for (int x = 0; x < SCREEN_W; x++) {
+        uint16_t p = g.pixel(x, y);
+        if (p) { CHECK(x >= 40 && x < 100); h = h * 31 + x * 7 + y; }   // nothing outside its box
+      }
+    return h;
+  };
+  bool was = emu.manualTime;
+  emu.manualTime = true;
+  uint32_t a = shot(true);
+  emuAdvance(500);
+  CHECK(shot(true) == a);            // a pause at the start
+  CHECK(textSliding(hal_millis()));
+  for (int k = 0; k < 15; k++) { emuAdvance(100); shot(true); }   // drawn every frame, as the app does
+  uint32_t b = shot(true);
+  CHECK(b != a);                     // then it moves
+  CHECK(shot(false) != b);           // not picked: still, with ".."
+  uint32_t c = shot(false);
+  emuAdvance(1000);
+  CHECK(shot(false) == c);
+  emuAdvance(2000);
+  CHECK(!textSliding(hal_millis()));   // stopped asking for frames once nothing slides
+  emu.manualTime = was;
+}
+
 static void testFreshStart() {
   namespace fs = std::filesystem;
   std::error_code ec;
@@ -5233,6 +5273,7 @@ int main(int argc, char **argv) {
   testItems();
   testWallet();
   testFreshStart();
+  testTextBox();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

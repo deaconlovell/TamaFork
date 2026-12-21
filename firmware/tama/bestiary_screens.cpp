@@ -58,21 +58,10 @@ static void datesOf(const BestiaryEntry &e, bool live, char *buf, size_t n) {   
   dayShort(e.born + e.days - 1, b, sizeof b);
   snprintf(buf, n, "%s - %s", a, b);
 }
-// Small text, cut short (with "..") to fit `maxW` pixels; right-aligned at x when right.
-static void textFit(Canvas &g, int x, int y, uint16_t c, const char *s, int maxW, bool right = false) {
-  char buf[48];
-  snprintf(buf, sizeof buf, "%s", s);
-  if (textW(buf, 1) > maxW) {
-    size_t n = strlen(buf);
-    while (n > 1) {
-      buf[--n] = 0;
-      char t[52];
-      snprintf(t, sizeof t, "%s..", buf);
-      if (textW(t, 1) <= maxW) { snprintf(buf, sizeof buf, "%s", t); break; }
-    }
-  }
-  if (right) textRight(g, x, y, 1, c, buf);
-  else textAt(g, x, y, 1, c, buf);
+// Small text in maxW pixels; right-aligned at x when right. Slides when live, else cut with ".." (decision 132).
+static void textFit(Canvas &g, int x, int y, uint16_t c, const char *s, int maxW, bool right = false, bool live = false) {
+  if (right) textBox(g, x - maxW, y, maxW, 1, c, s, live, TA_RIGHT);
+  else textBox(g, x, y, maxW, 1, c, s, live);
 }
 static const char *speciesName(int d) { return d >= 1 && d <= SPECIES_COUNT ? SPECIES_NAME[d] : "?"; }
 
@@ -211,10 +200,12 @@ struct OverviewScreen : Screen {
     stage.draw(g, e.species, st, act, 66, y + h - 20, 0.75f, sumA.live ? nullptr : e.overlay,
                sumA.live ? 0 : e.nOverlays, nullptr, false, hal_millis() - t0, sumA.head, sumA.eyes, sumA.neck, sumA.held);
     char buf[40];
-    textAt(g, 126, y + 14, 2, INK, e.name);
-    textAt(g, 126, y + 36, 1, INK_SOFT, speciesName(e.species));
+    const int W = SCREEN_W - 16 - 126;   // the card's right edge
+    if (textW(e.name, 2) <= W) textAt(g, 126, y + 14, 2, INK, e.name);
+    else textBox(g, 126, y + 18, W, 1, INK, e.name, true);
+    textBox(g, 126, y + 36, W, 1, INK_SOFT, speciesName(e.species), true);
     datesOf(e, sumA.live, buf, sizeof buf);
-    textAt(g, 126, y + 52, 1, INK, buf);
+    textBox(g, 126, y + 52, W, 1, INK, buf, true);
     if (sumA.live) snprintf(buf, sizeof buf, "Day %d of 30", e.days);
     else snprintf(buf, sizeof buf, "Lived %d days", e.days);
     textAt(g, 126, y + 68, 1, INK_SOFT, buf);
@@ -503,10 +494,10 @@ struct CompareScreen : Screen {
     int y = HUD_H + 4;
     paperCard(g, 8, y, SCREEN_W - 16, HINT_Y - y - 4);
     textAt(g, 16, y + 12, 1, EDGE, "COMPARE");
-    textFit(g, 160, y + 12, INK, A.e.name, 52, true);
-    textFit(g, 220, y + 12, INK, okB ? B.e.name : "-", 52, true);
-    textFit(g, 160, y + 25, INK_SOFT, speciesName(A.e.species), 52, true);
-    if (okB) textFit(g, 220, y + 25, INK_SOFT, speciesName(B.e.species), 52, true);
+    textFit(g, 160, y + 12, INK, A.e.name, 52, true, true);
+    textFit(g, 220, y + 12, INK, okB ? B.e.name : "-", 52, true, true);
+    textFit(g, 160, y + 25, INK_SOFT, speciesName(A.e.species), 52, true, true);
+    if (okB) textFit(g, 220, y + 25, INK_SOFT, speciesName(B.e.species), 52, true, true);
     g.fillRect(14, y + 34, SCREEN_W - 28, 1, PAPER_DK);
     y += 46;
     char a[24], b[24];
@@ -673,14 +664,14 @@ struct BestiaryScreen : Screen {
         BestiaryEntry e;
         int id;
         if (!petListAt(i, e, id)) continue;
-        textAt(g, 20, ry + 8, 1, INK, e.name);
+        textFit(g, 20, ry + 8, INK, e.name, SCREEN_W - 44 - e.nOverlays * 12, false, on);
         if (id == 0) snprintf(buf, sizeof buf, "%s, in progress", speciesName(e.species));
         else {
           char d[24];
           datesOf(e, false, d, sizeof d);
           snprintf(buf, sizeof buf, "%s, %s", speciesName(e.species), d);
         }
-        textFit(g, 20, ry + 21, INK_SOFT, buf, SCREEN_W - 44);
+        textFit(g, 20, ry + 21, INK_SOFT, buf, SCREEN_W - 44, false, on);
         if (id)
           for (int k = 0; k < e.nOverlays; k++) overlayBadge(g, e.overlay[k], SCREEN_W - 26 - k * 12, ry + 9, 4);
       } else {
@@ -696,7 +687,7 @@ struct BestiaryScreen : Screen {
             if (!petListAt(k, e, id) || e.species != d) continue;
             len += snprintf(buf + len, sizeof buf - len, "%s%s", len ? ", " : "", e.name);
           }
-          textFit(g, 20, ry + 21, INK_SOFT, buf, SCREEN_W - 44);
+          textFit(g, 20, ry + 21, INK_SOFT, buf, SCREEN_W - 44, false, on);
         } else textAt(g, 20, ry + 21, 1, INK_SOFT, "Not raised yet");
       }
     }
@@ -854,7 +845,7 @@ struct FarewellScreen : Screen {
         for (int i = 0; i < e.nOverlays; i++)
           if (fade[i] > 128) {
             overlayBadge(g, e.overlay[i], 20 + (i % 2) * 112, y + (i / 2) * 16 + 3, 5);
-            textOutlined(g, 30 + (i % 2) * 112, y + (i / 2) * 16, 1, col::WHITE, INK, overlayName(e.overlay[i]));
+            textBox(g, 30 + (i % 2) * 112, y + (i / 2) * 16, 104, 1, col::WHITE, overlayName(e.overlay[i]), true, TA_LEFT, INK);
           }
         if (!e.nOverlays) textCentreOutlined(g, y, 1, col::WHITE, INK, "No overlays: a balanced month");
         if (act != ACT_IDLE && e.mood < MOOD_COUNT) {

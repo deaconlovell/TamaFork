@@ -348,3 +348,18 @@ the status card, as before. Hold-and-turn still zooms. On the floor plan the Liv
 decorate"); its own Tidy/Decorate screen is gone. **Tidy up** moved to the Bedroom, a third bubble after Put to sleep
 and Wardrobe, with its log, undo and edit as before; the Bedroom is now a habit room. The dusty specks of an overdue
 tidy show on Home and in the Bedroom.
+
+132. **No text is cut off: long names slide** (Ber). Long playlist, artist, album and song names in the jukebox, and
+other text elsewhere, were cut short with ".." or ran off their boxes and the screen. Ber chose one line and sliding
+over wrapping, and sliding only for what is picked. Now:
+- `textBox` (ui.cpp) draws text in a box: as it is if it fits; else, on the picked row (or the one title on a screen,
+  like the song over the record), it slides inside the box: a 1.2 s pause, 30 px a second to its end, a 1.4 s pause,
+  back to the start. Rows not picked end in "..". The app redraws about 25 times a second while something slides.
+- The same slide for the e-reader's own fonts (`uiTextLive`): the library, the shelf, loans and the reader's menus.
+- Safety nets for text drawn the old way: centred text still too wide at the small size slides, and text that would
+  cross the screen's edge slides inside it.
+- Where it's used: the jukebox's cards, record title and artist, plate, readout and menu; the wooden signs' titles,
+  rows (the label and value share the plank) and notes; caption boxes; the Bestiary; the market's names; check-in
+  text that runs past its lines.
+- The emulator checks every screen the tests draw and prints `TEXTCHECK` for text off the screen or letters drawn over
+  other letters (more than a few pixels, and not under something drawn later). What's left are frames mid-animation.

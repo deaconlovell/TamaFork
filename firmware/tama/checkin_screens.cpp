@@ -116,10 +116,9 @@ static int wrapText(Canvas &g, int x, int y, int w, int lineH, uint16_t c, const
     }
     int take = n;
     if (s[n] && lastSpace > 0) take = lastSpace;
-    if (lines == maxLines - 1 && s[take]) {   // the last line: an ellipsis
-      take = n > 2 ? n - 2 : n;
-      memcpy(line, s, take);
-      strcpy(line + take, "..");
+    if (lines == maxLines - 1 && s[take]) {   // the last line: the rest of it, sliding (decision 132)
+      textBox(g, x, y, w, 1, c, s, true, centre ? TA_CENTRE : TA_LEFT);
+      return lines + 1;
     } else {
       memcpy(line, s, take);
       line[take] = 0;
