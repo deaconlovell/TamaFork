@@ -3256,6 +3256,136 @@ static void testReading() {
   emu.sdPath = "sdcard";
 }
 
+// The nightly books sync and Browse's Refresh catalog (docs/ereader.md §9.1), against a pretend Tama Helper
+static void writeText(const std::string &p, const std::string &t) {
+  FILE *f = fopen(p.c_str(), "wb");
+  fwrite(t.data(), 1, t.size(), f);
+  fclose(f);
+}
+static void testBookSync() {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  fs::remove_all("booksync_card", ec);
+  fs::remove_all("tests/srv", ec);
+  fs::copy("tests/sd", "booksync_card", fs::copy_options::recursive, ec);
+  fs::create_directories("booksync_card/animals");
+  writeText("booksync_card/animals/p001.bin", "");   // how the emulator knows a card is in
+  emu.sdPath = "booksync_card";
+  hal_save("rdprefs", "", 0);
+  readerPrefs = ReaderPrefs();
+  readerPrefsLoad();
+  libSyncTakeNews();
+  // the server: catalog v2 (Bramble Hollow gone, New Arrival came), a dictionary
+  fs::create_directories("tests/srv/books/thumbs");
+  fs::create_directories("tests/srv/books/dict");
+  std::string tsv = fileText("tests/sd/books/catalog.tsv"), out;
+  for (size_t a = 0, b; a < tsv.size(); a = b + 1) {
+    b = tsv.find('\n', a);
+    if (b == std::string::npos) b = tsv.size();
+    std::string line = tsv.substr(a, b - a);
+    if (line.rfind("c0ffee000003", 0) == 0) continue;
+    out += line + "\n";
+  }
+  out += "d00d00000001\tNew Arrival\tSam Wells\t\t\t50000\t320000\t2026-12-20\t\n";
+  writeText("tests/srv/books/catalog.tsv", out);
+  writeText("tests/srv/books/catalog.json", "{\"schema\": 1, \"version\": 2, \"count\": 14, \"file\": \"catalog.tsv\"}");
+  writeText("tests/srv/books/thumbs/d00d00000001.565", std::string(60 * 90 * 2, '\x11'));
+  fs::copy_file("tests/sd/books/dict/en.tdx", "tests/srv/books/dict/en.tdx", fs::copy_options::overwrite_existing);
+  char dj[200];
+  snprintf(dj, sizeof dj, "{\"file\": \"en.tdx\", \"size\": %u, \"crc32\": \"%08x\", \"edition\": \"2025\"}",
+           (unsigned)fs::file_size("tests/sd/books/dict/en.tdx"), (unsigned)fileCrc("tests/sd/books/dict/en.tdx"));
+  writeText("tests/srv/books/dict/dict.json", dj);
+  const char *SRV = "http://10.0.0.2:8484/";
+  emu.serveUrl = SRV;
+  emu.serveDir = "tests/srv";
+  musicSyncSetUrl(SRV);
+  netSetWifi("Ber's Wi-Fi", "tama1234");
+  std::vector<std::string> calls;
+  emu.httpPost = [&](const std::string &url, const std::string &body, std::string &reply) {
+    calls.push_back(url.substr(url.rfind('/') + 1) + " " + body);
+    reply = "{\"ok\": true, \"finished\": [], \"catalog_version\": 2, \"loans\": []}";
+    return 200;
+  };
+  // a book read, a session to send
+  readerBook("a0b1c2d3e4f5", true)->position = 1234;
+  snprintf(readerBook("a0b1c2d3e4f5", true)->lastRead, 20, "2026-12-20 21:00:00");
+  readerPrefsSave();
+  writeText("booksync_card/books/sessions.json", "[\n{\"id\":\"a0b1c2d3e4f5\",\"start\":\"2026-12-20 20:30:00\",\"end\":\"2026-12-20 21:00:00\",\"seconds\":1500}\n]\n");
+
+  LibSyncReport r = libSync(false, nullptr);
+  CHECK(r.result == LIB_OK && r.books == 1 && r.sessions == 1);
+  CHECK(calls.size() == 2 && calls[0].rfind("progress {\"device\":\"tama\",\"books\":[{\"id\":\"a0b1c2d3e4f5\",\"position\":", 0) == 0);
+  CHECK(calls[0].find("\"last_read\":\"2026-12-20 21:00:00\"") != std::string::npos && calls[0].find("\"highlights\":[]") != std::string::npos);
+  CHECK(calls[0].find("\"reading_sessions\":[\n{\"id\":\"a0b1c2d3e4f5\",\"start\":\"2026-12-20 20:30:00\"") != std::string::npos);
+  CHECK(calls[1] == "status {\"device\":\"tama\",\"have\":[\"a0b1c2d3e4f5\"]}");
+  CHECK(!fs::exists("booksync_card/books/sessions.json"));
+  CHECK(r.catalogChanged && r.catalogVersion == 2 && r.newBooks == 1 && r.thumbsGot == 1 && r.thumbsGone == 1);
+  CHECK(fileText("booksync_card/books/catalog.tsv") == out && fs::exists("booksync_card/books/thumbs/d00d00000001.565"));
+  CHECK(!fs::exists("booksync_card/books/thumbs/c0ffee000003.565") && fs::exists("booksync_card/books/thumbs/a0b1c2d3e4f5.565"));
+  CHECK(fileText("booksync_card/books/catalog.json").find("\"version\": 2") != std::string::npos);
+  CHECK(r.dict == DICT_SAME && fs::exists("booksync_card/books/dict/dict.json"));   // the card's copy is the server's
+  fs::remove("booksync_card/books/dict/dict.json");
+  writeText("booksync_card/books/dict/en.tdx", "old");   // an older dictionary
+  r = libSync(false, nullptr);
+  CHECK(r.dict == DICT_WAITING && !fs::exists("booksync_card/books/dict/dict.json"));   // not charging: it waits
+  CHECK(emu.wifiJoined.empty());
+  // Browse says what came
+  backHome();
+  myBooksOpen();
+  run(30);
+  browseOpen();
+  run(30);
+  shot("browse-newbooks");
+  CHECK(browseShown() == 14 && libSyncTakeNews() == 0);
+  press(BTN_A);
+  press(BTN_A);
+
+  // the next night, charging: the catalog is the same; the dictionary comes
+  calls.clear();
+  r = libSync(true, nullptr);
+  CHECK(r.result == LIB_OK && r.sessions == 0 && !r.catalogChanged && r.newBooks == 0 && r.dict == DICT_GOT);
+  CHECK(calls[0].find("\"reading_sessions\":[]") != std::string::npos);
+  CHECK(fs::exists("booksync_card/books/dict/dict.json") && fileCrc("booksync_card/books/dict/en.tdx") == fileCrc("tests/sd/books/dict/en.tdx"));
+  r = libSync(true, nullptr);
+  CHECK(r.dict == DICT_SAME);
+
+  // the library can't be reached: the sessions stay for next time
+  writeText("booksync_card/books/sessions.json", "[\n{\"id\":\"a0b1c2d3e4f5\",\"seconds\":60}\n]\n");
+  emu.httpPost = nullptr;
+  r = libSync(false, nullptr);
+  CHECK(r.result == LIB_NO_SERVER && fs::exists("booksync_card/books/sessions.json"));
+  emu.httpPost = [&](const std::string &, const std::string &, std::string &reply) { reply = "{\"ok\": true}"; return 200; };
+
+  // Refresh catalog in Browse: a turn back from Search, click
+  out += "d00d00000002\tSecond Arrival\tAda Quill\t\t\t30000\t200000\t2026-12-21\t\n";
+  writeText("tests/srv/books/catalog.tsv", out);
+  writeText("tests/srv/books/catalog.json", "{\"schema\": 1, \"version\": 3, \"file\": \"catalog.tsv\"}");
+  myBooksOpen();
+  run(30);
+  browseOpen();
+  run(700);
+  CHECK(browseShown() == 14 && browseSelected() == -1);
+  turn(-1);
+  CHECK(browseSelected() == 14);    // the Refresh row
+  shot("browse-refresh");
+  app_inject(EV_CLICK); run(30);
+  run(100);
+  CHECK(browseShown() == 15 && !fs::exists("booksync_card/books/sessions.json"));
+  shot("browse-refreshed");
+  press(BTN_A);
+  press(BTN_A);
+
+  // cleaning up
+  emu.httpPost = nullptr;
+  emu.serveUrl.clear();
+  fs::remove_all("tests/srv", ec);
+  fs::remove_all("booksync_card", ec);
+  hal_save("rdprefs", "", 0);
+  netForget();
+  backHome();
+  emu.sdPath = "sdcard";
+}
+
 // The e-reader's fonts (docs/ereader.md §5): tests/sd/books/fonts holds tools/fontgen's 18 px sets
 // (and Atkinson Regular at 14 px).
 static void testFonts() {
@@ -4742,6 +4872,7 @@ int main(int argc, char **argv) {
   testBrowse();
   testBorrow();
   testReading();
+  testBookSync();
   testMusicSync();
   testNightlyScreenOff();
   testCheckinScreens();

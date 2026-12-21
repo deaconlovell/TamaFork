@@ -9,6 +9,8 @@
 #include <vector>
 #include "app.h"
 #include "book.h"
+#include "library.h"
+#include "net.h"
 #include "catalog.h"
 #include "hal.h"
 #include "reader.h"
@@ -39,7 +41,14 @@ class BrowseScreen : public Screen {
     msgUntil = 0;
     scanShelf();
     refresh();
+    refreshing = false;
     hal_log("[browse] %d books in the catalog\n", cat.count());
+    if (int news = libSyncTakeNews()) {   // the nightly sync brought books
+      char t[48];
+      snprintf(t, sizeof t, "%d new book%s in the library", news, news == 1 ? "" : "s");
+      say(t);
+      msgUntil += 1200;
+    }
   }
   void leave() override {
     cat.clear();
@@ -49,13 +58,19 @@ class BrowseScreen : public Screen {
     italic.unload();
   }
   bool animate(uint32_t now) override {
+    if (refreshing && refreshDrawn) { doRefresh(); return true; }
     if (shelfDirty || seenChanges != libChanges) { shelfDirty = false; seenChanges = libChanges; scanShelf(); return true; }
     if (msgUntil && now >= msgUntil) { msgUntil = 0; return true; }
     return false;
   }
 
   bool event(Ev e) override {
-    if (!have) { if (e == EV_A || e == EV_CLICK || e == EV_ZOOM_OUT) app_pop(); return true; }
+    if (refreshing) return true;
+    if (!have) {
+      if (e == EV_CLICK) startRefresh();
+      else if (e == EV_A || e == EV_ZOOM_OUT) app_pop();
+      return true;
+    }
     switch (mode) {
       case LIST: return listEvent(e);
       case LETTER: return letterEvent(e);
@@ -74,8 +89,10 @@ class BrowseScreen : public Screen {
     const ReaderTheme &t = readerTheme();
     g.fillScreen(t.bg);
     if (!have) {
-      uiLines(g, small, 14, 120, "The library's catalog isn't on the card yet. It comes with the next sync.", t.text,
-              SCREEN_W - 14, 4);
+      uiLines(g, small, 14, 120, "The library's catalog isn't on the card yet. It comes with the next sync, or click to get it now.",
+              t.text, SCREEN_W - 14, 5);
+      if (refreshing) drawRefreshing(g, t);
+      if (msgUntil) uiToast(g, small, t, 150, msg);
       return;
     }
     if (mode == DETAIL || mode == TRADE || mode == CONFIRM) drawDetail(g, t);
@@ -84,8 +101,37 @@ class BrowseScreen : public Screen {
     if (mode == CONFIRM) drawConfirm(g, t);
     if (mode == LETTER) drawLetter(g, t);
     if (mode == SEARCH) drawWheel(g, t);
+    if (refreshing) drawRefreshing(g, t);
     if (msgUntil) uiToast(g, small, t, 150, msg);
   }
+  void drawRefreshing(Canvas &g, const ReaderTheme &t) {
+    g.fillRoundRect(24, 120, SCREEN_W - 48, 60, 10, t.text);
+    uiText(g, small, 40, 150 + small.ascent / 2, "Asking the library\xE2\x80\xA6", t.bg, SCREEN_W - 30);
+    refreshDrawn = true;
+  }
+
+  // "Refresh catalog" (docs/ereader.md §9.1): the nightly sync's books part, now (no dictionary)
+  bool refreshing = false, refreshDrawn = false;
+  void startRefresh() { refreshing = true; refreshDrawn = false; }
+  void doRefresh() {
+    refreshing = false;
+    if (!netHasWifi()) { say("Set up Wi-Fi in the Attic first"); return; }
+    LibSyncReport r = libSync(false, nullptr);
+    libSyncTakeNews();   // said here instead
+    if (r.result != LIB_OK) { say(r.result == LIB_NO_WIFI ? "Couldn't join Wi-Fi" : "Couldn't reach the library"); return; }
+    if (r.catalogChanged) {
+      thumbs.clear();
+      have = cat.load();
+      sel = top = 0;
+      refresh();
+      scanShelf();
+    }
+    char t[48];
+    if (r.newBooks) snprintf(t, sizeof t, "%d new book%s", r.newBooks, r.newBooks == 1 ? "" : "s");
+    else snprintf(t, sizeof t, "%s", r.catalogChanged ? "Catalog updated" : "Up to date");
+    say(t);
+  }
+  int refreshRow() const { return (int)lst.size() + 1; }   // the last row, under the books
 
   // for tests
   int shown() const { return (int)lst.size(); }
@@ -174,10 +220,15 @@ class BrowseScreen : public Screen {
     return fast >= 3 ? 4 : 1;
   }
   bool listEvent(Ev e) {
-    int n = lst.size() + 1;
+    int n = lst.size() + 2;   // Search, the books, Refresh catalog
     switch (e) {
       case EV_CW: sel += step(); if (sel > n - 1) sel = n - 1; return true;
-      case EV_CCW: sel -= step(); if (sel < 0) sel = 0; return true;
+      case EV_CCW: {
+        // one deliberate turn back from Search (not the end of a spin up the list): Refresh catalog, at the bottom
+        bool fresh = hal_millis() - lastTurn > 600;
+        if (sel == 0 && fresh) { lastTurn = hal_millis(); sel = n - 1; return true; }
+        sel -= step(); if (sel < 0) sel = 0; return true;
+      }
       case EV_B:
         order = (CatOrder)((order + 1) % CAT_ORDERS);
         refresh();
@@ -188,10 +239,11 @@ class BrowseScreen : public Screen {
       case EV_LONG_CLICK:
         if (order == CAT_NEWEST) { say("Letters work by title or author"); return true; }
         mode = LETTER;
-        letter = sel > 0 ? strchr(LETTERS, Catalog::letterOf(cat.book(lst[sel - 1]), order)) - LETTERS : 1;
+        letter = sel > 0 && sel < refreshRow() ? strchr(LETTERS, Catalog::letterOf(cat.book(lst[sel - 1]), order)) - LETTERS : 1;
         return true;
       case EV_CLICK:
         if (sel == 0) { mode = SEARCH; wheel = 0; return true; }
+        if (sel == refreshRow()) { startRefresh(); return true; }
         mode = DETAIL;
         return true;
       case EV_A: case EV_ZOOM_OUT:
@@ -225,7 +277,15 @@ class BrowseScreen : public Screen {
       if (bsel >= top + ROWS) top = bsel - ROWS + 1;
     } else top = 0;
     int y0 = HEAD + SEARCH_H;
-    for (int i = 0; i < ROWS && top + i < (int)lst.size(); i++) drawRow(g, t, cat.book(lst[top + i]), y0 + i * ROW, top + i == bsel);
+    for (int i = 0; i < ROWS && top + i <= (int)lst.size(); i++) {
+      int y = y0 + i * ROW;
+      if (top + i < (int)lst.size()) { drawRow(g, t, cat.book(lst[top + i]), y, top + i == bsel); continue; }
+      bool on = top + i == bsel;   // the Refresh catalog row
+      g.fillRoundRect(8, y + 8, SCREEN_W - 16, 30, 10, on ? t.ruler : rgb565Mix(t.bg, t.text, 1));
+      if (on) g.drawRoundRect(8, y + 8, SCREEN_W - 16, 30, 10, t.cursor);
+      const char *r = "Refresh catalog";
+      uiText(g, small, (SCREEN_W - uiWidth(small, r)) / 2, y + 23 + small.ascent / 2 - 1, r, t.text, SCREEN_W);
+    }
     if (lst.empty()) uiText(g, small, 14, y0 + 40, query.empty() ? "No books in the catalog." : "No books match.", dim, SCREEN_W);
     if ((int)lst.size() > ROWS) {   // where in the list
       int h = SCREEN_H - y0 - 2, bar = h * ROWS / lst.size();

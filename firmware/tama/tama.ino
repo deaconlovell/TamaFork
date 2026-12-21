@@ -14,6 +14,7 @@
 #include "wallet.h"
 #include "screens.h"
 #include "reader.h"
+#include "library.h"
 #include "market.h"
 #include "items.h"
 #include "net.h"
@@ -41,6 +42,7 @@ static void help() {
       "  fonts                                   the e-reader's font test (rotate, click, long click, B)\n"
       "  read ID                                 open /books/lib/ID.tbk in the reader\n"
       "  books | browse                          My Books (the books on the card) / the library's catalog\n"
+      "  booksync                                the books part of the nightly sync (progress, catalog, dictionary)\n"
       "  market | wardrobe | decorate            open the Market, the wardrobe, Decorate\n"
       "  itemsclear                              own nothing again (coins kept)\n"
       "  coins N                                 add N coins (or take, with -N)\n"
@@ -121,6 +123,13 @@ static void handle(String s) {
   } else if (s == "books") {   // Library > Books
     app_home();
     myBooksOpen();
+  } else if (s == "booksync") {   // the books part of the nightly sync, now
+    auto progress = [](uint32_t done, uint32_t total) {
+      static uint32_t lastAt = 0;
+      if (millis() - lastAt > 2000) { lastAt = millis(); Serial.printf("[library] %u / %u KB\n", (unsigned)(done >> 10), (unsigned)(total >> 10)); }
+      return Serial.available() == 0;   // typing anything stops it
+    };
+    libSync(hal_charging(), progress);
   } else if (s == "browse") {   // the library's catalog
     app_home();
     myBooksOpen();

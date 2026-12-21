@@ -12,6 +12,7 @@
 #include "net.h"
 #include "music.h"
 #include "musicsync.h"
+#include "library.h"
 #include "sound.h"
 
 static InputDecoder input;
@@ -317,7 +318,10 @@ void app_loop() {
       if (clockSet) { clockForce = true; readClock(hal_millis()); }
     } else if (musicSyncDue(now, timeOk, t)) {   // the nightly music sync (spec 20.4): off until Ber turns it on
       // any button stops it (so the device wakes at once); it carries on the next time the screen is off tonight
-      musicSyncRun(false, now, [](const char *, uint64_t, uint64_t) { return hal_buttons() == 0; });
+      MusicSyncReport m = musicSyncRun(false, now, [](const char *, uint64_t, uint64_t) { return hal_buttons() == 0; });
+      // then the books (docs/ereader.md §9.1): progress, catalog, covers; the dictionary only while charging
+      if (m.result != MS_STOPPED && m.result != MS_NO_WIFI && m.result != MS_NO_CARD)
+        libSync(hal_charging(), [](uint32_t, uint32_t) { return hal_buttons() == 0; });
     }
     Ev e = input.next();
     input.clear();

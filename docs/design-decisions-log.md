@@ -254,3 +254,15 @@ last input); sessions of 30 s or more are added to `/books/sessions.json` for th
 600 words a minute); the end card says "+30 coins", or that it was quicker than reading pace. The coins count toward
 lifetime and this cycle's earnings like a game's. Also fixed a test that read the PC's clock: from 21 Dec 2026 the
 test pet grew up mid-run.
+
+123. **The books part of the nightly sync, and Refresh catalog** (docs/ereader.md §9.1, build step 11). After the nightly
+music sync (same night, same rules: Music sync on, 00:30-05:00, enough battery), `libSync` joins Wi-Fi and: POSTs
+`progress` with every book on the card (page, anchor, %, finished, last read, its notes file's highlights and
+bookmarks whole) and the unsent `/books/sessions.json`, which is deleted only after the server's ok; POSTs `status`
+with `have`; GETs `books/catalog.json` and, if its version differs from the card's, `catalog.tsv`, the covers of
+books without one (a 404 is a book with no cover) and deletes covers of books that left; then
+`books/dict/dict.json`, and if its crc32 differs from the card's (or the card has none) downloads the dictionary
+(resumed, size and CRC checked) **only while charging**. New books are counted, and Browse says "12 new books in the
+library" the next time it opens. **Refresh catalog** is a row under the last book in Browse; one deliberate turn back
+from the Search row jumps to it (not the end of a fast spin up the list). It runs the same sync without the
+dictionary and says "3 new books", "Catalog updated" or "Up to date". Serial `booksync` runs it by hand.
