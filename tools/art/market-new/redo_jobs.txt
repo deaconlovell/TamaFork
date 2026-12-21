@@ -38,3 +38,10 @@ viking_helmet_b f5339876-817a-4abb-a000-0b65bfe5b1b1
 viking_helmet_c 4fc757f9-d4aa-4d92-b42a-1a875b5e5c84
 cat_eye_glasses_b 5dba3f5e-445d-4632-b741-247bb87d4d90
 goggles_b 37f355c3-b86e-41c0-8706-cdbda9c28491
+# round 6 redos
+top_hat_a 8ce8d770-7504-461a-8ed8-1596746d20f2
+top_hat_b 71dc58f3-6dc0-4677-8e54-250bba6256ac
+flower_crown_a 2a98ac37-866f-4ed0-91eb-e03b31e99f37
+flower_crown_b 8a781ee5-463c-4b00-b16f-5ef661343560
+aviators_a dcdff883-bcc8-4eed-90a6-a3d6d9d4c2a3
+aviators_b c1fb9447-c8bb-4344-a056-c64b18e50f71

@@ -30,7 +30,7 @@ def apply(key, w, h, mask_b64, out_dir, pal=None):
     im = Image.open(source(key)).convert('RGBA')
     if im.size != (w, h):
         raise ValueError(f'{key}: the edit is {w}x{h} but the picture is {im.size[0]}x{im.size[1]}')
-    raw = base64.b64decode(mask_b64)
+    raw = base64.b64decode(mask_b64 + '=' * (-len(mask_b64) % 4))   # a paste can lose the padding
     px = im.load()
     n = 0
     if pal is None:                     # the old 2-bit codes: 2 is black
