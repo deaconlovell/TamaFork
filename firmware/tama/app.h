@@ -38,6 +38,7 @@ void app_inject(Ev e);   // as if the input happened (serial commands, tests)
 void app_push(Screen *s);
 void app_pop();
 void app_home();
+void app_zoom_to(int level);   // 0 floor plan, 1 Home, 2 forms: as the hold-and-turn zoom, flown
 void app_dirty();        // redraw on the next loop
 void app_sleep_now();
 void app_block_sleep(bool on);  // the focus timer keeps the screen on

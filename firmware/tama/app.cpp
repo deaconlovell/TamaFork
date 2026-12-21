@@ -86,6 +86,7 @@ static void setZoom(int z, bool animate = false, bool head = false) {
 }
 
 static int zoomP;
+void app_zoom_to(int level) { zoomP = 0; setZoom(level, true); }
 void app_home() {
   zoomP = 0;
   homing = true;

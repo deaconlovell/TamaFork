@@ -210,8 +210,15 @@ static void drawMessOverlay(Canvas &g) {
 static bool cheerPending = false;  // a room log cleared a need: the pet cheers on Home (spec 10)
 
 // ---------------------------------------------------------------- Home
+// Home's Decorate bubble (decision 131), drawn by helpers further down
+static void homeDecorDraw(Canvas &g, uint32_t now, float pop);
+
 struct HomeScreen : Screen {
   const char *music() const override { return "home"; }
+  // Turning picks the Decorate bubble; nothing picked is the clear view. It clears itself after a while.
+  static const uint32_t DECOR_MS = 8000;
+  bool decor = false;
+  uint32_t decorAt = 0, decorNow = 0;
   static const int GROUND = HUD_H + HOME_FEET;  // where the pet's feet are
   static const uint16_t OUTLINE = 0x28A4;  // dark plum, around text on the wallpaper
   static const int MIN_X = 70, MAX_X = 170;
@@ -223,10 +230,16 @@ struct HomeScreen : Screen {
 
   HomeScreen() : Screen("Home") {}
   bool event(Ev e) override {
-    if (e == EV_CLICK) { app_push(scrStatus); return true; }
+    if (e == EV_CW || e == EV_CCW) { decor = !decor && !petAsleep(); decorAt = decorNow; return true; }
+    if (e == EV_CLICK) {
+      bool d = decor;
+      decor = false;
+      app_push(d ? scrDecorate : scrStatus);
+      return true;
+    }
     return false;
   }
-  void enter() override { lastFrame = -1; actUntil = 0; }
+  void enter() override { lastFrame = -1; actUntil = 0; decor = false; }
 
   void start(uint8_t a, uint32_t now, uint32_t ms) {
     act = a;
@@ -275,6 +288,13 @@ struct HomeScreen : Screen {
     const Sprite &s = petSprite();
     uint32_t dt = lastT ? now - lastT : 0;
     lastT = now;
+    bool decorRedraw = false;
+    if (decor) {   // the Decorate bubble bobs, then goes by itself
+      if (now - decorAt > DECOR_MS) decor = false;
+      decorRedraw = now / 110 != decorNow / 110 || !decor;
+    }
+    decorNow = now;
+    if (decorRedraw && !s.loaded) return true;
     // keep the dollhouse ready in the background, a room at a time, so zooming out never stalls
     if (now - lastPrep > 400) { lastPrep = now; housePrepare(app_time_ok() ? lightAt(app_now()) : LIGHT_DAY); }
     if (!s.loaded) return false;
@@ -298,7 +318,7 @@ struct HomeScreen : Screen {
     if ((habitSmelly() || habitDue(HABIT_TEETH)) && (int)(now / 120) != lastWave) { lastWave = (int)(now / 120); return true; }  // stink moves
     int cloud = cloudIcon(now);
     if (cloud != lastCloud) { lastCloud = cloud; return true; }   // a cloud comes or goes
-    return false;
+    return decorRedraw;
   }
 
   // Wavy green lines rising from the pet: the shower is overdue (spec 5.4).
@@ -412,8 +432,12 @@ struct HomeScreen : Screen {
         textCentre(g, GROUND + 12, 1, col::WARN, line);
       }
     }
-    if (petAsleep()) drawHint(g, "Asleep. Any button wakes it");
-    else drawKeys(g, "click", "status", "click", "hold + turn: zoom");
+    if (decor && !petAsleep()) {
+      float pop = decorNow - decorAt > 250 ? 1.f : (decorNow - decorAt) / 250.f;
+      homeDecorDraw(g, decorNow, pop);
+      drawKeys(g, "turn", "clear view", "click", "decorate");
+    } else if (petAsleep()) drawHint(g, "Asleep. Any button wakes it");
+    else drawKeys(g, "turn", "decorate", "click", "status");
   }
 } homeScreen;
 
@@ -999,6 +1023,12 @@ static void drawCaption(Canvas &g, const char *name, const char *tag, uint16_t t
   else if (line) textOutlined(g, 16, CAP_Y + 25, 1, 0xCE7F, INK, line);
 }
 
+static void homeDecorDraw(Canvas &g, uint32_t now, float pop) {
+  Spot sp = {IC_DECOR, 72, 112, false, false};   // the wall above the TV
+  drawSpots(g, &sp, 1, 0, pop, now);
+  drawCaption(g, "Decorate", nullptr, 0, "Wallpaper, flooring, decor");
+}
+
 // Redraws for the bobbing bubble, the pet breathing and the bubbles popping in.
 struct RoomView {
   uint32_t t0 = 0, now = 0;
@@ -1022,18 +1052,18 @@ struct RoomView {
 enum Room : uint8_t { R_BEDROOM, R_BATHROOM, R_KITCHEN, R_ATTIC, R_LIVING, R_LIBRARY, R_DOOR, R_COUNT };
 static const char *const ROOM_NAMES[R_COUNT] = {"Bedroom", "Bathroom", "Kitchen", "Attic",
                                                 "Living Room", "Library", "Front Door"};
-static const char *const ROOM_WHAT[R_COUNT] = {"Wardrobe, sleep", "Bathe, teeth", "Water, food, coffee", "Settings",
-                                               "Tidy up", "Focus timer", "Carnival, market"};
+static const char *const ROOM_WHAT[R_COUNT] = {"Sleep, wardrobe, tidy", "Bathe, teeth", "Water, food, coffee", "Settings",
+                                               "Home: decorate", "Focus timer", "Carnival, market"};
 // clockwise around the house
 static const Room RING[R_COUNT] = {R_BEDROOM, R_BATHROOM, R_ATTIC, R_LIBRARY, R_DOOR, R_LIVING, R_KITCHEN};
 
 // The habits logged in each room (only the enabled ones are shown).
 static const HabitID ROOM_HABITS[R_COUNT][3] = {
-    {HABIT_NONE, HABIT_NONE, HABIT_NONE},          // Bedroom: sleep (next)
+    {HABIT_TIDY, HABIT_NONE, HABIT_NONE},          // Bedroom: tidy (decision 131), with sleep and the wardrobe
     {HABIT_SHOWER, HABIT_TEETH, HABIT_NONE},       // Bathroom
     {HABIT_WATER, HABIT_FOOD, HABIT_COFFEE},       // Kitchen
     {HABIT_NONE, HABIT_NONE, HABIT_NONE},          // Attic: settings
-    {HABIT_TIDY, HABIT_NONE, HABIT_NONE},          // Living room
+    {HABIT_NONE, HABIT_NONE, HABIT_NONE},          // Living room: Home, with Decorate
     {HABIT_FOCUS, HABIT_NONE, HABIT_NONE},         // Library: focus timer (next)
     {HABIT_ENTERTAIN, HABIT_NONE, HABIT_NONE}};    // Front door: carnival (step 6)
 static const char *const LOG_VERB[HABIT_COUNT] = {"Drink water", "Eat", "Have a coffee", "Brush teeth",
@@ -1043,11 +1073,11 @@ static const char *const LOG_DONE[HABIT_COUNT] = {"Water +1", "Meal +1", "Coffee
 static bool timedHabit(HabitID h) { return h == HABIT_SHOWER || h == HABIT_TIDY; }
 // Where each of ROOM_HABITS' bubbles points (room coordinates).
 static const int16_t HABIT_SPOT[R_COUNT][3][2] = {
-    {{0, 0}, {0, 0}, {0, 0}},
+    {{40, 196}, {0, 0}, {0, 0}},              // Bedroom: the floor by the door
     {{156, 172}, {68, 140}, {0, 0}},          // Bathroom: the bath, the sink
     {{53, 158}, {100, 164}, {146, 164}},      // Kitchen: the fridge, the stove, the kettle
     {{0, 0}, {0, 0}, {0, 0}},
-    {{190, 170}, {0, 0}, {0, 0}},             // Living Room: the sofa
+    {{0, 0}, {0, 0}, {0, 0}},
     {{0, 0}, {0, 0}, {0, 0}},
     {{0, 0}, {0, 0}, {0, 0}}};
 
@@ -1077,14 +1107,21 @@ static void habitStatusText(HabitID h, char *out, int n) {
 //   B       edits the selected habit by hand: today's count, or for shower and tidy how
 //           long ago the last one was
 // Bathroom and Living Room go back to the floor plan once the prompt has gone (spec).
+static Screen *sleepPick();   // further down
+static void fmtClockMin(int minuteOfDay, char *out, int n);
+
+// A room's bubbles: its habits, and (Bedroom) sleep and the wardrobe. Decision 131 moved tidying to the
+// Bedroom and Decorate to Home; the Living Room on the floor plan is Home.
 struct HabitRoomScreen : Screen {
-  const char *music() const override { return room == R_KITCHEN ? "kitchen" : room == R_BATHROOM ? "bathroom" : "living"; }
+  enum Extra : uint8_t { EX_NONE, EX_DECOR, EX_SLEEP, EX_WARDROBE };
+  const char *music() const override {
+    return room == R_KITCHEN ? "kitchen" : room == R_BATHROOM ? "bathroom" : room == R_BEDROOM ? "bedroom" : "living";
+  }
   static const uint32_t TOAST_MS = 3000, FX_MS = 1400;
   Room room = R_KITCHEN;
-  HabitID items[3];
-  uint8_t spotOf[3];
+  HabitID items[5];
+  uint8_t spotOf[5], ex[5];   // ex: not a habit but somewhere to go
   int n = 0, sel = 0;
-  bool deco = false;   // the Living Room's last bubble: Decorate
   RoomView view;
   uint32_t nowMs = 0;
   // the effect and the undo prompt after a log
@@ -1099,22 +1136,24 @@ struct HabitRoomScreen : Screen {
   HabitRoomScreen() : Screen("Room") {}
   int houseRoom() const override { return room; }
   int backdropDim() const override { return 0; }  // the room as it is: the bubbles sit in it
+  void addExtra(Extra e) { items[n] = HABIT_NONE; spotOf[n] = 0; ex[n++] = e; }
   void enter() override {
     n = 0;
     view.reset();
+    if (room == R_BEDROOM) { addExtra(EX_SLEEP); addExtra(EX_WARDROBE); }
     for (int i = 0; i < 3; i++) {
       HabitID h = ROOM_HABITS[room][i];
-      if (h != HABIT_NONE && habitConfig(h).enabled) { spotOf[n] = (uint8_t)i; items[n++] = h; }
+      if (h != HABIT_NONE && habitConfig(h).enabled) { spotOf[n] = (uint8_t)i; ex[n] = EX_NONE; items[n++] = h; }
     }
+    if (room == R_LIVING) addExtra(EX_DECOR);
     sel = 0;
-    deco = room == R_LIVING;
     toastOn = editing = false;
     fxH = HABIT_NONE;
   }
-  int total() const { return n + (deco ? 1 : 0); }
-  bool onDeco() const { return deco && sel == n; }
+  int total() const { return n; }
+  bool onDeco() const { return n && ex[sel] != EX_NONE; }   // on a bubble that goes somewhere
   bool returns() const { return room != R_KITCHEN; }  // one log and done
-  HabitID cur() const { return n ? items[sel] : HABIT_NONE; }
+  HabitID cur() const { return n && !onDeco() ? items[sel] : HABIT_NONE; }
 
   void logIt() {
     HabitID h = cur();
@@ -1165,8 +1204,10 @@ struct HabitRoomScreen : Screen {
     if (!total()) return false;  // nothing here: A goes back
     if (e == EV_CW || e == EV_CCW) { sel = (sel + total() + (e == EV_CW ? 1 : -1)) % total(); return true; }
     if (onDeco()) {
-      if (e == EV_CLICK) { toastOn = false; app_push(scrDecorate); return true; }
-      return e == EV_B;
+      if (e != EV_CLICK) return false;
+      toastOn = false;
+      app_push(ex[sel] == EX_DECOR ? scrDecorate : ex[sel] == EX_SLEEP ? sleepPick() : scrWardrobe);
+      return true;
     }
     if (e == EV_CLICK) {
       if (returns() && toastOn && !undone) return true;  // already done: on its way out
@@ -1201,6 +1242,9 @@ struct HabitRoomScreen : Screen {
     y = HABIT_SPOT[room][spotOf[i]][1] + HUD_H - 40;
   }
   Spot spotFor(int i) {
+    if (ex[i] == EX_SLEEP) return {IC_MOON, 146, 164, false, false};       // the bed
+    if (ex[i] == EX_WARDROBE) return {IC_SHIRT, 87, 176, false, false};    // the nightstand
+    if (ex[i] == EX_DECOR) return {IC_DECOR, 72, 112, false, false};       // the wall above the TV
     HabitID h = items[i];
     bool met = !timedHabit(h) && habitToday(h) >= habitConfig(h).goal;
     return {(uint8_t)h, HABIT_SPOT[room][spotOf[i]][0], HABIT_SPOT[room][spotOf[i]][1], habitDue(h), met};
@@ -1264,19 +1308,25 @@ struct HabitRoomScreen : Screen {
   }
 
   void draw(Canvas &g) override {
-    if (room == R_LIVING && habitMessy()) drawMessOverlay(g);
+    if (room == R_BEDROOM && habitMessy()) drawMessOverlay(g);
     drawRoomTag(g, ROOM_NAMES[room]);
     if (!total()) {
       drawCaption(g, "Nothing to do", nullptr, 0, "Turn habits on in the Attic");
       drawKeys(g, "A", "back");
       return;
     }
-    Spot sp[4];
+    Spot sp[5];
     for (int i = 0; i < n; i++) sp[i] = spotFor(i);
-    if (deco) sp[n] = {IC_DECOR, 72, 112, false, false};   // the wall above the TV
     drawSpots(g, sp, total(), sel, view.pop(), nowMs);
     if (onDeco() && !toastOn) {
-      drawCaption(g, "Decorate", nullptr, 0, "Wallpaper, flooring, decor");
+      if (ex[sel] == EX_SLEEP) {
+        char a[12], b[12], line[40];
+        fmtClockMin(petWakeMinute(), a, sizeof a);
+        fmtClockMin(petSleepMinute(), b, sizeof b);
+        snprintf(line, sizeof line, "Usually awake %s - %s", a, b);
+        drawCaption(g, "Put to sleep", nullptr, 0, line);
+      } else if (ex[sel] == EX_WARDROBE) drawCaption(g, "Wardrobe", nullptr, 0, "Hats, glasses, neckwear, held");
+      else drawCaption(g, "Decorate", nullptr, 0, "Wallpaper, flooring, decor");
       if (total() > 1) drawKeys(g, "turn", "pick", "click", "go", "A", "back");
       else drawKeys(g, "click", "go", "A", "back");
       return;
@@ -1400,37 +1450,7 @@ struct SleepPickScreen : Screen {
   }
 } sleepPickScreen;
 
-struct BedroomScreen : Screen {
-  const char *music() const override { return "bedroom"; }
-  int sel = 0;
-  RoomView view;
-  BedroomScreen() : Screen("Bedroom") {}
-  int houseRoom() const override { return R_BEDROOM; }
-  int backdropDim() const override { return 0; }
-  void enter() override { sel = 0; view.reset(); }
-  bool animate(uint32_t now) override { return view.tick(now); }
-  bool event(Ev e) override {
-    if (e == EV_CW || e == EV_CCW) { sel ^= 1; return true; }
-    if (e == EV_CLICK) {
-      app_push(sel == 0 ? (Screen *)&sleepPickScreen : scrWardrobe);
-      return true;
-    }
-    return false;
-  }
-  void draw(Canvas &g) override {
-    drawRoomTag(g, "Bedroom");
-    Spot sp[2] = {{IC_MOON, 146, 164, false, false}, {IC_SHIRT, 87, 176, false, false}};
-    drawSpots(g, sp, 2, sel, view.pop(), view.now);
-    if (sel == 0) {
-      char a[12], b[12], line[40];
-      fmtClockMin(petWakeMinute(), a, sizeof a);
-      fmtClockMin(petSleepMinute(), b, sizeof b);
-      snprintf(line, sizeof line, "Usually awake %s - %s", a, b);
-      drawCaption(g, "Put to sleep", nullptr, 0, line);
-    } else drawCaption(g, "Wardrobe", nullptr, 0, "Hats, glasses, neckwear, held");
-    drawKeys(g, "turn", "pick", "click", "go", "A", "back");
-  }
-} bedroomScreen;
+static Screen *sleepPick() { return &sleepPickScreen; }
 
 // ---------------------------------------------------------------- Library: focus timer (spec 14.7)
 // Stopwatch counts up, Timer counts down from a target. Click starts / pauses / resumes.
@@ -1634,8 +1654,8 @@ struct FloorPlanScreen : Screen {
       Room r = RING[pos];
       if (r == R_DOOR) { transStart(TR_DIP); app_push(scrOutdoor); return true; }  // out of the front door
       if (r == R_ATTIC) app_push(scrSettings);
-      else if (r == R_KITCHEN || r == R_BATHROOM || r == R_LIVING) { habitRoomScreen.room = r; app_push(&habitRoomScreen); }
-      else if (r == R_BEDROOM) app_push(&bedroomScreen);
+      if (r == R_LIVING) { app_zoom_to(1); return true; }   // the Living Room is Home (decision 131)
+      else if (r == R_KITCHEN || r == R_BATHROOM || r == R_BEDROOM) { habitRoomScreen.room = r; app_push(&habitRoomScreen); }
       else if (r == R_LIBRARY) app_push(&libraryScreen);
       zoomRoom(r, true, app_top()->backdropDim());  // fly in over it
       return true;
@@ -3788,7 +3808,7 @@ Screen *scrEvolve = &evolveScreen;
 Screen *scrHabits = &habitListScreen;
 Screen *scrHabitEdit = &habitEditScreen;
 Screen *scrHabitRoom = &habitRoomScreen;
-Screen *scrBedroom = &bedroomScreen;
+Screen *scrBedroom = &habitRoomScreen;
 Screen *scrSleepPick = &sleepPickScreen;
 Screen *scrGoodnight = &goodnightScreen;
 Screen *scrLibrary = &libraryScreen;

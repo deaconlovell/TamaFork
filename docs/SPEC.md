@@ -739,6 +739,9 @@ choice: gold for the picked one, orange if due, green if done.
 - Inputs: rotate = nothing; click = nothing (**[TBD]** suggested: show a quick status card with today's habit
   progress); hold + CW = Zoomed In (Mood); hold + CCW = Floor Plan; A = nothing; B = nothing.
 
+- **[CHANGED: decision 131]** Turning on Home picks a Decorate bubble (8 s, then the clear view again); click on it
+  opens Decorate, click with nothing picked opens the status card. The floor plan's Living Room is Home. Tidy is in the Bedroom.
+
 ### 14.2 Floor Plan (zoom level: Zoomed Out)
 **Entry:** hold + rotate CCW from Home.
 ```

@@ -143,7 +143,8 @@ static void openSettings() {
   for (int i = 0; i < 7; i++) {    // the floor plan remembers the last room: go round to the Attic
     press(BTN_PUSH);
     if (app_top() == scrSettings) break;
-    press(BTN_A);
+    if (app_top() == scrHome) zoom(-1);   // the Living Room is Home (decision 131)
+    else press(BTN_A);
     turn(1);
   }
   CHECK(app_top() == scrSettings);
@@ -649,7 +650,8 @@ static void openRoom(const char *name) {
   for (int i = 0; i < 8; i++) {
     press(BTN_PUSH);
     if (app_top() == scrHabitRoom && !strcmp(habitRoomName(), name)) return;
-    if (app_top() != scrFloorPlan) press(BTN_A);
+    if (app_top() == scrHome) zoom(-1);   // the Living Room is Home (decision 131)
+    else if (app_top() != scrFloorPlan) press(BTN_A);
     turn(1);
   }
   CHECK(!"room not found");
@@ -721,12 +723,13 @@ static void testRooms() {
   CHECK(app_top() == scrHabitRoom);
   press(BTN_A);
 
-  // Living Room: tidy up
-  openRoom("Living Room");
-  shot("15a-living");
+  // Bedroom: tidy up (decision 131: after Sleep and the Wardrobe)
+  openRoom("Bedroom");
+  turn(2);
+  run(300); shot("15a-bedroom-tidy");
   press(BTN_PUSH);
   run(400);
-  shot("15b-living-tidy");
+  shot("15b-bedroom-tidied");
   CHECK(habitToday(HABIT_TIDY) == 1);
   run(3500);
   CHECK(app_top() == scrFloorPlan);
@@ -742,7 +745,8 @@ static void openScreen(Screen *target) {
   for (int i = 0; i < 8; i++) {
     press(BTN_PUSH);
     if (app_top() == target) return;
-    if (app_top() != scrFloorPlan) press(BTN_A);
+    if (app_top() == scrHome) zoom(-1);   // the Living Room is Home (decision 131)
+    else if (app_top() != scrFloorPlan) press(BTN_A);
     turn(1);
   }
   CHECK(!"screen not found");
@@ -760,7 +764,7 @@ static void testBedAndFocus() {
   onboard();
 
   // Bedroom > Put to sleep: 8 h the first time, 7 h 30 after two turns back
-  openScreen(scrBedroom);
+  openRoom("Bedroom");
   shot("17a-bedroom");
   press(BTN_PUSH);
   CHECK(app_top() == scrSleepPick);
@@ -786,7 +790,7 @@ static void testBedAndFocus() {
   run(300);                       // buttons count again once all are let go
 
   // a short nap that runs out by itself: the pet wakes, the screen stays off
-  openScreen(scrBedroom);
+  openRoom("Bedroom");
   press(BTN_PUSH);
   for (int i = 0; i < 40; i++) turn(-1);   // stops at 15 min
   press(BTN_PUSH);
@@ -1224,7 +1228,7 @@ static void testWallet() {
 // Clicking a room on the floor plan flies into it, and its menu sits over the room, dimmed;
 // leaving flies back out. Stills of each room's menu for the reel.
 static void testRoomZoom() {
-  openScreen(scrBedroom);                                          // press() waits out the fly-in
+  openRoom("Bedroom");                                          // press() waits out the fly-in
   CHECK(app_top() == scrBedroom && app_depth() == 2);
   run(400); shot("22a-bedroom-menu");
   emu.buttons |= BTN_A; run(60); emu.buttons &= ~BTN_A; run(60);
@@ -1238,8 +1242,16 @@ static void testRoomZoom() {
   openScreen(scrLibrary);
   run(400); shot("22c-library-menu");
   press(BTN_A);
-  openRoom("Living Room");
-  run(400); shot("22d-living-menu");
+  app_home(); run(20);
+  turn(1); run(400); shot("22d-home-decorate");   // Home: the Decorate bubble
+  CHECK(app_top() == scrHome);
+  run(8200);                                       // it clears itself
+  turn(1); press(BTN_PUSH);
+  CHECK(app_top() == scrDecorate);
+  press(BTN_A);
+  CHECK(app_top() == scrHome);
+  press(BTN_PUSH);                                 // nothing picked: the status card
+  CHECK(app_top() == scrStatus);
   press(BTN_A);
   openRoom("Kitchen");
   run(400); shot("22e-kitchen-menu");
@@ -4407,7 +4419,7 @@ static void testFilms() {
   openRoom("Bathroom");
   press(BTN_PUSH);
   film("bathroom", 3400);
-  openScreen(scrBedroom);
+  openRoom("Bedroom");
   press(BTN_PUSH); press(BTN_PUSH);
   film("goodnight", 3000);
   press(BTN_A);
@@ -4470,7 +4482,7 @@ static void testFilms() {
     press(BTN_A); press(BTN_A); press(BTN_A);
     app_home(); run(20);
     n = 0;
-    openScreen(scrBedroom);
+    openRoom("Bedroom");
     n = film("wardrobe", 800);
     step("wardrobe", 0, 1, 1000);               // the wardrobe
     step("wardrobe", BTN_PUSH, 0, 1500);
@@ -4499,7 +4511,6 @@ static void testFilms() {
     press(BTN_A); press(BTN_A);
     app_home(); run(20);
     n = 0;
-    openRoom("Living Room");
     n = film("decorate", 800);
     step("decorate", 0, -1, 1400);              // the Decorate bubble
     step("decorate", BTN_PUSH, 0, 1400);

@@ -339,3 +339,12 @@ below Reset settings (which still only resets the settings). It asks twice, with
   the sync's own records (NVS `wifi`, `net`, `msync`, `msyncr`, `msyncn`), so the nightly syncs carry on. The songs, the
   books, their covers, the catalog, the dictionary, fonts and creature sprites on the card are untouched.
 - Books borrowed from Tama Helper stay borrowed; the next sync reports them as unread.
+
+131. **Home gets Decorate; tidying moves to the Bedroom** (Ber). Home, the Living Room with the pet in it, is what the
+Tama shows when it wakes, but nothing there could be used without zooming out. Now turning the knob on Home picks a
+**Decorate** bubble (on the wall above the TV, with its caption); turning again, or 8 seconds without input, goes back
+to nothing picked: the clear view of the room. Click with Decorate picked opens Decorate; with nothing picked it opens
+the status card, as before. Hold-and-turn still zooms. On the floor plan the Living Room now flies to Home ("Home:
+decorate"); its own Tidy/Decorate screen is gone. **Tidy up** moved to the Bedroom, a third bubble after Put to sleep
+and Wardrobe, with its log, undo and edit as before; the Bedroom is now a habit room. The dusty specks of an overdue
+tidy show on Home and in the Bedroom.
