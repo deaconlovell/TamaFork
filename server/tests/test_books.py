@@ -467,3 +467,34 @@ def test_unlabelled_cover_page_becomes_the_cover():
     m, text, cover = ebook.read_tbk(tbk)
     assert cover is not None and thumb is not None and meta["pictures"] == 0      # cover, not a picture page
     assert text.startswith("\x03One")
+
+
+def test_catalog_names_from_grimmory_keep_ids_and_version(cfg, monkeypatch):
+    from tama_music import grimmory
+    d = cfg.library_dir / "George Orwell" / "1984"
+    d.mkdir(parents=True)
+    (d / "George Orwell - 1984.epub").write_bytes(make_epub(title="1984", author="George Orwel"))
+    d2 = cfg.library_dir / "R. F. Kuang"
+    d2.mkdir()
+    (d2 / "R. F. Kuang - Babel.epub").write_bytes(make_epub(
+        title="Babel : Or the Necessity of Violence (9780063021440)", author="Kuang, R. F.",
+        chapters=[("One", "<p>" + "Other words entirely. " * 60 + "</p>")]))
+    monkeypatch.setattr(grimmory, "catalog_meta", lambda c: {})
+    library.scan(cfg)
+    rows = (cfg.public_dir / "books" / "catalog.tsv").read_text().splitlines()[1:]
+    v1 = json.loads((cfg.public_dir / "books" / "catalog.json").read_text())["version"]
+    got = {r.split("\t")[1]: r.split("\t") for r in rows}
+    assert got["1984"][2] == "George Orwell" and got["Babel"][2] == "R. F. Kuang"
+    ids = {r.split("\t")[0] for r in rows}
+    # Ber renames a book in Grimmory: the catalog follows, ids stay, version goes up once
+    monkeypatch.setattr(grimmory, "catalog_meta", lambda c: {
+        "George Orwell/1984/George Orwell - 1984.epub": {"title": "Nineteen Eighty-Four", "subtitle": "",
+                                                        "authors": ["Orwell, George"], "series": "", "series_index": ""}})
+    library.scan(cfg)
+    library.scan(cfg)
+    rows = (cfg.public_dir / "books" / "catalog.tsv").read_text().splitlines()[1:]
+    assert {r.split("\t")[0] for r in rows} == ids
+    assert [r.split("\t")[1] for r in rows] == ["Babel", "Nineteen Eighty-Four"]       # sorted by the new titles
+    assert json.loads((cfg.public_dir / "books" / "catalog.json").read_text())["version"] == v1 + 1
+    bid = next(r.split("\t")[0] for r in rows if r.split("\t")[1] == "Babel")
+    assert library.get_book(cfg, bid)["raw"]["author"] == "Kuang, R. F."            # the file's own value is kept
