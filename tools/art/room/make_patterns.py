@@ -289,6 +289,79 @@ def _():
     return im
 
 
+@wall('waves', 'Ocean Waves')
+def _():
+    im = tile((150, 214, 240))
+    for band, (c, e) in enumerate((((70, 150, 220), (40, 110, 190)), ((255, 255, 255), (200, 230, 245)))):
+        for x in range(T):
+            y0 = 8 + band * 16 + round(3 * math.sin(x / T * 2 * math.pi * 2))
+            for y in range(y0, y0 + 4):
+                put(im, x, y, c)
+            put(im, x, y0 - 1, e)
+    for x, y in ((6, 3), (22, 18)):
+        put(im, x, y, (255, 255, 255))
+    return im
+
+
+@wall('clouds', 'Sky Clouds')
+def _():
+    im = tile((170, 214, 255))
+    for cx, cy in ((9, 9), (25, 25)):
+        for dx, r in ((-3, 3), (0, 4), (4, 3)):
+            disc(im, cx + dx, cy, r, (255, 255, 255), (190, 214, 240))
+        for dx in range(-5, 7):
+            put(im, cx + dx, cy + 3, (220, 234, 250))
+    return im
+
+
+@wall('argyle', 'Argyle')
+def _():
+    im = tile((180, 150, 230))
+    for y in range(T):
+        for x in range(T):
+            d = abs((x % 16) - 8) + abs((y % 16) - 8)
+            if d < 8:
+                put(im, x, y, (240, 150, 200) if ((x // 16) + (y // 16)) % 2 else (130, 110, 200))
+            if (x - y) % 16 == 0 or (x + y) % 16 == 0:
+                put(im, x, y, (255, 255, 255))
+    return im
+
+
+@floor('planks', 'Wood Planks')
+def _():
+    im = tile((222, 160, 100))
+    rnd = random.Random(5)
+    for row in range(4):
+        y0 = row * 8
+        c = rnd.choice([(222, 160, 100), (232, 176, 116), (208, 146, 88)])
+        for y in range(y0, y0 + 7):
+            for x in range(T):
+                put(im, x, y, c)
+        for x in range(T):
+            put(im, x, y0 + 7, (150, 96, 56))
+        seam = (row * 13) % T
+        for y in range(y0, y0 + 7):
+            put(im, seam, y, (150, 96, 56))
+        put(im, (seam + 6) % T, y0 + 3, (190, 126, 74))
+    return im
+
+
+@floor('hex', 'Honey Tile')
+def _():
+    im = tile((255, 210, 110))
+    for y in range(T):
+        for x in range(T):
+            # a hexagon grid: 16 wide, offset every other row of 8
+            row = y // 8
+            xx = (x + (8 if row % 2 else 0)) % 16
+            yy = y % 8
+            if yy == 0 or (xx in (0, 15) and yy > 0) or (yy in (1, 7) and xx in (1, 14)):
+                put(im, x, y, (220, 150, 50))
+            elif yy == 2 and 3 <= xx <= 5:
+                put(im, x, y, (255, 240, 180))
+    return im
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for key, (name, f) in WALLS.items():
