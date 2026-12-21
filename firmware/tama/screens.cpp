@@ -1,5 +1,7 @@
 #include "screens.h"
 #include "reading.h"
+#include "reader.h"
+#include "library.h"
 #include "bestiary.h"
 #include "net.h"
 #include "music.h"
@@ -1997,7 +1999,7 @@ struct HabitListScreen : Screen {
 
 // ---------------------------------------------------------------- Attic > About (spec 14.8: About, Storage)
 struct AboutScreen : Screen {
-  enum { VERSION, BATTERY, CARD, DICT, COUNT };
+  enum { VERSION, BATTERY, CARD, BOOKS, DICT, COUNT };
   WoodSign sign{COUNT, 34, 40};
   AboutScreen() : Screen("About") {}
   int backdropDim() const override { return 90; }
@@ -2018,7 +2020,11 @@ struct AboutScreen : Screen {
     sign.row(g, y, 0, false, false, "Version", TAMA_VERSION);
     sign.row(g, y += sign.rowH, 1, false, false, "Battery", bat);
     sign.row(g, y += sign.rowH, 2, false, false, "SD card", card);
-    sign.row(g, y += sign.rowH, 3, false, false, "Dictionary", "WordNet, CC BY");   // Open English WordNet
+    char ids[32][13], nb[24];
+    int books = libBooksOnCard(ids, 32);
+    snprintf(nb, sizeof nb, "%d on the card", books);
+    sign.row(g, y += sign.rowH, 3, false, false, "Books", nb);
+    sign.row(g, y += sign.rowH, 4, false, false, "Dictionary", "WordNet, CC BY");   // Open English WordNet
     sign.foot(g, y + sign.rowH, "Forked from Tamanimals", "Credits: CREDITS.md");
     drawKeys(g, "A", "back");
   }
@@ -3289,10 +3295,112 @@ struct JukeboxScreen : Screen {
 Screen *scrMusic = &jukeboxScreen;
 Screen *scrNowPlaying = &jukeboxScreen;
 
+// ---------------------------------------------------------------- Attic > Settings > Books (docs/ereader.md §11)
+// The reader's settings for every book. Layout stays in a book's own menu, where its effect shows.
+struct BooksSettingsScreen : Screen {
+  enum { MAXB, FONT, SIZE, COLOURS, RULER, WIDE, FOCUS, DICT, COUNT };
+  int sel = 0;
+  bool editing = false;
+  std::vector<std::string> faces;
+  int onCard = 0;
+  uint32_t dictBytes = 0;
+  WoodSign sign{COUNT, 34, 40};
+  BooksSettingsScreen() : Screen("Books settings") {}
+  int houseRoom() const override { return R_ATTIC; }
+  int backdropDim() const override { return 90; }
+  void enter() override {
+    sel = 0;
+    editing = false;
+    sign.reset();
+    readerPrefsLoad();
+    readerFaces(faces);
+    char ids[32][13];
+    onCard = libBooksOnCard(ids, 32);
+    dictBytes = 0;
+    if (HalFile *f = hal_fopen("/books/dict/en.tdx")) { dictBytes = hal_fsize(f); hal_fclose(f); }
+  }
+  void leave() override { readerPrefsSave(); }
+  void change(int dir) {
+    ReaderPrefs &p = readerPrefs;
+    switch (sel) {
+      case MAXB: { int m = readerMaxBooks + dir; readerMaxBooks = m < 1 ? 1 : m > 10 ? 10 : m; break; }
+      case FONT: {   // the next face that has a size on the card
+        int i = 0, n = faces.size();
+        for (int k = 0; k < n; k++) if (faces[k] == p.face) i = k;
+        for (int step = 1; step <= n; step++) {
+          const std::string &f = faces[((i + dir * step) % n + n) % n];
+          int sz = readerHasSize(f.c_str(), p.size) ? p.size : readerNearestSize(f.c_str(), p.size);
+          if (!readerHasSize(f.c_str(), sz)) continue;
+          snprintf(p.face, sizeof p.face, "%s", f.c_str());
+          p.size = sz;
+          break;
+        }
+        break;
+      }
+      case SIZE:   // the next size this face has
+        for (int s = p.size + dir; s >= 10 && s <= 40; s += dir)
+          if (readerHasSize(p.face, s)) { p.size = s; break; }
+        break;
+      case COLOURS: {   // the presets, then Custom if one was made
+        int n = THEME_PRESETS + (p.customSet ? 1 : 0);
+        p.theme = ((p.theme + dir) % n + n) % n;
+        break;
+      }
+    }
+  }
+  bool event(Ev e) override {
+    if (editing) {
+      if (e == EV_CW || e == EV_CCW) { change(e == EV_CW ? 1 : -1); return true; }
+      if (e == EV_CLICK || e == EV_A) { editing = false; readerPrefsSave(); return true; }
+      return e == EV_B;
+    }
+    if (e == EV_CW || e == EV_CCW) { sel = (sel + COUNT + (e == EV_CW ? 1 : -1)) % COUNT; return true; }
+    if (e == EV_CLICK) {
+      ReaderPrefs &p = readerPrefs;
+      if (sel == RULER) p.ruler = p.ruler == RULER_LINES ? RULER_SENTENCES : RULER_LINES;
+      else if (sel == WIDE) p.sideways = !p.sideways;
+      else if (sel == FOCUS) p.focus = !p.focus;
+      else if (sel == DICT) return true;   // only says what's there
+      else { editing = true; return true; }
+      readerPrefsSave();
+      return true;
+    }
+    if (e == EV_A) { app_pop(); return true; }
+    return false;
+  }
+  bool animate(uint32_t now) override { return sign.animate(now, sel); }
+  void draw(Canvas &g) override {
+    if (!app_backdrop()) drawBackdrop(g, R_ATTIC, backdropDim());
+    const ReaderPrefs &p = readerPrefs;
+    int y = sign.begin(g, "Books", "For every book");
+    const int R = sign.rowH;
+    char v[32];
+    snprintf(v, sizeof v, "%d", (int)readerMaxBooks);
+    sign.row(g, y, MAXB, sel == MAXB, editing, "Max books", v);
+    const char *fn = readerFaceName(p.face);
+    sign.row(g, y += R, FONT, sel == FONT, editing, "Font", !strcmp(p.face, "atkinson") ? "Atkinson" : fn);
+    snprintf(v, sizeof v, "%d px", p.size);
+    sign.row(g, y += R, SIZE, sel == SIZE, editing, "Size", v);
+    sign.row(g, y += R, COLOURS, sel == COLOURS, editing, "Colours", readerTheme().name);
+    sign.row(g, y += R, RULER, sel == RULER, false, "Ruler", p.ruler == RULER_SENTENCES ? "sentences" : "lines");
+    sign.row(g, y += R, WIDE, sel == WIDE, false, "Wide pictures", p.sideways ? "sideways" : "as they are");
+    sign.row(g, y += R, FOCUS, sel == FOCUS, false, "Counts as Focus", p.focus ? "on" : "off");
+    if (dictBytes && dictBytes < 1000000) snprintf(v, sizeof v, "%u KB", (unsigned)(dictBytes / 1000));
+    else if (dictBytes) snprintf(v, sizeof v, "%u.%u MB", (unsigned)(dictBytes / 1000000), (unsigned)(dictBytes / 100000 % 10));
+    else snprintf(v, sizeof v, "not yet");
+    sign.row(g, y += R, DICT, sel == DICT, false, "Dictionary", v);
+    char l1[40];
+    snprintf(l1, sizeof l1, "%d of %d books on the Tama", onCard, (int)readerMaxBooks);
+    sign.foot(g, y + R, l1, "Layout: in a book's menu");
+    if (editing) drawKeys(g, "turn", "change", "click", "done", "A", "done");
+    else drawKeys(g, "turn", "move", "click", "change", "A", "back");
+  }
+} booksSettingsScreen;
+
 // ---------------------------------------------------------------- Settings
 struct SettingsScreen : Screen {
   const char *music() const override { return "attic"; }
-  enum { NAME, HABITS, BRIGHT, SOUND, MUSIC, JUKE, SLEEP, BKEY, CLOCK, SETTIME, WIFI, CYCLE, ABOUT, RESET, COUNT };
+  enum { NAME, HABITS, BRIGHT, SOUND, MUSIC, JUKE, SLEEP, BKEY, CLOCK, SETTIME, WIFI, CYCLE, BOOKS, ABOUT, RESET, COUNT };
   int sel = 0;
   bool editing = false;
   SettingsScreen() : Screen("Attic: Settings") {}
@@ -3342,6 +3450,7 @@ struct SettingsScreen : Screen {
       else if (sel == NAME) { if (petAlive()) { nameRenaming = true; app_push(scrName); } }
       else if (sel == HABITS) app_push(&habitListScreen);
       else if (sel == CYCLE) app_push(&cycleSettingsScreen);
+      else if (sel == BOOKS) app_push(&booksSettingsScreen);
       else if (sel == ABOUT) app_push(&aboutScreen);
       else if (sel == RESET) app_push(&resetScreen);
       else editing = true;
@@ -3372,6 +3481,7 @@ struct SettingsScreen : Screen {
     sign.row(g, y += R, SETTIME, sel == SETTIME, false, "Date & time", ">");
     sign.row(g, y += R, WIFI, sel == WIFI, false, "Wi-Fi", netHasWifi() ? netSsid() : "off >");
     sign.row(g, y += R, CYCLE, sel == CYCLE, false, "Cycle", ">");
+    sign.row(g, y += R, BOOKS, sel == BOOKS, false, "Books", ">");
     sign.row(g, y += R, ABOUT, sel == ABOUT, false, "About", ">");
     sign.row(g, y += R, RESET, sel == RESET, false, "Reset settings", ">");
     char bat[32];

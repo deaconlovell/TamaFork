@@ -350,7 +350,7 @@ static void testApp() {
 
   // About shows the version and the card; Reset asks first (No is the default), then resets
   openSettings();
-  turn(12);                        // to "About"
+  turn(13);                        // to "About"
   press(BTN_PUSH);
   run(400);
   shot("6f-about");
@@ -3386,6 +3386,47 @@ static void testBookSync() {
   emu.sdPath = "sdcard";
 }
 
+// Attic > Settings > Books (docs/ereader.md §11): the reader's settings for every book
+static void testBooksSettings() {
+  emu.sdPath = "tests/sd";
+  hal_save("rdprefs", "", 0);
+  std::filesystem::remove("tests/sd/books/state.json");
+  readerPrefs = ReaderPrefs();
+  readerPrefsLoad();
+  openSettings();
+  turn(12);                         // "Books"
+  press(BTN_PUSH);
+  run(400);
+  CHECK(!strcmp(app_top()->title, "Books settings"));
+  shot("6h-books-settings");
+  press(BTN_PUSH); turn(2); press(BTN_PUSH);   // Max books: 3 -> 5
+  CHECK(readerMaxBooks == 5);
+  turn(1); press(BTN_PUSH); turn(1); press(BTN_PUSH);   // Font: Atkinson
+  CHECK(!strcmp(readerPrefs.face, "atkinson"));
+  turn(1); press(BTN_PUSH); turn(1); press(BTN_PUSH);   // Size: up one
+  CHECK(readerPrefs.size > 18 || !readerHasSize("atkinson", readerPrefs.size + 1));
+  turn(1); press(BTN_PUSH); turn(2); press(BTN_PUSH);   // Colours: Night
+  CHECK(readerPrefs.theme == THEME_NIGHT);
+  turn(1); press(BTN_PUSH);         // Ruler: sentences
+  turn(1); press(BTN_PUSH);         // Wide pictures: as they are
+  turn(1); press(BTN_PUSH);         // Counts as Focus: off
+  CHECK(readerPrefs.ruler == RULER_SENTENCES && !readerPrefs.sideways && !readerPrefs.focus);
+  shot("6i-books-settings-changed");
+  press(BTN_A);
+  // kept in state.json
+  readerPrefs = ReaderPrefs();
+  readerMaxBooks = 3;
+  readerPrefsLoad();
+  CHECK(readerMaxBooks == 5 && !strcmp(readerPrefs.face, "atkinson") && readerPrefs.theme == THEME_NIGHT);
+  CHECK(readerPrefs.ruler == RULER_SENTENCES && !readerPrefs.sideways && !readerPrefs.focus);
+  std::filesystem::remove("tests/sd/books/state.json");
+  hal_save("rdprefs", "", 0);
+  readerPrefs = ReaderPrefs();
+  readerMaxBooks = 3;
+  backHome();
+  emu.sdPath = "sdcard";
+}
+
 // The e-reader's fonts (docs/ereader.md §5): tests/sd/books/fonts holds tools/fontgen's 18 px sets
 // (and Atkinson Regular at 14 px).
 static void testFonts() {
@@ -4873,6 +4914,7 @@ int main(int argc, char **argv) {
   testBorrow();
   testReading();
   testBookSync();
+  testBooksSettings();
   testMusicSync();
   testNightlyScreenOff();
   testCheckinScreens();

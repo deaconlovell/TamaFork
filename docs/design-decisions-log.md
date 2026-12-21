@@ -266,3 +266,10 @@ books without one (a 404 is a book with no cover) and deletes covers of books th
 library" the next time it opens. **Refresh catalog** is a row under the last book in Browse; one deliberate turn back
 from the Search row jumps to it (not the end of a fast spin up the list). It runs the same sync without the
 dictionary and says "3 new books", "Catalog updated" or "Up to date". Serial `booksync` runs it by hand.
+
+124. **Attic > Settings > Books** (docs/ereader.md §11), a row between Cycle and About. A wooden sign like the other
+Attic pages: Max books (1-10), Font (the faces with a size on the card), Size (the sizes that face has), Colours (the
+presets, then Custom once one is made), Ruler (lines / sentences), Wide pictures (sideways / as they are), Counts as
+Focus (on / off), and Dictionary (its size, or "not yet"); the foot says how many books are on the Tama. Layout stays
+only in a book's own menu, where its effect shows as it changes. About gains a Books row (how many are on the card).
+The reader's font helpers moved out of the reader screen so both use them.

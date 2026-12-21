@@ -1,6 +1,7 @@
 // The e-reader (docs/ereader.md): themes, settings, and opening a book.
 #pragma once
 #include <stdint.h>
+#include <string>
 #include <vector>
 
 // A colour theme's six colours (RGB565), docs/ereader.md §5.
@@ -73,6 +74,10 @@ int browseTradeChoices();                   // (tests) the books offered for a t
 int myBooksCount();                         // (tests) the books listed
 const char *myBooksId(int i);
 int myBooksPercent(int i);
+const char *readerFaceName(const char *face);          // "Literata", "Atkinson Hyperlegible", or a custom set's name
+void readerFaces(std::vector<std::string> &out);      // the built-in faces, then /books/fonts/custom/*
+bool readerHasSize(const char *face, int size);       // its regular style at that size is on the card
+int readerNearestSize(const char *face, int want);
 const ReaderTheme &readerTheme();   // the theme in use (a preset, or the custom colours)
 
 bool readerOpen(const char *id);          // opens /books/lib/<id>.tbk at its saved page

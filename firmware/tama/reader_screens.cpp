@@ -253,6 +253,31 @@ static bool drawJpeg(Canvas &g, uint8_t *data, uint32_t len, int w, int h) {
 // The reader's settings
 
 
+// The reader's fonts: the two built in, then any custom sets from tools/fontgen (also for Settings > Books)
+const char *readerFaceName(const char *f) {
+  return !strcmp(f, "literata") ? "Literata" : !strcmp(f, "atkinson") ? "Atkinson Hyperlegible" : f;
+}
+static void addFace(const char *name, bool isDir, uint32_t, void *u) {
+  if (isDir && name[0] != '.') ((std::vector<std::string> *)u)->push_back(name);
+}
+void readerFaces(std::vector<std::string> &out) {
+  out = {"literata", "atkinson"};
+  hal_list("/books/fonts/custom", addFace, &out);
+}
+bool readerHasSize(const char *face, int s) {
+  char p[96];
+  bool custom = strcmp(face, "literata") && strcmp(face, "atkinson");
+  if (custom) snprintf(p, sizeof p, "/books/fonts/custom/%s/%s-r-%d.tfn", face, face, s);
+  else snprintf(p, sizeof p, "/books/fonts/%s-r-%d.tfn", face, s);
+  return hal_file_exists(p);
+}
+int readerNearestSize(const char *face, int want) {
+  int best = 0;
+  for (int s = 10; s <= 40; s++)
+    if (readerHasSize(face, s) && (!best || abs(s - want) < abs(best - want))) best = s;
+  return best ? best : want;
+}
+
 const ReaderTheme &readerTheme() {
   static ReaderTheme custom;
   if (readerPrefs.theme == THEME_CUSTOM && readerPrefs.customSet) {
@@ -671,9 +696,7 @@ class ReaderScreen : public Screen {
     items.push_back("Close book");
     count = items.size();
   }
-  static const char *faceName(const char *f) {
-    return !strcmp(f, "literata") ? "Literata" : !strcmp(f, "atkinson") ? "Atkinson Hyperlegible" : f;
-  }
+  static const char *faceName(const char *f) { return readerFaceName(f); }
 
   bool menuEvent(Ev e) {
     if (e == EV_A) { mode = READ; return true; }
@@ -731,22 +754,8 @@ class ReaderScreen : public Screen {
     notes.save(openId);
   }
 
-  static void addFace(const char *name, bool isDir, uint32_t, void *u) {
-    if (isDir && name[0] != '.') ((std::vector<std::string> *)u)->push_back(name);
-  }
-  int nearestSize(const char *face, int want) {
-    int best = 0;
-    for (int s = 10; s <= 40; s++)
-      if (hasSize(face, s) && (!best || abs(s - want) < abs(best - want))) best = s;
-    return best ? best : want;
-  }
-  bool hasSize(const char *face, int s) {
-    char p[96];
-    bool custom = strcmp(face, "literata") && strcmp(face, "atkinson");
-    if (custom) snprintf(p, sizeof p, "/books/fonts/custom/%s/%s-r-%d.tfn", face, face, s);
-    else snprintf(p, sizeof p, "/books/fonts/%s-r-%d.tfn", face, s);
-    return hal_file_exists(p);
-  }
+  int nearestSize(const char *face, int want) { return readerNearestSize(face, want); }
+  bool hasSize(const char *face, int s) { return readerHasSize(face, s); }
 
   void openList(ListKind k) {
     kind = k;
@@ -788,8 +797,7 @@ class ReaderScreen : public Screen {
         break;
       case L_FONT:
         snprintf(title, sizeof title, "Font");
-        faces = {"literata", "atkinson"};
-        hal_list("/books/fonts/custom", addFace, &faces);
+        readerFaces(faces);
         for (auto &f : faces) {
           items.push_back(faceName(f.c_str()));
           if (f == readerPrefs.face) sel = items.size() - 1;
