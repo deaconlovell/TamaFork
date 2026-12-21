@@ -97,3 +97,30 @@ def test_grimmory_edit_wins():
     raw = {"title": "1984", "full_title": "1984", "authors": ["George Orwel"], "path": "x/1984.epub"}
     got = shown(raw, {"title": "Nineteen Eighty-Four", "authors": ["George Orwell"], "series": "", "series_index": ""})
     assert (got["title"], got["author"]) == ("Nineteen Eighty-Four", "George Orwell")
+
+
+def test_review_of_first_live_run():
+    def gr(title, authors, file, subtitle="", raw_authors=None):
+        raw = {"title": title, "full_title": title, "authors": raw_authors or authors, "path": file}
+        return shown(raw, {"title": title, "subtitle": subtitle, "authors": authors, "series": "", "series_index": ""})
+    x = gr("Milk Fed (9781982142513)", ["Broder, Melissa"], "Melissa Broder - Milk Fed.epub", subtitle="A Novel")
+    assert (x["title"], x["subtitle"], x["author"]) == ("Milk Fed", "", "Melissa Broder")
+    x = gr("On Earth We're Briefly Gorgeous", ["Ocean Vuong"], "Ocean Vuong - On Earth We're Briefly Gorgeous.epub",
+           subtitle="A Novel: A Novel")
+    assert x["subtitle"] == ""
+    x = gr("Crumb", ["Dan Nadel"], "Dan Nadel - Crumb.epub", subtitle="A Cartoonist's Life")
+    assert x["subtitle"] == "A Cartoonist's Life"
+    # title and author swapped at the source
+    x = gr("Donna Tartt", ["The Secret History"], "Donna Tartt - The Secret History.epub")
+    assert (x["title"], x["author"]) == ("The Secret History", "Donna Tartt")
+    x = gr("O Alquimista", ["The Alchemist"], "Paulo Coelho - The Alchemist.epub")
+    assert (x["title"], x["author"]) == ("The Alchemist", "Paulo Coelho")
+    # the title names its real author
+    x = gr("Crush - Richard Siken", ["Selu N. Bartocquteh"], "Richard Siken/Crush/Richard Siken - Crush.epub")
+    assert (x["title"], x["subtitle"], x["author"]) == ("Crush", "", "Richard Siken")
+    # Grimmory lists the same people in another order: keep the book's order
+    x = gr("Frantumaglia", ["Ann Goldstein", "Elena Ferrante"], "Elena Ferrante - Frantumaglia.epub",
+           raw_authors=["Elena Ferrante", "Ann Goldstein"])
+    assert x["author"] == "Elena Ferrante, Ann Goldstein"
+    x = gr("Fodor's European Cruise Ports of Call", ["Fodor's Travel Guides (Firm)"], "x - y.epub")
+    assert x["author"] == "Fodor's Travel Guides"
