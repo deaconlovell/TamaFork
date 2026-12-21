@@ -274,11 +274,12 @@ static void writeRecord(Json &j, int id, const BestiaryPet &p, const CycleScores
   j.knum("head", v.wear[IK_HEAD]);
   j.knum("eyes", v.wear[IK_EYES]);
   j.knum("neck", v.wear[IK_NECK]);
+  j.knum("held", v.wear[IK_HELD]);
   j.close('}');
   j.key("wardrobeOwned"); j.open('[');
   for (int i = 0; i < itemCount(); i++) {
     const Item &it = itemAt(i);
-    if (it.kind <= IK_NECK && itemOwned(it.id)) j.num(it.id);
+    if (itemIsWorn((ItemKind)it.kind) && itemOwned(it.id)) j.num(it.id);
   }
   j.close(']');
   j.key("room"); j.open('{');
@@ -423,6 +424,7 @@ static void readSummary(const char *doc, PetSummary &o) {
   o.head = (int16_t)jsonNum(jsonKey(eq, "head"));
   o.eyes = (int16_t)jsonNum(jsonKey(eq, "eyes"));
   o.neck = (int16_t)jsonNum(jsonKey(eq, "neck"));
+  o.held = (int16_t)jsonNum(jsonKey(eq, "held"));   // 0 in entries from before decision 129
   const char *room = jsonKey(doc, "room");
   o.wallpaper = (int16_t)jsonNum(jsonKey(room, "wallpaper"));
   o.flooring = (int16_t)jsonNum(jsonKey(room, "flooring"));

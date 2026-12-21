@@ -306,3 +306,24 @@ Landscape is for sale too (100). Saves from before (inventory version 5 and olde
 landscape, so a room in use doesn't empty. Shelves now hold more than nine things: turning past the ninth cubby goes on
 to the next page, with a dot for each page. The rest of the expansion (about 60 new items, things to hold, patterned
 wallpaper and floors, more paint, daily specials) follows in the next steps.
+
+129. **The shop expansion: 112 new things, a held slot, patterns, more paint and daily specials** (Ber). Ber chose every
+picture over seven review rounds (PixelLab art, edited by hand in the review page's pixel editor; a few drawn by hand),
+all side view so they sit on the pet. New: 17 hats, 10 glasses, 8 neckwear, 18 **things to hold**, 9 wall decor, 11
+floor decor, 7 rugs, 12 patterned wallpapers, 9 patterned floors and 11 house paints (ids 70-181). Party Hat, Top Hat,
+Flower Crown, Scarf, Bow Tie, Wall Clock, Cactus and Rainbow Rug got their new pictures and prices but kept their ids,
+so owned ones stay owned. The Mint Siding that was offered again is left out: the cottage's own siding is already mint.
+- **Held** is a fourth wear slot (Wardrobe row, Adjust fit, Bestiary): the thing floats beside the pet's chest, on the
+  side it faces, bobbing a little. Held things go with the pet, like the rest.
+- **Patterns** are 32 px seamless tiles (`tools/art/room/make_patterns.py` writes `room_patterns.h`), drawn in place
+  of the recoloured wallpaper and floor; a patterned floor darkens a little toward the wall. Style numbers past the
+  five wallpapers and three floors are patterns.
+- **Paint**: each part has seven colours now (siding peach, sky, navy; roof mint, plum, lemon, rose; gate lilac,
+  cherry, coral, teal).
+- **Shelves**: Hats & glasses, Neckwear & held, Decor & toys, Wallpaper, Floors & rugs, House paint and **Daily
+  specials**. The specials are four things a day from every shelf, 30% off (to the nearest 5), chosen by the 4 am day
+  number, so they change overnight; their cubbies have a red "-30" tag, and the basket and till charge the special
+  price. With the clock not set there are no specials. On the shop picture the new spots are the cabinet's lower
+  doors (Neckwear & held) and the glass case on the counter (Daily specials).
+- **Saves**: inventory version 7 keeps owned things as one 256-bit set (ids up to 255) and four wear slots; a version-6
+  save (Ber's board) and all older ones upgrade with everything kept.

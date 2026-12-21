@@ -163,6 +163,7 @@ bool wearSpots(const Sprite &s, uint8_t a, uint8_t f, bool mirrored, WearSpots &
   return true;
 }
 
+int marketArtCount() { return MARKET_ARTS; }
 void marketArtDraw(Canvas &g, int art, int cx, int cy, float scale, bool flip, int tr, int tg, int tb) {
   if (art < 0 || art >= MARKET_ARTS || scale <= 0.05f) return;
   const MarketArt &m = MARKET_ART[art];
@@ -288,20 +289,23 @@ static bool steadySpots(const Sprite &s, uint8_t a, uint8_t f, bool mirrored, We
   return true;
 }
 
-static int shown[3] = {-1, -1, -1};   // a past pet's things (the Bestiary), else what is worn now
-void wearShowItems(int head, int eyes, int neck) { shown[0] = head; shown[1] = eyes; shown[2] = neck; }
+static int shown[WEAR_SLOTS] = {-1, -1, -1, -1};   // a past pet's things (the Bestiary), else what is worn now
+void wearShowItems(int head, int eyes, int neck, int held) {
+  shown[0] = head; shown[1] = eyes; shown[2] = neck; shown[3] = held < 0 && head >= 0 ? 0 : held;
+}
 
 void wearDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int groundY, bool mirrored,
               int tr, int tg, int tb, float scale, int cx0, int cy0, int cw, int ch) {
   if (scale < 0.2f) return;   // too small to see
-  int head = itemWorn(IK_HEAD), eyes = itemWorn(IK_EYES), neck = itemWorn(IK_NECK);
-  if (shown[0] >= 0) { head = shown[0]; eyes = shown[1]; neck = shown[2]; }
+  int head = itemWorn(IK_HEAD), eyes = itemWorn(IK_EYES), neck = itemWorn(IK_NECK), held = itemWorn(IK_HELD);
+  if (shown[0] >= 0) { head = shown[0]; eyes = shown[1]; neck = shown[2]; held = shown[3]; }
   else if (const Item *p = itemById(preview)) {
     if (p->kind == IK_HEAD) head = preview;
     else if (p->kind == IK_EYES) eyes = preview;
     else if (p->kind == IK_NECK) neck = preview;
+    else if (p->kind == IK_HELD) held = preview;
   }
-  if (!head && !eyes && !neck) return;
+  if (!head && !eyes && !neck && !held) return;
   WearSpots sp;
   if (!steadySpots(s, a, f, mirrored, sp)) return;
   const SpriteAct &act = s.acts[a];
@@ -317,6 +321,19 @@ void wearDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int grou
   auto fy = [](ItemKind k) { return itemFit(k, FIT_Y); };
   auto fs = [](ItemKind k) { return 1.0f + 0.1f * itemFit(k, FIT_SIZE); };
   auto fr = [&](ItemKind k) { return 5.0f * (flip ? -itemFit(k, FIT_ROT) : itemFit(k, FIT_ROT)); };
+  if (held) {   // held: floats in front of the pet, about chest high, bobbing gently (decision 129)
+    int k = art(held);
+    if (k >= 0) {
+      const MarketArt &m = MARKET_ART[k];
+      int big = m.w > m.h ? m.w : m.h;
+      float sc = clampf(sp.headW * 0.9f / big, 0.5f, 1.2f) * fs(IK_HELD);
+      int face = flip ? -1 : 1;   // art faces right as drawn; flip: the pet faces left
+      float hx = sp.neckX + face * (sp.headW * 0.55f + m.w * sc * 0.5f) + fx(IK_HELD);
+      float bobY = (float)(((hal_millis() / 160) % 8) < 4 ? 0 : 1);
+      float hy = sp.neckY + m.h * sc * 0.15f + bobY + fy(IK_HELD);
+      marketArtDrawTurned(g, k, X(hx), Y(hy), sc * scale, flip, fr(IK_HELD), tr, tg, tb);
+    }
+  }
   if (neck) {
     int k = art(neck);
     if (k >= 0) {

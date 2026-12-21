@@ -61,7 +61,7 @@ struct PetSummary {
   int32_t focusMin, steps, showers, tidies;
   int16_t bestWater;                        // most water in a day, and which day (index, -1 none)
   int8_t bestWaterDay;
-  int16_t head, eyes, neck;                 // items worn (0 none)
+  int16_t head, eyes, neck, held;           // items worn (0 none)
   int16_t wallpaper, flooring;
 };
 // id 0: the pet being raised, as it stands. False if there's no such record (or no pet).

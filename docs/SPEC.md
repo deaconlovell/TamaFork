@@ -1080,6 +1080,11 @@ right as possible.** Score = correct answers. Coins = 3 each. Drawn as a candy a
   own colours are on the shelf too, already owned, to go back to. Clicking an owned tin paints it. The painted pixels are
   marked when the art is built (`tools/art/make_house.py`) and recoloured channel by channel, so the shading stays.
 
+- **The shop expansion [CHANGED: decision 129]**: about 160 items now (ids to 181; the table in §18.3 is the original
+  list, `firmware/tama/items.cpp` is the full one). Four wear slots (head, eyes, neck, **held**: a thing floating beside
+  the pet), patterned wallpaper and floors, seven colours per house part, and a **Daily specials** shelf: four things a
+  day at 30% off, chosen by the 4 am day.
+
 ### 18.2 Equipment slots (5)
 | Slot | Label | Region |
 |---|---|---|

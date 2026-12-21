@@ -16,7 +16,19 @@ NAMES = ['party_hat', 'top_hat', 'flower_crown', 'crown', 'sunglasses', 'heart_g
          'gold_chain', 'painting', 'clock', 'toy_box', 'cactus', 'arcade', 'ball', 'plush', 'landscape',
          'rug_pink', 'rug_rainbow', 'rug_sheep', 'rug_stars', 'rug_leafy', 'rug_checker', 'rug_kitty',
          'game_wheel', 'game_sword', 'game_coin', 'game_jelly', 'game_frog', 'game_spikeball', 'game_train',
-         'furn_lamp', 'furn_tv', 'furn_sofa', 'furn_plant']
+         'furn_lamp', 'furn_tv', 'furn_sofa', 'furn_plant',
+         # the shop expansion (decision 129): Ber's picks from tools/art/market-new (build_items.py)
+         'witch_hat', 'cowboy_hat', 'beanie', 'bunny_ears', 'cat_ears', 'halo', 'devil_horns', 'chef_hat',
+         'pirate_hat', 'mushroom_cap', 'frog_hat', 'tiara', 'propeller_cap', 'sun_hat', 'beret', 'hair_bow',
+         'headphones', 'star_glasses', 'round_specs', 'monocle', 'pixel_shades', 'sleep_mask', 'eyepatch',
+         'goggles', 'cat_eye_glasses', 'glasses_3d', 'aviators', 'pearls', 'spike_collar', 'bandana', 'bell_collar',
+         'lei', 'necktie', 'locket', 'candy_necklace', 'balloon', 'wand', 'foam_sword', 'bouquet', 'boba',
+         'lollipop', 'ice_cream', 'parasol', 'lantern', 'guitar', 'water_bottle', 'coffee_mug', 'rubber_duck',
+         'cupcake', 'sunflower', 'teddy_bear', 'bubble_wand', 'kite', 'neon_heart', 'mirror', 'pressed_flowers',
+         'rainbow_hanging', 'wall_shelf', 'cat_poster', 'wreath', 'sunset_painting', 'dreamcatcher', 'potted_plant',
+         'bookshelf', 'floor_lamp', 'bean_bag', 'fish_tank', 'lava_lamp', 'armchair', 'globe', 'gumball_machine',
+         'toy_chest', 'piano', 'rug_mushroom', 'rug_moon', 'rug_cherry', 'rug_cloud', 'rug_daisy', 'rug_strawberry',
+         'rug_starry']
 KEY = 0xF81F
 
 

@@ -121,7 +121,7 @@ struct PetStage {
   // Draws it standing at (cx, ground), `scale` big. act: what it does (falls back to idle).
   // nOv overlays, each faded in by fade[i] (0..256); silhouette: unraised species.
   void draw(Canvas &g, int d, int st, uint8_t act, int cx, int ground, float scale, const uint8_t *ov, int nOv,
-            const int *fade, bool silhouette, uint32_t t, int head = 0, int eyes = 0, int neck = 0) {
+            const int *fade, bool silhouette, uint32_t t, int head = 0, int eyes = 0, int neck = 0, int held = 0) {
     const Sprite *s = get(d, st);
     if (!s) {   // no art (no card): a round placeholder
       g.fillCircle(cx, ground - 24, 22, silhouette ? 0x31A6 : 0xFD20);
@@ -139,8 +139,8 @@ struct PetStage {
     if (silhouette) spriteTint(40, 40, 70);
     spriteDrawScaled(g, *s, a, f, cx, ground, sc, 0, 0, SCREEN_W, SCREEN_H);
     if (silhouette) { spriteTint(256, 256, 256); return; }
-    if (head || eyes || neck) {
-      wearShowItems(head, eyes, neck);
+    if (head || eyes || neck || held) {
+      wearShowItems(head, eyes, neck, held);
       wearDraw(g, *s, a, f, cx, ground, flip, 256, 256, 256, scale);
       wearShowItems(-1, -1, -1);
     }
@@ -209,7 +209,7 @@ struct OverviewScreen : Screen {
     uint8_t act = e.mood < MOOD_COUNT && !sumA.live ? moodAction((PetMood)e.mood) : ACT_WALKR;
     if (sumA.live) act = ACT_IDLE;
     stage.draw(g, e.species, st, act, 66, y + h - 20, 0.75f, sumA.live ? nullptr : e.overlay,
-               sumA.live ? 0 : e.nOverlays, nullptr, false, hal_millis() - t0, sumA.head, sumA.eyes, sumA.neck);
+               sumA.live ? 0 : e.nOverlays, nullptr, false, hal_millis() - t0, sumA.head, sumA.eyes, sumA.neck, sumA.held);
     char buf[40];
     textAt(g, 126, y + 14, 2, INK, e.name);
     textAt(g, 126, y + 36, 1, INK_SOFT, speciesName(e.species));

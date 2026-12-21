@@ -1426,7 +1426,7 @@ struct BedroomScreen : Screen {
       fmtClockMin(petSleepMinute(), b, sizeof b);
       snprintf(line, sizeof line, "Usually awake %s - %s", a, b);
       drawCaption(g, "Put to sleep", nullptr, 0, line);
-    } else drawCaption(g, "Wardrobe", nullptr, 0, "Hats, glasses and neckwear");
+    } else drawCaption(g, "Wardrobe", nullptr, 0, "Hats, glasses, neckwear, held");
     drawKeys(g, "turn", "pick", "click", "go", "A", "back");
   }
 } bedroomScreen;

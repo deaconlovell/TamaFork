@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 enum ItemKind : uint8_t {
-  IK_HEAD, IK_EYES, IK_NECK,         // worn (one of each)
+  IK_HEAD, IK_EYES, IK_NECK, IK_HELD,   // worn (one of each); held: floats beside the pet (decision 129)
   IK_WALLPAPER, IK_FLOOR,            // the Living Room's colourways (one of each)
   IK_WALLDECOR, IK_FLOORDECOR,       // placed in the Living Room's spots
   IK_RUG,                            // the Living Room's rug (its own spot, under everything)
@@ -14,7 +14,10 @@ enum ItemKind : uint8_t {
   IK_FURNITURE,                      // the Living Room's big pieces, each in its own place (style = which)
   IK_COUNT
 };
-enum ShopCat : uint8_t { SC_WEAR, SC_DECOR, SC_WALLPAPER, SC_FLOOR, SC_PAINT, SC_COUNT };
+const int WEAR_SLOTS = 4;            // IK_HEAD .. IK_HELD
+inline bool itemIsWorn(ItemKind k) { return k <= IK_HELD; }
+// The Market's shelves. SC_SPECIALS is today's few things at a discount, from every shelf (decision 129).
+enum ShopCat : uint8_t { SC_WEAR, SC_HELD, SC_DECOR, SC_WALLPAPER, SC_FLOOR, SC_PAINT, SC_SPECIALS, SC_COUNT };
 // The Living Room's decor spots: two on the wall, two on the floor, the rug (saved: add new ones at the end).
 // The furniture places (lamp, TV, sofa, plant) hold only their own piece: a fresh room has none (decision 128).
 enum DecorSpot : uint8_t { SPOT_WALL, SPOT_FLOOR_L, SPOT_FLOOR_R, SPOT_WALL_R, SPOT_RUG,
@@ -22,11 +25,11 @@ enum DecorSpot : uint8_t { SPOT_WALL, SPOT_FLOOR_L, SPOT_FLOOR_R, SPOT_WALL_R, S
 static const int SPOT_FURNITURE = SPOT_LAMP;   // the first furniture place
 
 struct Item {
-  uint8_t id;          // the spec's catalog id (provisional): saved, never reuse one
+  uint8_t id;          // the spec's catalog id (provisional): saved, never reuse one (1..255)
   const char *name;
   ItemKind kind;
   uint16_t price;
-  int8_t art;          // its picture in market_data.h, or -1
+  int16_t art;         // its picture in market_data.h, or -1
   int8_t style;        // wallpaper / flooring: the room's colourway; paint: its colour (room.h)
 };
 
@@ -39,14 +42,12 @@ const char *itemKindName(ItemKind k);    // "Head", "Eyes", ...
 
 struct Inventory {
   uint8_t version;
-  uint64_t room;                 // owned room items (bit = id)
-  uint64_t pet;                  // owned accessories, this pet's
-  uint8_t wear[3];               // worn on head / eyes / neck (item id, 0 = none)
+  uint8_t wear[WEAR_SLOTS];      // worn on head / eyes / neck / held (item id, 0 = none)
   uint8_t wallpaper, floor;      // item ids
   uint8_t spot[SPOT_COUNT];      // decor in each spot (item id, 0 = none)
-  int8_t fit[3][4];              // head / eyes / neck: Ber's nudge (forward, down, size, tilt steps)
-  uint64_t room2;                // owned room items with ids 64..127 (bit = id - 64)
+  int8_t fit[WEAR_SLOTS][4];     // per slot: Ber's nudge (forward, down, size, tilt steps)
   uint8_t paint[3];              // siding, roof, gate (item ids)
+  uint32_t owned[8];             // what is owned, bit = id: the room's things, and this pet's accessories
 };
 enum FitAxis : uint8_t { FIT_X, FIT_Y, FIT_SIZE, FIT_ROT, FIT_AXES };
 // The manual fit (Wardrobe, Adjust fit): pixels forward / down, size in 10% steps, tilt in
@@ -66,7 +67,7 @@ bool itemBuy(int id);
 // free fitting spot, else the first fitting spot). False if not owned.
 bool itemUse(int id);
 bool itemInUse(int id);
-void itemTakeOff(ItemKind slot);       // IK_HEAD / IK_EYES / IK_NECK
+void itemTakeOff(ItemKind slot);       // IK_HEAD .. IK_HELD
 // Decor: which items may go in a spot, and putting one there (0 = empty it). An item
 // already in another spot moves.
 bool itemFits(int id, DecorSpot s);
@@ -75,6 +76,14 @@ const char *spotName(DecorSpot s);
 int itemWorn(ItemKind slot);           // item id or 0
 void itemsNewPet();                    // a new pet: its accessories are gone
 
+// Daily specials (decision 129): a few things a day at a discount, chosen afresh at 4 am.
+const int SPECIALS = 4, SPECIAL_OFF = 30;   // how many, and percent off
+// Today's specials (item ids) for `day` (days since 2000, the 4 am day); fills out[SPECIALS].
+void itemSpecials(int day, int out[SPECIALS]);
+void itemSetDay(int day);              // the day the Market's prices are for (app: on entering it)
+bool itemOnSpecial(int id);            // a special today
+int itemPrice(int id);                 // what it costs today (specials marked down)
+
 // The Market's basket: things picked off the shelves, paid for together at the till.
 // Kept only while the device is on (not saved). Owned items can't go in.
 bool cartAdd(int id);                  // false if owned, unknown, already in or full
@@ -82,7 +91,7 @@ void cartRemove(int id);
 bool cartHas(int id);
 int cartCount();
 int cartAt(int i);                     // item id
-uint32_t cartTotal();
+uint32_t cartTotal();                  // at today's prices
 void cartClear();
 // Pays for everything in the basket at once: false (nothing changes) without enough coins.
 bool cartPay();

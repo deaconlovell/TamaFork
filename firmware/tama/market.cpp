@@ -13,6 +13,7 @@
 #include "store_data.h"
 #include "hal.h"
 #include "games.h"
+#include "clock.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -71,6 +72,9 @@ static void thumb(Canvas &g, const Item &it, int cx, int cy, int s) {
   if (sc > 2) sc = 2;
   marketArtDraw(g, it.art, cx, cy, sc);
 }
+
+// the 4 am day the shop's prices are for (-1: the clock isn't set, so no specials)
+static int today() { return app_time_ok() ? (int)tamaDay(app_now()) : -1; }
 
 static void coinPrice(Canvas &g, int xRight, int y, int price, uint16_t c) {
   char p[12];
@@ -204,16 +208,16 @@ struct TryScreen : Screen {
     const Item &it = item();
     backdrop(g, it.name);
     basketChip(g);
-    bool worn = it.kind <= IK_NECK;
+    bool worn = itemIsWorn((ItemKind)it.kind);
     if (worn && petAlive() && petSprite().loaded) drawPetWearing(g, SCREEN_W / 2, 176, id);
     else {
       panel(g, SCREEN_W / 2 - 52, 70, 104, 104, CREAM, STALL_BLUE);
       thumb(g, it, SCREEN_W / 2, 122, 80);
     }
-    coinPrice(g, SCREEN_W / 2 + 30, 194, it.price, col::WHITE);
+    coinPrice(g, SCREEN_W / 2 + 30, 194, itemPrice(id), itemOnSpecial(id) ? col::GOLD : col::WHITE);
     bool in = cartHas(id);
     char line[48];
-    uint32_t total = cartTotal() + (in ? 0 : it.price);
+    uint32_t total = cartTotal() + (in ? 0 : itemPrice(id));
     snprintf(line, sizeof line, "Basket %s %lu, you have %lu", in ? "is" : "would be", (unsigned long)total,
              (unsigned long)walletCoins());
     textCentreOutlined(g, 210, 1, total <= walletCoins() ? col::WHITE : col::GOLD, PLUM, line);
@@ -242,6 +246,12 @@ struct ShelfScreen : Screen {
   bool zoomable() const override { return false; }
   void open(ShopCat c) {
     cat = c; n = 0; sel = 0; toast.at = 0;
+    if (c == SC_SPECIALS) {   // today's few, wherever they live
+      int sp[SPECIALS];
+      itemSpecials(today(), sp);
+      for (int k = 0; k < SPECIALS; k++) if (sp[k] && today() >= 0) ids[n++] = sp[k];
+      return;
+    }
     for (int i = 0; i < itemCount() && n < MAX; i++)
       if (itemCat(itemAt(i)) == c && (itemAt(i).price > 0 || c == SC_PAINT)) ids[n++] = itemAt(i).id;   // paint: the house's own colours too, to go back
   }
@@ -264,6 +274,11 @@ struct ShelfScreen : Screen {
         float sc = it.kind == IK_RUG ? 60.0f / m.w : 46.0f / (m.w > m.h ? m.w : m.h);   // rugs: as wide as the cubby
         if (sc > 2) sc = 2;
         marketArtDraw(g, it.art, cx, fl - 3 - (int)(m.h * sc) / 2, sc);
+      }
+      if (itemOnSpecial(it.id) && !itemOwned(it.id)) {   // on special: a little red sale tag
+        g.fillRoundRect(cx - 30, fl - 60, 26, 12, 3, INK);
+        g.fillRoundRect(cx - 29, fl - 59, 24, 10, 3, 0xD8A7);
+        textAt(g, cx - 27, fl - 57, 1, col::WHITE, "-30");
       }
       if (itemOwned(it.id) || cartHas(it.id)) {   // a tick: yours, or in the basket
         uint16_t c = itemOwned(it.id) ? MINT : col::GOLD;
@@ -288,19 +303,19 @@ struct ShelfScreen : Screen {
       int ty = sel % 9 / 3 < 2 ? fl + 4 : fl - 104;
       panel(g, tx, ty, tw, 34, CREAM, INK);
       textAt(g, tx + tw / 2 - textW(it.name, 1) / 2, ty + 6, 1, PLUM, it.name);
-      if (itemInUse(it.id)) textCentreIn(g, tx, tw, ty + 19, MINT, it.kind <= IK_NECK ? "Wearing" : "In use");
+      if (itemInUse(it.id)) textCentreIn(g, tx, tw, ty + 19, MINT, itemIsWorn((ItemKind)it.kind) ? "Wearing" : "In use");
       else if (itemOwned(it.id)) textCentreIn(g, tx, tw, ty + 19, STALL_DARK, "Yours");
       else if (cartHas(it.id)) textCentreIn(g, tx, tw, ty + 19, 0x8A22, "In your basket");
-      else coinPrice(g, tx + tw / 2 + 16, ty + 19, it.price, PLUM);
+      else coinPrice(g, tx + tw / 2 + 16, ty + 19, itemPrice(it.id), itemOnSpecial(it.id) ? 0xB000 : PLUM);
     }
     basketChip(g);
     toast.draw(g);
     const char *act = "look";
     if (n) {
       const Item &it = *itemById(ids[sel]);
-      act = !itemOwned(it.id) ? "try on" : itemInUse(it.id) ? (it.kind <= IK_NECK ? "take off" : "-")
-                                                             : it.kind <= IK_NECK ? "wear" : "use";
-      if (!itemOwned(it.id) && it.kind > IK_NECK) act = "look";
+      act = !itemOwned(it.id) ? "try on" : itemInUse(it.id) ? (itemIsWorn((ItemKind)it.kind) ? "take off" : "-")
+                                                             : itemIsWorn((ItemKind)it.kind) ? "wear" : "use";
+      if (!itemOwned(it.id) && !itemIsWorn((ItemKind)it.kind)) act = "look";
     }
     drawKeys(g, "turn", "browse", "click", act, "B", "till", "A", "back");
   }
@@ -370,7 +385,7 @@ struct TillScreen : Screen {
           const Item &it = *itemById(cartAt(r - 1));
           thumb(g, it, 30, y + 6, 16);
           textAt(g, 44, y + 2, 1, PLUM, it.name);
-          coinPrice(g, SCREEN_W - 24, y + 2, it.price, col::GREY);
+          coinPrice(g, SCREEN_W - 24, y + 2, itemPrice(it.id), col::GREY);
         }
       }
     }
@@ -435,9 +450,9 @@ bool ShelfScreen::event(Ev e) {
     int id = ids[sel];
     const Item *it = itemById(id);
     if (!itemOwned(id)) { tryScreen.id = id; app_push(&tryScreen); }
-    else if (itemInUse(id) && it->kind <= IK_NECK) { itemTakeOff(it->kind); toast.show("Taken off"); }
+    else if (itemInUse(id) && itemIsWorn((ItemKind)it->kind)) { itemTakeOff(it->kind); toast.show("Taken off"); }
     else if (itemInUse(id)) toast.show(isPaint(*it) ? "Already painted" : "Already in your room");
-    else { itemUse(id); toast.show(it->kind <= IK_NECK ? "Wearing it now" : isPaint(*it) ? "Painted!" : "In your room now"); }
+    else { itemUse(id); toast.show(itemIsWorn((ItemKind)it->kind) ? "Wearing it now" : isPaint(*it) ? "Painted!" : "In your room now"); }
   }
   return true;
 }
@@ -449,7 +464,7 @@ struct MarketScreen : Screen {
   static const int N = SC_COUNT + 1;    // the shelves, then the till
   MarketScreen() : Screen("Market") {}
   bool coversScreen() const override { return true; }
-  void enter() override { sel = 0; }
+  void enter() override { sel = 0; itemSetDay(today()); }
   bool event(Ev e) override {
     if (e == EV_LONG_CLICK) e = EV_CLICK;
     if (e == EV_CW) { sel = (sel + 1) % N; return true; }
@@ -470,9 +485,10 @@ struct MarketScreen : Screen {
   void draw(Canvas &g) override {
     drawStoreArt(g, STORE_SHOP, STORE_PAL_SHOP);
     // where each thing is in the picture (screen x, the y the arrow points at)
-    static const int16_t AT[N][2] = {{60, 74}, {125, 96}, {167, 114}, {70, 236}, {24, 196}, {216, 132}};
-    static const char *const WHAT[N] = {"Hats, glasses, neckwear", "For the Living Room", "For the Living Room",
-                                        "For the Living Room", "For the house outside", "Pay for your basket"};
+    static const int16_t AT[N][2] = {{60, 74}, {60, 150}, {125, 96}, {167, 114}, {70, 236}, {24, 196}, {172, 166}, {216, 132}};
+    static const char *const WHAT[N] = {"For your pet to wear", "Worn, or held beside it", "For the Living Room",
+                                        "For the Living Room", "For the Living Room", "For the house outside",
+                                        "A few things, 30% off today", "Pay for your basket"};
     marker(g, AT[sel][0], HUD_H + AT[sel][1] - 4);
     const char *name = sel < SC_COUNT ? shopCatName((ShopCat)sel) : "The till";
     int w = (textW(WHAT[sel], 1) > textW(name, 1) ? textW(WHAT[sel], 1) : textW(name, 1)) + 24;
@@ -490,7 +506,7 @@ struct MarketScreen : Screen {
 struct PickScreen : Screen {
   enum Mode : uint8_t { WEAR, SPOT, WALLPAPER, FLOOR } mode = WEAR;
   int which = 0;                 // the wear slot (ItemKind) or decor spot
-  int ids[32], n = 0;            // ids[0] = 0: take off / empty (not for wallpaper and floor)
+  int ids[64], n = 0;            // ids[0] = 0: take off / empty (not for wallpaper and floor)
   RowList list;
   PickScreen() : Screen("Pick") {}
   bool coversScreen() const override { return true; }
@@ -515,7 +531,7 @@ struct PickScreen : Screen {
   void open(Mode m, int w) {
     mode = m; which = w; n = 0; list = RowList();
     if (m == WEAR || m == SPOT) ids[n++] = 0;
-    for (int i = 0; i < itemCount() && n < 32; i++) {
+    for (int i = 0; i < itemCount() && n < 64; i++) {
       const Item &it = itemAt(i);
       if (fits(it) && itemOwned(it.id)) ids[n++] = it.id;
     }
@@ -586,8 +602,8 @@ struct FitScreen : Screen {
   bool zoomable() const override { return false; }
   // the first worn slot from `from` on; false if nothing is worn
   bool open(int from) {
-    for (int k = 0; k < 3; k++) {
-      int s = (from + k) % 3;
+    for (int k = 0; k < WEAR_SLOTS; k++) {
+      int s = (from + k) % WEAR_SLOTS;
       if (itemWorn((ItemKind)s)) { slot = s; axis = FIT_X; return true; }
     }
     return false;
@@ -654,8 +670,8 @@ struct WardrobeScreen : Screen {
   void enter() override { sel = 0; }
   bool event(Ev e) override {
     if (e == EV_LONG_CLICK) e = EV_CLICK;
-    if (e == EV_CW) { sel = (sel + 1) % 3; return true; }
-    if (e == EV_CCW) { sel = (sel + 2) % 3; return true; }
+    if (e == EV_CW) { sel = (sel + 1) % WEAR_SLOTS; return true; }
+    if (e == EV_CCW) { sel = (sel + WEAR_SLOTS - 1) % WEAR_SLOTS; return true; }
     if (e == EV_A) { app_pop(); return true; }
     if (e == EV_CLICK) { pickScreen.open(PickScreen::WEAR, sel); app_push(&pickScreen); }
     if (e == EV_B && fitScreen.open(sel)) app_push(&fitScreen);
@@ -668,9 +684,9 @@ struct WardrobeScreen : Screen {
   }
   void draw(Canvas &g) override {
     backdrop(g, "Wardrobe");
-    drawPetWearing(g, SCREEN_W / 2, 170, 0);
-    for (int i = 0; i < 3; i++) {
-      int y = 192 + i * 32;
+    drawPetWearing(g, SCREEN_W / 2, 160, 0);
+    for (int i = 0; i < WEAR_SLOTS; i++) {
+      int y = 170 + i * 30;
       bool on = i == sel;
       panel(g, 8, y, SCREEN_W - 16, 28, on ? GOLD_ROW : CREAM, on ? INK : STALL_BLUE);
       textAt(g, 18, y + 10, 1, col::GREY, itemKindName((ItemKind)i));

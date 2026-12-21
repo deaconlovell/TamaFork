@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New Market items</title>
+<meta name="claude:search" content="A review sheet and tiny pixel editor for new cosmetic items in a pocket virtual pet's shop: hats, glasses, neckwear, things to hold, room decor, rugs, patterned wallpaper and floors, and house paint. Each item has Keep, Redo and Drop buttons, a notes box for redos, and an Edit button that opens a zoomed pixel editor to erase or outline pixels with the mouse. A Copy button gathers the picks, notes and edits as text. Candy-bright market stall look with blue and white stripes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#7ec8ff,#16203a);--card:light-dark(#fffaf0,#24304f);--ink:light-dark(#2b1838,#f4ecff);--soft:light-dark(#5e4c6b,#b8a9cc);--blue:#4a92ff;--plum:#3a1450;--gold:#ffd24a;--mint:#3fc79a;--red:#ff5d73;--well:light-dark(#d9efff,#31406a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip}
+.awning{height:34px;background:repeating-linear-gradient(90deg,var(--blue) 0 28px,#fff 28px 56px);position:relative}
+.awning::after{content:"";position:absolute;left:0;right:0;bottom:-12px;height:14px;background:radial-gradient(circle at 14px 0,var(--blue) 13px,transparent 14px) 0 0/56px 14px,radial-gradient(circle at 42px 0,#fff 13px,transparent 14px) 0 0/56px 14px}
+header,main{max-width:1240px;margin:0 auto;padding:0 18px}
+header{padding-top:34px;display:grid;gap:14px}
+h1{font:600 clamp(32px,6vw,52px)/1.05 "Pixelify Sans",sans-serif;margin:0;color:var(--plum);text-shadow:2px 2px 0 #fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) h1{color:#fff;text-shadow:2px 2px 0 #000}}
+:root[data-theme=dark] h1{color:#fff;text-shadow:2px 2px 0 #000}
+.lead{max-width:72ch;margin:0;font-size:17px}
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:6px 0 4px}
+.how div{background:var(--card);border:3px solid var(--plum);border-radius:14px;padding:12px 14px}
+.how b{font-family:"Pixelify Sans",sans-serif;font-size:19px;display:block}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button{font:600 16px "Pixelify Sans",sans-serif;border:3px solid var(--plum);border-radius:12px;background:var(--gold);color:var(--plum);min-height:44px;padding:0 16px;cursor:pointer}
+button:focus-visible,textarea:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.count{font-weight:700}
+h2{font:600 26px/1.1 "Pixelify Sans",sans-serif;margin:34px 0 4px}
+h2 small{font:400 15px Nunito,sans-serif;color:var(--soft);margin-left:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-top:10px}
+.card{background:var(--card);border:3px solid var(--plum);border-radius:16px;padding:10px;display:grid;gap:6px;justify-items:center;align-content:start;text-align:center}
+.card.keep{border-color:var(--mint);box-shadow:0 0 0 3px var(--mint)}
+.card.redo{border-color:var(--gold);box-shadow:0 0 0 3px var(--gold)}
+.card.drop{opacity:.45}
+.pic{width:100%;height:112px;display:grid;place-items:center;background:var(--well);border-radius:10px}
+.pic img,.pic canvas{image-rendering:pixelated;max-width:96%;max-height:104px}
+.pic.tile{background-size:64px 64px;image-rendering:pixelated}
+.pic .sw{width:72px;height:72px;border-radius:12px;border:3px solid var(--plum)}
+.wide{grid-column:span 2}.wide .pic{height:84px}
+.name{font-weight:700;line-height:1.2}
+.price{font:600 15px "Pixelify Sans",sans-serif;color:light-dark(#8a5a00,var(--gold))}
+.tags{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;min-height:0}
+.tag{font:600 13px "Pixelify Sans",sans-serif;background:var(--gold);color:var(--plum);border:2px solid var(--plum);border-radius:8px;padding:0 6px}
+.tag.ed{background:var(--mint)}
+.pick{display:flex;gap:4px;flex-wrap:wrap;justify-content:center}
+.pick button{min-height:36px;padding:0 8px;font-size:14px;background:transparent;border-width:2px;color:var(--ink);border-color:currentColor}
+.pick button[aria-pressed=true]{background:var(--plum);color:#fff;border-color:var(--plum)}
+.pick .edit{background:var(--well)}
+textarea{width:100%;font:15px Nunito,sans-serif;border:2px solid var(--plum);border-radius:10px;padding:6px 8px;min-height:64px;background:light-dark(#fff,#1b2440);color:var(--ink);resize:vertical}
+footer{max-width:1240px;margin:40px auto;padding:0 18px 40px;color:var(--soft)}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--plum);color:#fff;padding:10px 16px;border-radius:12px;display:none;z-index:30}
+/* the editor */
+#ed{position:fixed;inset:0;z-index:20;background:rgba(20,10,30,.72);display:none;place-items:center;padding:12px}
+#ed.open{display:grid}
+.panel{background:var(--card);border:3px solid var(--plum);border-radius:18px;padding:14px;display:grid;gap:10px;max-width:min(980px,100%);max-height:100%;overflow:auto;grid-template-columns:minmax(0,1fr) 190px}
+.panel h3{grid-column:1/-1;margin:0;font:600 24px "Pixelify Sans",sans-serif}
+.stage{background:var(--well);border-radius:12px;display:grid;place-items:center;padding:8px;touch-action:none}
+#big{image-rendering:pixelated;cursor:crosshair;touch-action:none;max-width:100%}
+.side{display:grid;gap:8px;align-content:start}
+.side .row{display:flex;gap:6px;flex-wrap:wrap}
+.side button{min-height:40px;padding:0 10px;font-size:15px}
+.side button[aria-pressed=true]{background:var(--plum);color:#fff}
+.side .lbl{font-weight:700;font-size:14px;color:var(--soft)}
+.prev{display:flex;gap:10px;align-items:end;background:var(--well);border-radius:10px;padding:8px;min-height:80px}
+.prev canvas{image-rendering:pixelated}
+.colours{display:flex;flex-wrap:wrap;gap:4px;align-items:center;max-width:230px}
+.colours button.sw{width:22px;height:22px;min-width:0;padding:0;border-radius:5px;border:2px solid var(--plum)}
+.colours button.sw[aria-pressed=true]{outline:3px solid var(--plum);outline-offset:1px}
+#col{width:34px;height:26px;padding:0;border:2px solid var(--plum);border-radius:6px;background:none;cursor:pointer}
+@media(max-width:700px){.wide{grid-column:span 1}.panel{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="awning"></div>
+<header>
+  <h1>Market items: pick, fix and edit</h1>
+  <p class="lead">Mark every item Keep, Redo or Drop. Redo opens a notes box: say what to change. To fix a picture yourself, press <b>Edit</b>, rub out pixels with the mouse, and press Save. When you're done, press <b>Copy my picks</b> and paste the result back to Claude: it carries your picks, notes and pixel edits.</p>
+  <div class="how">
+    <div><b>Erase</b>Click or drag over pixels to clear them. Restore paints the original back. Pen draws in the colour you choose; Dropper takes a colour off the picture.</div>
+    <div><b>Round 7</b>Your 10 edits are now part of the pictures and the Pet Bed is gone. The 3 redos carry a gold Redone tag: a side-view top hat, aviators with a far lens, and a flower crown seen from the side (put together by hand from PixelLab's flowers).</div>
+    <div><b>Saved as you go</b>Picks, notes and edits are kept in this browser until you copy them. Nothing is lost if the page reloads.</div>
+  </div>
+</header>
+<main>
+  <div class="bar"><button id="copy">Copy my picks</button><button id="all">Keep all unmarked</button><span class="count" id="count"></span></div>
+  <div id="sections"></div>
+</main>
+<footer>Pictures made with PixelLab in the Tama's candy-bright style, a few drawn by hand; wallpaper and floor patterns drawn as 32-pixel tiles. Shown three times bigger than on the Tama.</footer>
+
+<div id="ed" role="dialog" aria-modal="true" aria-labelledby="edTitle">
+  <div class="panel">
+    <h3 id="edTitle">Edit</h3>
+    <div class="stage" id="stage"><canvas id="big"></canvas></div>
+    <div class="side">
+      <span class="lbl">Tool</span>
+      <div class="row" id="tools">
+        <button data-t="erase" aria-pressed="true">Erase</button>
+        <button data-t="restore" aria-pressed="false">Restore</button>
+        <button data-t="ink" aria-pressed="false">Pen</button>
+        <button data-t="pick" aria-pressed="false" title="Click a pixel to take its colour">Dropper</button>
+      </div>
+      <span class="lbl">Pen colour</span>
+      <div class="colours" id="colours"><input type="color" id="col" value="#000000" aria-label="Any colour"></div>
+      <span class="lbl">Brush</span>
+      <div class="row" id="sizes">
+        <button data-s="1" aria-pressed="true">1</button>
+        <button data-s="2" aria-pressed="false">2</button>
+        <button data-s="3" aria-pressed="false">3</button>
+      </div>
+      <div class="row"><button id="undo">Undo</button><button id="reset">Start over</button></div>
+      <span class="lbl">Real size, and twice</span>
+      <div class="prev"><canvas id="p1"></canvas><canvas id="p2"></canvas></div>
+      <div class="row"><button id="save">Save</button><button id="cancel">Cancel</button></div>
+    </div>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+{
+// [key, name, price, flags]: flag "n" = new this round
+const S=[
+ ["Hats","worn on the head, drawn from the side","pic",[["witch_hat","Witch Hat",150],["cowboy_hat","Cowboy Hat",125],["beanie","Pom Beanie",75],["bunny_ears","Bunny Ears",100],["cat_ears","Cat Ears",100],["halo","Halo",200],["devil_horns","Devil Horns",150],["chef_hat","Chef Hat",100],["pirate_hat","Pirate Hat",175],["mushroom_cap","Mushroom Cap",125],["frog_hat","Frog Bucket Hat",150],["tiara","Tiara",250],["propeller_cap","Propeller Cap",100],["sun_hat","Sun Hat",125],["party_hat","Party Hat",75],["top_hat","Top Hat",200,"n"],["beret","Beret",100],["hair_bow","Hair Bow",75],["flower_crown","Flower Crown",150,"n"],["headphones","Headphones",175]]],
+ ["Glasses","worn over the eyes, from the side","pic",[["star_glasses","Star Glasses",100],["round_specs","Round Specs",75],["monocle","Monocle",125],["pixel_shades","Pixel Shades",150],["sleep_mask","Sleep Mask",75],["eyepatch","Eyepatch",75],["goggles","Snorkel Mask",100],["cat_eye_glasses","Cat-Eye Glasses",125],["glasses_3d","3D Glasses",75],["aviators","Aviators",150,"n"]]],
+ ["Neckwear","worn at the neck","pic",[["pearls","Pearl Necklace",200],["spike_collar","Spiked Collar",125],["bandana","Bandana",75],["bell_collar","Bell Collar",100],["lei","Flower Lei",100],["necktie","Necktie",100],["locket","Heart Locket",175],["bow_tie","Bow Tie",75],["scarf","Cosy Scarf",100],["candy_necklace","Candy Necklace",75]]],
+ ["Things to hold","they float beside the pet","pic",[["balloon","Heart Balloon",75],["wand","Star Wand",150],["foam_sword","Toy Sword",100],["bouquet","Bouquet",125],["boba","Boba Tea",75],["lollipop","Lollipop",50],["ice_cream","Ice Cream",75],["parasol","Parasol",150],["lantern","Paper Lantern",125],["guitar","Guitar",200],["water_bottle","Water Bottle",75],["coffee_mug","Coffee Mug",75],["rubber_duck","Rubber Duck",75],["cupcake","Cupcake",50],["sunflower","Sunflower",75],["teddy_bear","Teddy Bear",125],["bubble_wand","Bubble Wand",75],["kite","Kite",100]]],
+ ["Wall decor","for the Living Room's wall spots","pic",[["neon_heart","Neon Heart",175],["mirror","Round Mirror",150],["pressed_flowers","Pressed Flowers",125],["rainbow_hanging","Rainbow Hanging",150],["wall_shelf","Little Shelf",125],["cat_poster","Cat Poster",100],["wall_clock","Wall Clock",125],["wreath","Wreath",125],["sunset_painting","Sunset Painting",200],["dreamcatcher","Dreamcatcher",150]]],
+ ["Floor decor","for the Living Room's floor spots","pic",[["potted_plant","Potted Plant",75],["bookshelf","Bookshelf",150],["floor_lamp","Floor Lamp",250],["bean_bag","Bean Bag",125],["fish_tank","Fish Tank",300],["lava_lamp","Lava Lamp",150],["armchair","Armchair",200],["globe","Globe",150],["gumball_machine","Gumball Machine",175],["toy_chest","Toy Chest",175],["cactus","Cactus",100],["piano","Piano",350]]],
+ ["Rugs","under everything, in front of the sofa","wide",[["rug_mushroom","Mushroom Rug",150],["rug_moon","Moon Rug",150],["rug_cherry","Cherry Rug",150],["rug_cloud","Cloud Rug",150],["rug_daisy","Daisy Rug",150],["rug_rainbow","Rainbow Rug",175],["rug_strawberry","Strawberry Rug",150],["rug_stars","Star Rug",150]]],
+ ["Wallpaper","patterned, shown as a patch of wall","tile",[["wall_stripe","Candy Stripe",225],["wall_dots","Polka Dot",225],["wall_starry","Starry Night",300],["wall_floral","Floral",275],["wall_brick","Brick",225],["wall_gingham","Gingham",225],["wall_hearts","Little Hearts",250],["wall_plaid","Plaid",225],["wall_scallop","Scallop",225],["wall_waves","Ocean Waves",225],["wall_clouds","Sky Clouds",250],["wall_argyle","Argyle",225]]],
+ ["Floors","patterned, shown as a patch of floor","tile",[["floor_checker","Checker Tile",150],["floor_carpet","Carpet",175],["floor_grass","Grass",175],["floor_stone","Stone",200],["floor_cloud","Cloud",250],["floor_herringbone","Parquet",175],["floor_terrazzo","Terrazzo",200],["floor_planks","Wood Planks",150],["floor_hex","Honey Tile",175]]],
+ ["House paint","more colours for the cottage","swatch",[["paint_peach","Peach Siding",200,"","#ffbe96"],["paint_sky","Sky Siding",200,"","#96c8f0"],["paint_navy","Navy Siding",200,"","#3c4a8c"],["paint_mint","Mint Roof",200,"","#78d2aa"],["paint_plum","Plum Roof",200,"","#965aa0"],["paint_lemon","Lemon Roof",200,"","#f5dc5a"],["paint_lilac","Lilac Gate",100,"","#bea0e6"],["paint_cherry","Cherry Gate",100,"","#dc3c50"],["paint_coral","Coral Gate",100,"","#ff8a78"],["paint_mint_siding","Mint Siding",200,"","#9fe2c5"],["paint_rose","Rose Roof",200,"","#e88aa8"],["paint_teal","Teal Gate",100,"","#3fb2b0"]]]
+];
+const VER=7;   // this round's pictures: an edit belongs to the version it was made on
+const all=S.flatMap(([t,,mode,items])=>items.map(([k,n,p,f,sw])=>({t,k,n,p,mode,isNew:(f||"").includes("n"),sw})));
+const byKey=Object.fromEntries(all.map(i=>[i.k,i]));
+
+// ---- kept in this browser: picks (shared with the earlier rounds), notes and edits
+const PK="tama-shop-picks-v1",NK="tama-shop-notes-v1",EK="tama-shop-edits-v1";
+const load=k=>{try{return JSON.parse(localStorage.getItem(k)||"{}")}catch(e){return{}}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let picks=load(PK),notes=load(NK),edits=load(EK);
+for(const k in picks)if(!byKey[k])delete picks[k];
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pic=i=>i.mode==="tile"?`<div class="pic tile" style="background-image:url(img/${i.k}.png)"></div>`:i.mode==="swatch"?`<div class="pic"><div class="sw" style="background:${i.sw}"></div></div>`:`<div class="pic" data-pic="${i.k}"><img src="img/${i.k}.png" alt="${esc(i.n)}"></div>`;
+document.getElementById("sections").innerHTML=S.map(([t,sub,mode,items])=>`<h2>${t}<small>${sub} · ${items.length}</small></h2><div class="grid">`+items.map(([k])=>{const i=byKey[k];return `<div class="card ${mode==="wide"?"wide":""}" data-k="${k}">${pic(i)}<div class="name">${esc(i.n)}</div><div class="price">${i.p} coins</div><div class="tags"></div><div class="pick">${["keep","redo","drop"].map(v=>`<button data-v="${v}" aria-pressed="false">${v[0].toUpperCase()+v.slice(1)}</button>`).join("")}${mode==="pic"||mode==="wide"?`<button class="edit" data-edit="${k}">Edit</button>`:""}</div><textarea id="note-${k}" placeholder="What should change?" aria-label="Notes for ${esc(i.n)}" hidden></textarea></div>`}).join("")+`</div>`).join("");
+
+// ---- pictures: each one's original pixels, for editing and for showing edits
+const orig={};   // key -> ImageData
+function getOrig(k){
+  if(orig[k])return Promise.resolve(orig[k]);
+  return new Promise((ok,bad)=>{const im=new Image();im.onload=()=>{const c=document.createElement("canvas");c.width=im.naturalWidth;c.height=im.naturalHeight;const g=c.getContext("2d");g.drawImage(im,0,0);orig[k]=g.getImageData(0,0,c.width,c.height);ok(orig[k])};im.onerror=bad;im.src=`img/${k}.png`});
+}
+// an edit: one byte per pixel, 0 as drawn, 1 erased, 2 and up = colour pal[code-2]
+const hexRGB=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const rgbHex=(r,g,b)=>"#"+[r,g,b].map(v=>v.toString(16).padStart(2,"0")).join("");
+function applied(o,m,pal){const d=new ImageData(new Uint8ClampedArray(o.data),o.width,o.height),rgb=(pal||[]).map(hexRGB);for(let p=0;p<m.length;p++){if(m[p]===1)d.data[p*4+3]=0;else if(m[p]>=2)d.data.set([...rgb[m[p]-2],255],p*4)}return d}
+function packMask(m){let s="";m.forEach(x=>s+=String.fromCharCode(x));return btoa(s)}
+function unpackMask(s,n){const r=atob(s),m=new Uint8Array(n);for(let p=0;p<n&&p<r.length;p++)m[p]=r.charCodeAt(p);return m}
+function savedEdit(k,o){const e=edits[k];return e&&e.v===VER&&e.w===o.width&&e.h===o.height?{m:unpackMask(e.m,o.width*o.height),pal:e.pal||[]}:null}
+async function showEdited(k){
+  const box=document.querySelector(`[data-pic="${k}"]`);if(!box)return;
+  const o=await getOrig(k).catch(()=>null);if(!o)return;
+  const se=savedEdit(k,o);
+  if(!se){box.innerHTML=`<img src="img/${k}.png" alt="${esc(byKey[k].n)}">`;return}
+  const c=document.createElement("canvas");c.width=o.width;c.height=o.height;c.getContext("2d").putImageData(applied(o,se.m,se.pal),0,0);
+  const sc=Math.min(150/o.width,100/o.height,3);c.style.width=o.width*sc+"px";box.replaceChildren(c);
+}
+
+// ---- cards
+const draw=()=>{document.querySelectorAll(".card").forEach(c=>{const k=c.dataset.k,v=picks[k];
+  c.classList.remove("keep","redo","drop");if(v)c.classList.add(v);
+  c.querySelectorAll(".pick button[data-v]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===v));
+  const ta=c.querySelector("textarea");ta.hidden=v!=="redo";if(ta.value!==(notes[k]||""))ta.value=notes[k]||"";
+  const i=byKey[k],ed=edits[k]&&edits[k].v===VER;
+  c.querySelector(".tags").innerHTML=(i.isNew?'<span class="tag">Redone</span>':"")+(ed?'<span class="tag ed">Edited</span>':"")});
+  document.getElementById("count").textContent=`${Object.keys(picks).length} of ${all.length} marked · ${Object.entries(edits).filter(([k,e])=>e.v===VER&&byKey[k]).length} edited`};
+const secs=document.getElementById("sections");
+secs.addEventListener("click",e=>{
+  const b=e.target.closest(".pick button[data-v]");
+  if(b){const k=b.closest(".card").dataset.k;picks[k]=picks[k]===b.dataset.v?undefined:b.dataset.v;if(!picks[k])delete picks[k];store(PK,picks);draw();
+    if(picks[k]==="redo")document.getElementById("note-"+k).focus();return}
+  const ed=e.target.closest("[data-edit]");if(ed)openEditor(ed.dataset.edit);
+});
+secs.addEventListener("input",e=>{if(e.target.tagName!=="TEXTAREA")return;const k=e.target.closest(".card").dataset.k;notes[k]=e.target.value;if(!notes[k])delete notes[k];store(NK,notes)});
+document.getElementById("all").addEventListener("click",()=>{all.forEach(i=>{if(!picks[i.k])picks[i.k]="keep"});store(PK,picks);draw()});
+const toast=m=>{const t=document.getElementById("toast");t.textContent=m;t.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display="none",2400)};
+
+// ---- the editor
+const edBox=document.getElementById("ed"),big=document.getElementById("big"),bg=big.getContext("2d"),p1=document.getElementById("p1"),p2=document.getElementById("p2");
+let E=null;   // {k,o,m,undo:[],zoom}
+let tool="erase",size=1,painting=false,stroke=null;
+function render(){
+  const {o,m,zoom,pal}=E,w=o.width,h=o.height,d=applied(o,m,pal);E.d=d;
+  big.width=w*zoom;big.height=h*zoom;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const p=(y*w+x)*4;
+    bg.fillStyle=((x+y)&1)?"#e3e8f2":"#c9d1e0";bg.fillRect(x*zoom,y*zoom,zoom,zoom);
+    if(d.data[p+3]>=128){bg.fillStyle=`rgb(${d.data[p]},${d.data[p+1]},${d.data[p+2]})`;bg.fillRect(x*zoom,y*zoom,zoom,zoom)}
+    if(m[y*w+x]===1&&o.data[p+3]>=128){bg.fillStyle="rgba(255,93,115,.28)";bg.fillRect(x*zoom,y*zoom,zoom,zoom)}   // erased: a faint red, so it shows
+  }
+  if(zoom>=8){bg.strokeStyle="rgba(58,20,80,.12)";bg.lineWidth=1;bg.beginPath();for(let x=0;x<=w;x++){bg.moveTo(x*zoom+.5,0);bg.lineTo(x*zoom+.5,h*zoom)}for(let y=0;y<=h;y++){bg.moveTo(0,y*zoom+.5);bg.lineTo(w*zoom,y*zoom+.5)}bg.stroke()}
+  for(const [c,s] of [[p1,1],[p2,2]]){c.width=w;c.height=h;c.style.width=w*s+"px";c.style.height=h*s+"px";c.getContext("2d").putImageData(d,0,0)}
+}
+async function openEditor(k){
+  const o=await getOrig(k).catch(()=>null);if(!o){toast("Couldn't load that picture");return}
+  const stageW=Math.min(innerWidth-80,760),stageH=innerHeight-200;
+  const zoom=Math.max(2,Math.floor(Math.min(stageW/o.width,stageH/o.height,22)));
+  const se=savedEdit(k,o);
+  E={k,o,m:se?se.m:new Uint8Array(o.width*o.height),pal:se?[...se.pal]:[],undo:[],zoom};
+  swatches();
+  document.getElementById("edTitle").textContent="Edit: "+byKey[k].n;
+  edBox.classList.add("open");render();document.getElementById("save").focus();
+}
+let last=null;   // the cell the stroke was at: a quick drag skips cells, so the line between is filled in
+function paintAt(ev){
+  const r=big.getBoundingClientRect(),w=E.o.width,h=E.o.height;
+  const cx=Math.floor((ev.clientX-r.left)/r.width*w),cy=Math.floor((ev.clientY-r.top)/r.height*h);
+  if(tool==="pick"){if(cx<0||cy<0||cx>=w||cy>=h)return;const q=(cy*w+cx)*4,d=E.d.data;if(d[q+3]<128){toast("That pixel is see-through");return}
+    setColour(rgbHex(d[q],d[q+1],d[q+2]));setTool("ink");painting=false;return}
+  let v=tool==="erase"?1:0;
+  if(tool==="ink"){let i=E.pal.indexOf(colour);if(i<0){if(E.pal.length>=250){toast("Too many colours in one edit");return}E.pal.push(colour);i=E.pal.length-1}v=i+2}
+  const lo=-Math.floor((size-1)/2);
+  const from=last||[cx,cy],n=Math.max(Math.abs(cx-from[0]),Math.abs(cy-from[1]),1);
+  let changed=false;
+  for(let i=0;i<=n;i++){
+    const px=Math.round(from[0]+(cx-from[0])*i/n),py=Math.round(from[1]+(cy-from[1])*i/n);
+    for(let dy=lo;dy<lo+size;dy++)for(let dx=lo;dx<lo+size;dx++){const x=px+dx,y=py+dy;if(x<0||y<0||x>=w||y>=h)continue;const p=y*w+x;if(E.m[p]!==v){if(!stroke.has(p))stroke.set(p,E.m[p]);E.m[p]=v;changed=true}}
+  }
+  last=[cx,cy];
+  if(changed)render();
+}
+big.addEventListener("pointerdown",ev=>{if(!E)return;ev.preventDefault();big.setPointerCapture(ev.pointerId);painting=true;stroke=new Map();last=null;paintAt(ev)});
+big.addEventListener("pointermove",ev=>{if(painting)paintAt(ev)});
+const endStroke=()=>{if(painting&&stroke.size)E.undo.push(stroke);painting=false;stroke=null;last=null};
+big.addEventListener("pointerup",endStroke);big.addEventListener("pointercancel",endStroke);
+const setTool=t=>{tool=t;document.querySelectorAll("#tools button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t===t))};
+document.getElementById("tools").addEventListener("click",e=>{const b=e.target.closest("button");if(b)setTool(b.dataset.t)});
+// the pen's colour: any colour, the picture's own colours as swatches, or the dropper
+let colour="#000000";
+const colIn=document.getElementById("col"),colBox=document.getElementById("colours");
+function setColour(c){colour=c.toLowerCase();colIn.value=colour;colBox.querySelectorAll("button.sw").forEach(b=>b.setAttribute("aria-pressed",b.dataset.c===colour))}
+function swatches(){
+  const n={},d=E.o.data;for(let p=0;p<d.length;p+=4)if(d[p+3]>=128){const h=rgbHex(d[p],d[p+1],d[p+2]);n[h]=(n[h]||0)+1}
+  const top=["#000000","#ffffff",...Object.entries(n).sort((a,b)=>b[1]-a[1]).map(e=>e[0]).filter(h=>h!=="#000000"&&h!=="#ffffff").slice(0,14)];
+  colBox.querySelectorAll("button.sw").forEach(b=>b.remove());
+  top.forEach(h=>{const b=document.createElement("button");b.className="sw";b.dataset.c=h;b.style.background=h;b.title=h;b.setAttribute("aria-label","Colour "+h);colBox.insertBefore(b,colIn)});
+  setColour(colour);
+}
+colBox.addEventListener("click",e=>{const b=e.target.closest("button.sw");if(!b)return;setColour(b.dataset.c);setTool("ink")});
+colIn.addEventListener("input",()=>{setColour(colIn.value);setTool("ink")});
+document.getElementById("sizes").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;size=+b.dataset.s;document.querySelectorAll("#sizes button").forEach(x=>x.setAttribute("aria-pressed",x===b))});
+const undo=()=>{const s=E&&E.undo.pop();if(!s)return;s.forEach((v,p)=>E.m[p]=v);render()};
+document.getElementById("undo").addEventListener("click",undo);
+document.getElementById("reset").addEventListener("click",()=>{if(!E)return;const s=new Map();E.m.forEach((v,p)=>{if(v)s.set(p,v)});if(s.size)E.undo.push(s);E.m.fill(0);render()});
+const close=()=>{edBox.classList.remove("open");E=null};
+document.getElementById("cancel").addEventListener("click",close);
+document.getElementById("save").addEventListener("click",()=>{
+  const {k,o,m,pal}=E;
+  if(m.some(v=>v)){
+    // keep only the colours still in use, renumbered
+    const used=[...new Set([...m].filter(v=>v>=2))].sort((a,b)=>a-b),map={};used.forEach((v,i)=>map[v]=i+2);
+    const mm=m.map(v=>v>=2?map[v]:v);
+    edits[k]={v:VER,w:o.width,h:o.height,m:packMask(mm),pal:used.map(v=>pal[v-2])};
+  }else delete edits[k];
+  store(EK,edits);close();showEdited(k);draw();toast("Saved: it goes with Copy my picks");
+});
+addEventListener("keydown",e=>{if(!E)return;if(e.key==="Escape")close();else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();undo()}});
+
+// ---- copy everything back to Claude
+document.getElementById("copy").addEventListener("click",async()=>{
+  const g={keep:[],redo:[],drop:[],unmarked:[]};all.forEach(i=>g[picks[i.k]||"unmarked"].push(i));
+  const L=[`Market picks (round ${VER}):`,
+    `Keep (${g.keep.length}): ${g.keep.map(i=>i.n).join(", ")||"-"}`,
+    `Redo (${g.redo.length}):`,...g.redo.map(i=>`  - ${i.n} [${i.k}]${notes[i.k]?": "+notes[i.k].replace(/\s+/g," ").trim():""}`),
+    `Drop (${g.drop.length}): ${g.drop.map(i=>i.n).join(", ")||"-"}`];
+  if(g.unmarked.length)L.push(`Not marked (${g.unmarked.length}): ${g.unmarked.map(i=>i.n).join(", ")}`);
+  const ed=Object.entries(edits).filter(([k,e])=>e.v===VER&&byKey[k]);
+  if(ed.length){L.push(`Pixel edits (${ed.length}), one per line: key WxH version colours mask`);ed.forEach(([k,e])=>L.push(`EDIT ${k} ${e.w}x${e.h} v${e.v} pal=${(e.pal||[]).join(",")||"-"} ${e.m}`))}
+  const txt=L.join("\n");
+  try{await navigator.clipboard.writeText(txt);toast("Copied: paste it to Claude")}
+  catch(e){toast("Couldn't copy here: select the text below instead");let p=document.getElementById("plain");if(!p){p=document.createElement("textarea");p.id="plain";p.rows=12;p.readOnly=true;document.querySelector("main").append(p)}p.value=txt;p.select()}
+});
+addEventListener("claude:export",e=>e.detail.setRows("#sections",all.map(i=>({Section:i.t,Item:i.n,Price:i.p,Pick:picks[i.k]||"",Notes:notes[i.k]||"",Edited:edits[i.k]&&edits[i.k].v===VER?"yes":""}))));
+
+draw();
+Object.keys(edits).forEach(k=>{if(byKey[k])showEdited(k)});
+}
+</script>
+</body>
+</html>

@@ -4610,8 +4610,8 @@ static void testItems() {
   for (int s = 0; s < SPOT_COUNT; s++) CHECK(!inventory().spot[s]);   // and nothing else
   CHECK(!itemBuy(1));                                         // no coins
   walletEarn(3000, "test");
-  CHECK(itemBuy(1) && itemOwned(1) && walletCoins() == 2950);
-  CHECK(!itemBuy(1) && walletCoins() == 2950);                 // no duplicates
+  CHECK(itemBuy(1) && itemOwned(1) && walletCoins() == 2925);
+  CHECK(!itemBuy(1) && walletCoins() == 2925);                 // no duplicates
   CHECK(itemUse(1) && itemWorn(IK_HEAD) == 1);
   CHECK(itemBuy(42) && itemUse(42) && inventory().spot[SPOT_FLOOR_L] == 42);
   CHECK(itemBuy(44) && itemUse(44) && inventory().spot[SPOT_FLOOR_R] == 44);
@@ -4638,7 +4638,7 @@ static void testItems() {
     hal_save("items", &o, sizeof o);
     itemsBegin();
     CHECK(itemOwned(42) && itemOwned(3) && itemWorn(IK_HEAD) == 3 && inventory().spot[SPOT_FLOOR_L] == 42);
-    CHECK(itemOwned(49) && inventory().spot[SPOT_WALL_R] == 49 && inventory().version == 6);
+    CHECK(itemOwned(49) && inventory().spot[SPOT_WALL_R] == 49 && inventory().version == 7);
     CHECK(inventory().spot[SPOT_SOFA] == 66 && inventory().spot[SPOT_LAMP] == 68 && itemOwned(67) && itemOwned(69));   // its furniture stays
     CHECK(!itemOwned(50) && !inventory().spot[SPOT_RUG]);
   }
@@ -4651,7 +4651,7 @@ static void testItems() {
     itemsBegin();
     CHECK(itemWorn(IK_EYES) == 2 && inventory().spot[SPOT_WALL] == 48 && inventory().spot[SPOT_WALL_R] == 49);
     CHECK(itemFit(IK_EYES, FIT_X) == 5 && itemFit(IK_EYES, FIT_SIZE) == -2 && !itemFit(IK_EYES, FIT_ROT));
-    CHECK(!itemOwned(50) && !inventory().spot[SPOT_RUG] && inventory().version == 6);
+    CHECK(!itemOwned(50) && !inventory().spot[SPOT_RUG] && inventory().version == 7);
   }
   // versions 3 and 4: the layout before house paint
   struct V4 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[5]; int8_t fit[3][4]; };
@@ -4661,7 +4661,7 @@ static void testItems() {
     o.wallpaper = 21; o.floor = 29;
     hal_save("items", &o, sizeof o);
     itemsBegin();
-    CHECK(!itemOwned(50) && !inventory().spot[SPOT_RUG] && itemOwned(52) && inventory().version == 6);
+    CHECK(!itemOwned(50) && !inventory().spot[SPOT_RUG] && itemOwned(52) && inventory().version == 7);
   }
   {  // a version-4 save keeps everything and gains the house's own paint
     V4 o = {};
@@ -4669,7 +4669,7 @@ static void testItems() {
     o.wear[IK_NECK] = 8; o.wallpaper = 22; o.floor = 29; o.fit[IK_NECK][FIT_ROT] = -30;
     hal_save("items", &o, sizeof o);
     itemsBegin();
-    CHECK(inventory().version == 6 && itemWorn(IK_NECK) == 8 && inventory().wallpaper == 22 && itemFit(IK_NECK, FIT_ROT) == -30);
+    CHECK(inventory().version == 7 && itemWorn(IK_NECK) == 8 && inventory().wallpaper == 22 && itemFit(IK_NECK, FIT_ROT) == -30);
     CHECK(itemOwned(57) && itemOwned(60) && itemOwned(63) && itemInUse(57) && itemInUse(60) && itemInUse(63));
   }
   {  // a version-5 save (Ber's board before decision 128) keeps everything, and the furniture it was built with
@@ -4682,11 +4682,84 @@ static void testItems() {
     o.paint[0] = 57; o.paint[1] = 60; o.paint[2] = 64;
     hal_save("items", &o, sizeof o);
     itemsBegin();
-    CHECK(inventory().version == 6 && itemWorn(IK_HEAD) == 5 && itemFit(IK_HEAD, FIT_Y) == 3);
+    CHECK(inventory().version == 7 && itemWorn(IK_HEAD) == 5 && itemFit(IK_HEAD, FIT_Y) == 3);
     CHECK(inventory().spot[SPOT_WALL_R] == 49 && inventory().spot[SPOT_FLOOR_R] == 44 && inventory().paint[2] == 64 && itemOwned(64));
     CHECK(inventory().spot[SPOT_LAMP] == 68 && inventory().spot[SPOT_TV] == 67 && inventory().spot[SPOT_SOFA] == 66 && inventory().spot[SPOT_PLANT] == 69);
     // and a piece can be put away and set out again
     CHECK(itemPlace(SPOT_SOFA, 0) && !itemInUse(66) && itemUse(66) && inventory().spot[SPOT_SOFA] == 66);
+  }
+  {  // a version-6 save (Ber's board now, decision 128) keeps everything, ids past 63 too
+    struct V6 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[SPOT_COUNT]; int8_t fit[3][4];
+                uint64_t room2; uint8_t paint[3]; } o = {};
+    o.version = 6; o.room = (1ULL << 21) | (1ULL << 29) | (1ULL << 22) | (1ULL << 49) | (1ULL << 57) | (1ULL << 60) | (1ULL << 63);
+    o.room2 = (1ULL << 0) | (1ULL << 2);   // the Mint Gate (64) and the sofa (66)
+    o.pet = (1ULL << 3) | (1ULL << 8); o.wear[IK_HEAD] = 3; o.wear[IK_NECK] = 8; o.fit[IK_NECK][FIT_ROT] = 4;
+    o.wallpaper = 22; o.floor = 29; o.spot[SPOT_WALL] = 49; o.spot[SPOT_SOFA] = 66;
+    o.paint[0] = 57; o.paint[1] = 60; o.paint[2] = 64;
+    hal_save("items", &o, sizeof o);
+    itemsBegin();
+    CHECK(inventory().version == 7 && itemWorn(IK_HEAD) == 3 && itemWorn(IK_NECK) == 8 && !itemWorn(IK_HELD));
+    CHECK(itemFit(IK_NECK, FIT_ROT) == 4 && itemOwned(3) && itemOwned(8) && itemOwned(22) && itemOwned(64) && itemOwned(66));
+    CHECK(inventory().wallpaper == 22 && inventory().spot[SPOT_WALL] == 49 && inventory().spot[SPOT_SOFA] == 66 && inventory().paint[2] == 64);
+    CHECK(!itemOwned(67) && !inventory().spot[SPOT_TV]);   // no furniture added: it was bought by then
+  }
+  {  // the shop expansion (decision 129): ids past 127, the held slot, patterns and new paint
+    itemsReset();
+    walletEarn(5000, "test");
+    CHECK(itemCount() > 150);
+    const Item *duck = itemById(117), *rug = itemById(149);
+    CHECK(duck && duck->kind == IK_HELD && !strcmp(duck->name, "Rubber Duck") && itemCat(*duck) == SC_HELD);
+    CHECK(rug && rug->kind == IK_RUG && rug->art >= 0 && rug->art < marketArtCount());
+    int dupes = 0, noArt = 0;
+    for (int i = 0; i < itemCount(); i++) {
+      const Item &a = itemAt(i);
+      for (int j = i + 1; j < itemCount(); j++) dupes += a.id == itemAt(j).id;
+      if (a.kind != IK_WALLPAPER && a.kind != IK_FLOOR && a.kind != IK_SIDING && a.kind != IK_ROOF && a.kind != IK_GATE)
+        noArt += a.art < 0 || a.art >= marketArtCount();
+    }
+    CHECK(!dupes && !noArt);
+    CHECK(itemBuy(117) && itemUse(117) && itemWorn(IK_HELD) == 117 && itemInUse(117));
+    itemSetFit(IK_HELD, FIT_Y, 3);
+    CHECK(itemFit(IK_HELD, FIT_Y) == 3);
+    CHECK(itemBuy(181) && itemOwned(181) && itemUse(181) && inventory().paint[2] == 181);   // Teal Gate: id 181
+    CHECK(roomPaintColour(PAINT_GATE, itemById(181)->style) != roomPaintColour(PAINT_GATE, 0));
+    CHECK(itemBuy(159) && itemUse(159) && inventory().wallpaper == 159);   // Ocean Waves, a pattern
+    CHECK(!strcmp(roomWallpaperName(itemById(159)->style), "Ocean Waves") && !strcmp(roomFloorName(itemById(170)->style), "Honey Tile"));
+    CHECK(itemBuy(170) && itemUse(170) && inventory().floor == 170);
+    { Canvas &g = hal_canvas(); g.fillScreen(0); roomDraw(g, 20, LIGHT_DAY); shot("26p-patterns"); }
+    CHECK(itemBuy(152) && itemUse(152) && itemBuy(167) && itemUse(167));   // Starry Night, Parquet
+    { Canvas &g = hal_canvas(); g.fillScreen(0); roomDraw(g, 20, LIGHT_NIGHT); shot("26p2-patterns-night"); }
+    itemsBegin();   // and it all comes back
+    CHECK(itemWorn(IK_HELD) == 117 && itemOwned(181) && inventory().wallpaper == 152 && inventory().floor == 167 && itemFit(IK_HELD, FIT_Y) == 3);
+    itemsNewPet();   // held things go with the pet, like the rest
+    CHECK(!itemOwned(117) && !itemWorn(IK_HELD) && itemOwned(181));
+    // daily specials: the same four all day, others tomorrow, 30% off (to the nearest 5)
+    int a[SPECIALS], b[SPECIALS], c[SPECIALS];
+    itemSpecials(9800, a); itemSpecials(9800, b); itemSpecials(9801, c);
+    bool same = true, differ = false;
+    for (int k = 0; k < SPECIALS; k++) {
+      same &= a[k] == b[k];
+      differ |= a[k] != c[k];
+      CHECK(a[k] && itemById(a[k])->price > 0);
+      for (int j = 0; j < k; j++) CHECK(a[j] != a[k]);
+    }
+    CHECK(same && differ);
+    itemSetDay(-1);
+    CHECK(!itemOnSpecial(a[0]) && itemPrice(a[0]) == itemById(a[0])->price);
+    itemSetDay(9800);
+    const Item *sp = itemById(a[0]);
+    CHECK(itemOnSpecial(a[0]) && itemPrice(a[0]) < sp->price && itemPrice(a[0]) % 5 == 0);
+    int notSp = 0;
+    for (int i = 0; i < itemCount() && !notSp; i++) if (itemAt(i).price > 0 && !itemOnSpecial(itemAt(i).id)) notSp = itemAt(i).id;
+    CHECK(itemPrice(notSp) == itemById(notSp)->price);
+    cartClear();
+    uint32_t before = walletCoins();
+    if (!itemOwned(a[0])) {
+      CHECK(cartAdd(a[0]) && cartTotal() == (uint32_t)itemPrice(a[0]) && cartPay());
+      CHECK(walletCoins() == before - itemPrice(a[0]) && itemOwned(a[0]));
+      cartClear();
+    }
+    itemSetDay(-1);
   }
   // furniture: bought, it goes to its own place only
   itemsReset();
@@ -4802,69 +4875,89 @@ static void testItems() {
   itemsReset();
   walletReset();
   CHECK(cartAdd(3) && !cartAdd(3) && !cartAdd(21) && cartCount() == 1);   // once each; owned things can't go in
-  CHECK(cartAdd(5) && cartTotal() == 400 && !cartPay() && !itemOwned(3));  // not enough coins: nothing changes
+  CHECK(cartAdd(5) && cartTotal() == (uint32_t)(itemPrice(3) + itemPrice(5)) && !cartPay() && !itemOwned(3));  // not enough coins
   cartRemove(3);
   CHECK(!cartHas(3) && cartHas(5) && cartCount() == 1);
   cartClear();
-  // the screens: the shop, its shelves, trying on, the till, then the wardrobe and decorating
+  // the screens: the shop, its shelves, trying on, the till, then the wardrobe and decorating.
+  // Each shelf lists its things in the table's order; `go` turns to one.
   itemsReset();
-  walletEarn(2000, "test");
+  walletEarn(3000, "test");
+  int at = 0;
+  auto shelfIdx = [](ShopCat c, int id) {
+    int n = 0;
+    for (int i = 0; i < itemCount(); i++) {
+      const Item &it = itemAt(i);
+      if (itemCat(it) != c || (it.price <= 0 && c != SC_PAINT)) continue;
+      if (it.id == id) return n;
+      n++;
+    }
+    return -1;
+  };
+  auto go = [&](ShopCat c, int id) { int i = shelfIdx(c, id); CHECK(i >= 0); turnBy(i - at); at = i; };
   app_home(); run(20);
   app_push(scrMarket);
   run(1200); shot("26a-market");
-  press(BTN_PUSH);                                   // the accessories shelf
+  press(BTN_PUSH); at = 0;                           // hats and glasses
   run(100); shot("26b-shelf");
-  turn(1); press(BTN_PUSH);                          // the Top Hat
+  go(SC_WEAR, 3); press(BTN_PUSH);                   // the Top Hat
   run(100); shot("26c-try");
   press(BTN_PUSH);                                   // into the basket
-  CHECK(cartHas(3) && !itemOwned(3) && walletCoins() == 2000);
-  turn(3); press(BTN_PUSH); press(BTN_PUSH);         // Sunglasses
-  turn(1); press(BTN_PUSH); press(BTN_PUSH);         // Heart Glasses
-  turn(1); press(BTN_PUSH); press(BTN_PUSH);         // Scarf
+  CHECK(cartHas(3) && !itemOwned(3) && walletCoins() == 3000);
+  go(SC_WEAR, 2); press(BTN_PUSH); press(BTN_PUSH);  // Sunglasses
+  go(SC_WEAR, 47); press(BTN_PUSH); press(BTN_PUSH); // Heart Glasses
+  press(BTN_A); turn(1); press(BTN_PUSH); at = 0;    // neckwear and held
+  run(100); shot("26b2-shelf-held");
+  go(SC_HELD, 6); press(BTN_PUSH); press(BTN_PUSH);  // Scarf
   run(100); shot("26d-shelf-basket");
-  CHECK(cartCount() == 4 && cartTotal() == 325);
+  uint32_t four = itemPrice(3) + itemPrice(2) + itemPrice(47) + itemPrice(6);
+  CHECK(cartCount() == 4 && cartTotal() == four);
   press(BTN_B);                                      // B: to the till
   run(100); shot("26e-till");
   turn(1); press(BTN_PUSH);                          // take the Top Hat back out
   CHECK(!cartHas(3) && cartCount() == 3);
-  press(BTN_A);
-  turn(-5); press(BTN_PUSH); press(BTN_PUSH);        // changed my mind: the Top Hat again
+  press(BTN_A); press(BTN_A); turn(-1); press(BTN_PUSH); at = 0;   // changed my mind: the Top Hat again
+  go(SC_WEAR, 3); press(BTN_PUSH); press(BTN_PUSH);
   CHECK(cartHas(3));
   press(BTN_B); turn(-1); turn(1);                   // back on Pay
   press(BTN_PUSH);
-  CHECK(itemOwned(3) && itemOwned(2) && itemOwned(47) && itemOwned(6) && walletCoins() == 1675);
+  CHECK(itemOwned(3) && itemOwned(2) && itemOwned(47) && itemOwned(6) && walletCoins() == 3000 - four);
   run(100); shot("26e2-till-paid");
   press(BTN_PUSH);                                   // yes, wear them now
   CHECK(cartCount() == 0 && itemWorn(IK_HEAD) == 3 && itemWorn(IK_EYES) == 47 && itemWorn(IK_NECK) == 6);
   press(BTN_A);
-  turn(1); press(BTN_PUSH);                          // Decor & toys
-  turn(1); press(BTN_PUSH); press(BTN_PUSH);         // Wall Clock
-  turn(3); press(BTN_PUSH); press(BTN_PUSH);         // Toy Box
-  turn(2); press(BTN_PUSH); press(BTN_PUSH);         // Arcade Cabinet
+  turn(2); press(BTN_PUSH); at = 0;                  // Decor & toys
+  go(SC_DECOR, 48); press(BTN_PUSH); press(BTN_PUSH);   // Wall Clock
+  go(SC_DECOR, 42); press(BTN_PUSH); press(BTN_PUSH);   // Toy Box
+  go(SC_DECOR, 44); press(BTN_PUSH); press(BTN_PUSH);   // Arcade Cabinet
   run(100); shot("26f-shelf-decor");
   press(BTN_A);
-  turn(1); press(BTN_PUSH);                          // Wallpaper
-  turn(2); press(BTN_PUSH);                          // Dusty Rose
+  turn(1); press(BTN_PUSH); at = 0;                  // Wallpaper
+  go(SC_WALLPAPER, 24); press(BTN_PUSH);             // Dusty Rose
   run(100); shot("26g-try-wallpaper");
   press(BTN_PUSH);
+  go(SC_WALLPAPER, 159); run(100); shot("26g1-shelf-patterns");   // the patterns
   press(BTN_A); turn(1); press(BTN_PUSH);            // Floors & rugs
   run(100); shot("26g2-shelf-rugs");
   press(BTN_A);
-  turn(1); run(300); shot("26g3-market-paint");       // the paint pot
-  press(BTN_PUSH);                                   // House paint
-  turn(1); press(BTN_PUSH);                          // Butter Siding
+  turn(1); run(300); shot("26g3-market-paint");      // the paint pot
+  press(BTN_PUSH); at = 0;                           // House paint
+  go(SC_PAINT, 58); press(BTN_PUSH);                 // Butter Siding
   run(100); shot("26g4-try-paint");
   press(BTN_PUSH);
-  turn(3); press(BTN_PUSH); press(BTN_PUSH);         // Blueberry Roof
-  turn(4); press(BTN_PUSH); press(BTN_PUSH);         // Sunny Gate
+  go(SC_PAINT, 61); press(BTN_PUSH); press(BTN_PUSH);   // Blueberry Roof
+  go(SC_PAINT, 65); press(BTN_PUSH); press(BTN_PUSH);   // Sunny Gate
   run(100); shot("26g5-shelf-paint");
   CHECK(cartHas(58) && cartHas(61) && cartHas(65));
+  press(BTN_A);
+  turn(1); press(BTN_PUSH);                          // today's specials
+  run(100); shot("26g6-specials");
   press(BTN_A);
   press(BTN_B); press(BTN_PUSH); press(BTN_PUSH);    // the till: pay, put them out now
   CHECK(inventory().spot[SPOT_WALL] == 48 && inventory().spot[SPOT_FLOOR_L] == 42 && inventory().spot[SPOT_FLOOR_R] == 44);
   CHECK(inventory().wallpaper == 24 && !inventory().spot[SPOT_WALL_R] && !inventory().spot[SPOT_SOFA]);
   CHECK(inventory().paint[0] == 58 && inventory().paint[1] == 61 && inventory().paint[2] == 65);
-  press(BTN_A); press(BTN_A);
+  press(BTN_A);
   app_push(scrWardrobe);
   run(100); shot("26h-wardrobe");
   turn(1); press(BTN_PUSH);
@@ -4936,6 +5029,9 @@ static void testItems() {
       char n[32]; snprintf(n, sizeof n, "dbg-frames%d", a); shot(n);
     }
   }
+  walletEarn(500, "test");
+  CHECK(itemBuy(120) && itemUse(120) && itemWorn(IK_HELD) == 120);   // the Teddy Bear, held beside it
+  app_home(); run(300); shot("26l4-home-holding");
   app_push(scrWardrobe);
   run(100); shot("26m-wardrobe-adult");
   press(BTN_A);

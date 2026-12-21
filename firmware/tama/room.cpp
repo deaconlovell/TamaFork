@@ -4,6 +4,7 @@
 #include "library_data.h"
 #include "house_data.h"
 #include "market_data.h"
+#include "room_patterns.h"
 #include "weather_fx.h"
 #include <string.h>
 
@@ -40,24 +41,34 @@ void lightSpriteTint(Light l, int &r, int &g, int &b) {
 
 // ---------------------------------------------------------------- style
 static int wallpaper = 0, flooring = 0;
-int roomWallpaperCount() { return ROOM_WALLPAPERS; }
-int roomFloorCount() { return ROOM_FLOORS; }
-const char *roomWallpaperName(int i) { return i >= 0 && i < ROOM_WALLPAPERS ? ROOM_WALLPAPER_NAMES[i] : "?"; }
-const char *roomFloorName(int i) { return i >= 0 && i < ROOM_FLOORS ? ROOM_FLOOR_NAMES[i] : "?"; }
-void roomStyle(int w, int f) {
-  if (w >= 0 && w < ROOM_WALLPAPERS) wallpaper = w;
-  if (f >= 0 && f < ROOM_FLOORS) flooring = f;
+// The recoloured wallpapers and floors (room_data.h) come first, then the patterned tiles
+// (room_patterns.h, decision 129): a style past the recoloured ones is a pattern.
+int roomWallpaperCount() { return ROOM_WALLPAPERS + PATTERN_WALLS; }
+int roomFloorCount() { return ROOM_FLOORS + PATTERN_FLOORS; }
+const char *roomWallpaperName(int i) {
+  return i >= 0 && i < ROOM_WALLPAPERS ? ROOM_WALLPAPER_NAMES[i]
+         : i >= 0 && i < roomWallpaperCount() ? PATTERN_WALL_NAMES[i - ROOM_WALLPAPERS] : "?";
 }
+const char *roomFloorName(int i) {
+  return i >= 0 && i < ROOM_FLOORS ? ROOM_FLOOR_NAMES[i] : i >= 0 && i < roomFloorCount() ? PATTERN_FLOOR_NAMES[i - ROOM_FLOORS] : "?";
+}
+void roomStyle(int w, int f) {
+  if (w >= 0 && w < roomWallpaperCount()) wallpaper = w;
+  if (f >= 0 && f < roomFloorCount()) flooring = f;
+}
+// a pattern's tile, or null for a recoloured style
+static const uint16_t *wallPattern(int i) { return i >= ROOM_WALLPAPERS ? PATTERN_WALL[i - ROOM_WALLPAPERS] : nullptr; }
+static const uint16_t *floorPattern(int i) { return i >= ROOM_FLOORS ? PATTERN_FLOOR[i - ROOM_FLOORS] : nullptr; }
 // the bought decor's spots: centre x and bottom y, in room coordinates
 static const int16_t SPOT_AT[5][2] = {{116, 156}, {26, 272}, {170, 272}, {194, 106}, {120, 268}};
 static const int SPOT_RUG_K = 4;   // the rug: under all the furniture
-static int8_t spotArt[5] = {-1, -1, -1, -1, -1};
+static int16_t spotArt[5] = {-1, -1, -1, -1, -1};
 static int decorGen = 0;  // part of each cache's key: a change recomposes the Living Room
 void roomDecor(int spot, int art) {
   if (spot < 0 || spot >= 5) return;
   if (art >= MARKET_ARTS) art = -1;
   if (spotArt[spot] == art) return;
-  spotArt[spot] = (int8_t)art;
+  spotArt[spot] = (int16_t)art;
   decorGen = (decorGen + 1) & 63;
 }
 static uint8_t furnitureMask = 0x0F;
@@ -70,9 +81,12 @@ void roomFurniture(uint8_t mask) {
 static bool pieceShown(RoomKind kind, int i) { return kind != RK_LIVING || ((furnitureMask >> i) & 1); }
 // house paint: each part's colours (0 = as painted, HOUSE_PAINT_BASE)
 static const uint8_t PAINT_COL[PAINT_PARTS][PAINT_STYLES][3] = {
-  {{154, 234, 201}, {250, 228, 140}, {200, 176, 246}},   // siding: mint, butter, lilac
-  {{252, 129, 172}, {104, 170, 250}, {240, 76, 88}},     // roof: pink, blueberry, cherry
-  {{169, 91, 78}, {84, 186, 158}, {246, 188, 56}},       // gate: wood, mint, sunny
+  // siding: mint, butter, lilac, peach, sky, navy (decision 129: the last three), and mint again
+  {{154, 234, 201}, {250, 228, 140}, {200, 176, 246}, {255, 190, 150}, {150, 200, 240}, {60, 74, 140}, {154, 234, 201}},
+  // roof: pink, blueberry, cherry, mint, plum, lemon, rose
+  {{252, 129, 172}, {104, 170, 250}, {240, 76, 88}, {120, 210, 170}, {150, 90, 160}, {245, 220, 90}, {232, 138, 168}},
+  // gate: wood, mint, sunny, lilac, cherry, coral, teal
+  {{169, 91, 78}, {84, 186, 158}, {246, 188, 56}, {190, 160, 230}, {220, 60, 80}, {255, 138, 120}, {63, 178, 176}},
 };
 static uint8_t paintStyle[PAINT_PARTS];
 void roomHousePaint(int siding, int roof, int gate) {
@@ -103,11 +117,13 @@ static uint16_t repaint(uint16_t c, int part) {
 void roomSwatch(Canvas &g, bool floor, int i, int x, int y, int w, int h) {
   uint16_t *fb = g.getFramebuffer();
   int W = g.width(), H = g.height(), floorH = ROOM_H - ROOM_FLOOR_Y;
-  if (floor ? i < 0 || i >= ROOM_FLOORS : i < 0 || i >= ROOM_WALLPAPERS) return;
+  if (floor ? i < 0 || i >= roomFloorCount() : i < 0 || i >= roomWallpaperCount()) return;
+  const uint16_t *pat = floor ? floorPattern(i) : wallPattern(i);
   for (int v = 0; v < h; v++)
     for (int u = 0; u < w; u++) {
       int sx = x + u, sy = y + v;
       if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+      if (pat) { fb[sy * W + sx] = pat[(v % PATTERN_T) * PATTERN_T + u % PATTERN_T]; continue; }
       fb[sy * W + sx] = floor ? ROOM_FLOOR_PALS[i][ROOM_FLOOR[(v % floorH) * ROOM_W + (u + 40) % ROOM_W]]
                               : ROOM_TILE_PALS[i][ROOM_TILE[(v % ROOM_TILE_H) * ROOM_TILE_W + u % ROOM_TILE_W]];
     }
@@ -250,6 +266,16 @@ static void composeLibrary(Light l, int y0, int y1, uint16_t *dst, int dstY0) {
   }
 }
 
+// A patterned floor: the tile laid flat, a little darker toward the wall so it still reads as a floor.
+static uint16_t floorTile(const uint16_t *pat, int x, int fy) {
+  uint16_t c = pat[(fy % PATTERN_T) * PATTERN_T + x % PATTERN_T];
+  if (fy >= 24) return c;
+  int k = 256 - (24 - fy) * 3;   // up to about 28% darker at the skirting board
+  int r, g, b;
+  unpack(c, r, g, b);
+  return pack(r * k / 256, g * k / 256, b * k / 256);
+}
+
 // Rows y0..y1-1 of the room into the room buffer (a miniature needs only its band).
 // Into dst, whose first row is room row dstY0 (Home and the zoom: the room buffer, from row 0).
 static void compose(Light l, RoomKind kind, int y0, int y1, uint16_t *dst, int dstY0) {
@@ -258,7 +284,8 @@ static void compose(Light l, RoomKind kind, int y0, int y1, uint16_t *dst, int d
   const LightLook &k = LOOK[l];
   const RoomLook &look = ROOM_LOOKS[kind];
   int wi = look.wall < 0 ? wallpaper : look.wall, fi = look.floor < 0 ? flooring : look.floor;
-  const uint16_t *wpal = ROOM_TILE_PALS[wi], *fpal = ROOM_FLOOR_PALS[fi];
+  const uint16_t *wpat = wallPattern(wi), *fpat = floorPattern(fi);
+  const uint16_t *wpal = ROOM_TILE_PALS[wpat ? 0 : wi], *fpal = ROOM_FLOOR_PALS[fpat ? 0 : fi];
   // the glass's rows, so the light patch can be the window's shape squashed onto the floor
   int gTop = ROOM_WIN_H, gBot = 0;
   for (int v = 0; v < ROOM_WIN_H; v++)
@@ -278,10 +305,13 @@ static void compose(Light l, RoomKind kind, int y0, int y1, uint16_t *dst, int d
       else if (w == ROOM_WIN_GLASS) { c = sky(l, wu, wv); lit = false; }
       else if (w != ROOM_WIN_KEY) c = w;
       else if (y < ROOM_WALL_Y) c = ROOM_CROWN[y * ROOM_CROWN_W + x % ROOM_CROWN_W];
+      else if (y < ROOM_WAINS_Y && wpat)
+        c = wpat[((y - ROOM_WALL_Y) % PATTERN_T) * PATTERN_T + x % PATTERN_T];
       else if (y < ROOM_WAINS_Y)
         c = wpal[ROOM_TILE[((y - ROOM_WALL_Y) % ROOM_TILE_H) * ROOM_TILE_W + x % ROOM_TILE_W]];
       else if (y < ROOM_FLOOR_Y)
         c = ROOM_WAINS[(y - ROOM_WAINS_Y) * ROOM_WAINS_W + (x + PANEL_X0) % ROOM_WAINS_W];
+      else if (fpat) c = floorTile(fpat, x, y - ROOM_FLOOR_Y);
       else c = fpal[ROOM_FLOOR[((y - ROOM_FLOOR_Y) % floorH) * ROOM_W + x]];  // repeats below the room
       if (lit) {
         int r, g, b;
@@ -317,7 +347,7 @@ static void compose(Light l, RoomKind kind, int y0, int y1, uint16_t *dst, int d
 }
 
 static int roomKey(RoomKind kind, Light l) {
-  return ((((kind * 16 + wallpaper) * 16 + flooring) * 4 + l) * 64 + (kind == RK_LIVING ? decorGen : 0)) * 3 + skyClassNow();
+  return ((((kind * 32 + wallpaper) * 32 + flooring) * 4 + l) * 64 + (kind == RK_LIVING ? decorGen : 0)) * 3 + skyClassNow();
 }
 
 // A room's buffer, up to date (what is left of it composed now); null if out of memory.
@@ -498,7 +528,7 @@ static void buildHouse(Light l, int shift, int step) {
 }
 
 static int houseKeyFor(Light l, int shift) {
-  return ((((wallpaper * 16 + flooring) * 4 + l) * 64 + decorGen) * 1024 + (shift & 1023)) * 3 + skyClassNow();  // Home's look shows in its window
+  return ((((wallpaper * 32 + flooring) * 4 + l) * 64 + decorGen) * 1024 + (shift & 1023)) * 3 + skyClassNow();  // Home's look shows in its window
 }
 
 static bool houseBuffers() {

@@ -21,7 +21,7 @@ int roomWallpaperCount();
 int roomFloorCount();
 const char *roomWallpaperName(int i);
 const char *roomFloorName(int i);
-void roomStyle(int wallpaper, int floor);   // colourways (indices into the lists above)
+void roomStyle(int wallpaper, int floor);   // colourways (indices into the lists above; past the recoloured ones, patterns)
 // The Living Room's bought decor: spot 0 the wall above the TV, 1 and 2 the floor's left and
 // right. art = a MARKET_ART index (market_data.h), -1 = empty.
 void roomDecor(int spot, int art);
@@ -30,7 +30,7 @@ void roomFurniture(uint8_t mask);
 // House paint (the Market's paint shelf): the cottage's siding, roof (and ledges) and front gate.
 // Style 0 is each one's own colour.
 enum PaintPart : uint8_t { PAINT_SIDING, PAINT_ROOF, PAINT_GATE, PAINT_PARTS };
-const int PAINT_STYLES = 3;
+const int PAINT_STYLES = 7;   // each part's colours (style 0 the cottage's own)
 void roomHousePaint(int siding, int roof, int gate);
 uint16_t roomPaintColour(int part, int style);   // RGB565, for swatches
 // A patch of wallpaper (floor = false) or flooring in colourway i, for the Market.
