@@ -1,7 +1,7 @@
 # E-reader and lending library: build doc (SPEC §21)
 
-**Status (Dec 17 2026):** server side built and live in Tama Helper: 313 books in the catalog (version 11), offline
-dictionary published (build 2), Grimmory progress/session sync built but not connected yet (Ber signs in on the dashboard). Device side to build in phase 9 (§26).
+**Status (Dec 21 2026):** server side built and live in Tama Helper: 397 books in the catalog (version 19, names from Grimmory + cleanup), offline
+dictionary published (build 2), Grimmory progress/session sync connected. Device side to build in phase 9 (§26).
 **Audience:** the firmware Claude Code session. Read SPEC.md first; this doc replaces §21 and adds to §14.7, §14.8,
 §16.1, §22 and §23. Items marked **[TBD]** are suggestions: confirm with Ber.
 
@@ -56,6 +56,13 @@ anything if no token is configured there).
 | `books/dict/dict.json` | `{"file":"en.tdx","size","crc32","edition":"2025","build","keys","entries","source","license"}` |
 | `books/dict/en.tdx` | The offline dictionary (§6.4), ~19 MB. |
 
+- **Where the text columns come from (Dec 21):** `title`, `author`, `series`, `series_index` and `subtitle` come from
+  Grimmory's record for the book (matched by its file), then the EPUB's own details, then the Shelfarr file name
+  ("Author - Title.epub") where those are clearly broken. All of it is cleaned the same way: "Last, First" becomes
+  "First Last" (co-authors joined with ", "), series tags like "[Vows and Honor 01]" move to the series columns,
+  `series_index` is "1" not "1.0", ISBN/edition tags and "A Novel" subtitles are dropped, ALL-CAPS titles get title
+  case. Fixing a book's details in Grimmory changes the catalog within ~30 min (one `version` bump). Nothing on the
+  device changes.
 - `id` = 12 lowercase hex chars, from the book's own words. Re-tagging the file, renaming it, or a converter change that
   only moves pictures or formatting doesn't change it.
 - HTTP Range is supported (Caddy), so downloads can resume.
