@@ -296,4 +296,4 @@ The e-reader's own fonts don't draw emoji yet: books keep to the device's charac
 127. **The e-reader's last open questions, kept as built** (Ber). The 10 px side margins, the footer (chapter and %
 on the left, the time on the right), headings that start a new page at a chapter's start, the shipped font sizes, wide
 pictures turned sideways by default, the 250 words-a-minute reading-time estimate, the 15% battery floor for borrowing,
-and the Focus Timer's "(incl. N min reading)" line all stay. docs/ereader.md has no [TBD]s left.
+the Focus Timer's "(incl. N min reading)" line, and no justified text (it was optional) all stay. docs/ereader.md has no [TBD]s left.

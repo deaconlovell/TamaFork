@@ -145,8 +145,8 @@ bullet, ellipsis), U+2030–203A (‰, primes, ‹ ›), € U+20AC, ™ U+2122.
   click saves; a row of 16 quick swatches comes first for speed. A live preview line shows text on the background with
   a highlighted word. Starting point = the theme that was active. Stored in `/books/state.json` (§11).
 - **Custom layout** (Settings → Books → Layout, also in the reader menu under Size): side margins 0–24 px, line spacing
-  1.0–1.8, paragraph indent on/off, space between paragraphs on/off, justified text on/off **[TBD: justification
-  is optional for v1]**. Each change rebuilds the page index for that layout (the index file name includes a short hash
+  1.0–1.8, paragraph indent on/off, space between paragraphs on/off (justified text was optional and is not built;
+  Ber, decision 127). Each change rebuilds the page index for that layout (the index file name includes a short hash
   of face + size + layout).
 
 ## 6. Reader
