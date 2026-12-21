@@ -11,11 +11,15 @@ enum ItemKind : uint8_t {
   IK_WALLDECOR, IK_FLOORDECOR,       // placed in the Living Room's spots
   IK_RUG,                            // the Living Room's rug (its own spot, under everything)
   IK_SIDING, IK_ROOF, IK_GATE,       // house paint: the cottage's colours (one of each)
+  IK_FURNITURE,                      // the Living Room's big pieces, each in its own place (style = which)
   IK_COUNT
 };
 enum ShopCat : uint8_t { SC_WEAR, SC_DECOR, SC_WALLPAPER, SC_FLOOR, SC_PAINT, SC_COUNT };
 // The Living Room's decor spots: two on the wall, two on the floor, the rug (saved: add new ones at the end).
-enum DecorSpot : uint8_t { SPOT_WALL, SPOT_FLOOR_L, SPOT_FLOOR_R, SPOT_WALL_R, SPOT_RUG, SPOT_COUNT };
+// The furniture places (lamp, TV, sofa, plant) hold only their own piece: a fresh room has none (decision 128).
+enum DecorSpot : uint8_t { SPOT_WALL, SPOT_FLOOR_L, SPOT_FLOOR_R, SPOT_WALL_R, SPOT_RUG,
+                           SPOT_LAMP, SPOT_TV, SPOT_SOFA, SPOT_PLANT, SPOT_COUNT };
+static const int SPOT_FURNITURE = SPOT_LAMP;   // the first furniture place
 
 struct Item {
   uint8_t id;          // the spec's catalog id (provisional): saved, never reuse one

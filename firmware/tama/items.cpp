@@ -23,7 +23,11 @@ static const Item ITEMS[] = {
   {42, "Toy Box", IK_FLOORDECOR, 100, ART_TOY_BOX, -1},
   {43, "Teddy", IK_FLOORDECOR, 125, ART_PLUSH, -1},
   {44, "Arcade Cabinet", IK_FLOORDECOR, 300, ART_ARCADE, -1},
-  {49, "Landscape", IK_WALLDECOR, 0, ART_LANDSCAPE, -1},   // the room came with it
+  {49, "Landscape", IK_WALLDECOR, 100, ART_LANDSCAPE, -1},   // older rooms came with it
+  {66, "Sofa", IK_FURNITURE, 300, ART_FURN_SOFA, 2},       // style: the piece (lamp, TV, sofa, plant)
+  {67, "TV", IK_FURNITURE, 250, ART_FURN_TV, 1},
+  {68, "Standing Lamp", IK_FURNITURE, 150, ART_FURN_LAMP, 0},
+  {69, "Big Plant", IK_FURNITURE, 100, ART_FURN_PLANT, 3},
   {50, "Pink Rug", IK_RUG, 100, ART_RUG_PINK, -1},
   {51, "Rainbow Rug", IK_RUG, 125, ART_RUG_RAINBOW, -1},
   {52, "Fluffy Rug", IK_RUG, 125, ART_RUG_SHEEP, -1},
@@ -73,17 +77,18 @@ const char *shopCatName(ShopCat c) {
   return c < SC_COUNT ? n[c] : "?";
 }
 const char *itemKindName(ItemKind k) {
-  static const char *const n[IK_COUNT] = {"Head", "Eyes", "Neck", "Wallpaper", "Flooring", "Wall", "Floor", "Rug", "Siding", "Roof", "Gate"};
+  static const char *const n[IK_COUNT] = {"Head", "Eyes", "Neck", "Wallpaper", "Flooring", "Wall", "Floor", "Rug", "Siding", "Roof", "Gate", "Furniture"};
   return k < IK_COUNT ? n[k] : "?";
 }
 const char *spotName(DecorSpot s) {
-  static const char *const n[SPOT_COUNT] = {"Wall, middle", "Floor, left", "Floor, right", "Wall, right", "Rug"};
+  static const char *const n[SPOT_COUNT] = {"Wall, middle", "Floor, left", "Floor, right", "Wall, right", "Rug",
+                                                     "Lamp corner", "TV stand", "Sofa", "Plant corner"};
   return s < SPOT_COUNT ? n[s] : "?";
 }
 
 // ---------------------------------------------------------------- inventory
 static const char *KEY = "items";
-static const uint8_t VERSION = 5;
+static const uint8_t VERSION = 6;
 static Inventory inv;
 
 static uint64_t idBit(int id) { return id > 0 && id < 64 ? 1ULL << id : 0; }
@@ -94,10 +99,9 @@ static void save() { hal_save(KEY, &inv, sizeof inv); }
 static void fresh() {
   memset(&inv, 0, sizeof inv);
   inv.version = VERSION;
-  inv.room = idBit(DEFAULT_WALL) | idBit(DEFAULT_FLOOR) | idBit(DEFAULT_PICTURE);
+  inv.room = idBit(DEFAULT_WALL) | idBit(DEFAULT_FLOOR);   // an empty room: no picture, no furniture
   inv.wallpaper = DEFAULT_WALL;
   inv.floor = DEFAULT_FLOOR;
-  inv.spot[SPOT_WALL_R] = DEFAULT_PICTURE;
   for (int k = 0; k < 3; k++) { inv.paint[k] = DEFAULT_PAINT[k]; inv.room |= idBit(DEFAULT_PAINT[k]); }
 }
 
@@ -106,8 +110,28 @@ static void fresh() {
 struct InventoryV1 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[3]; };
 struct InventoryV2 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[4]; int8_t fit[3][3]; };
 // version 3 and 4: as now, without the house paint
-struct InventoryV4 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[SPOT_COUNT]; int8_t fit[3][4]; };
+struct InventoryV4 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[5]; int8_t fit[3][4]; };
+// version 5: five spots; the lamp, TV, sofa and plant were built into the room
+struct InventoryV5 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[5]; int8_t fit[3][4];
+                     uint64_t room2; uint8_t paint[3]; };
+static const int FURNITURE[4] = {68, 67, 66, 69};   // SPOT_LAMP.. in order
+static void keepFurniture() {   // a room from before version 6 keeps the pieces it was built with
+  for (int k = 0; k < 4; k++) { inv.room2 |= idBit2(FURNITURE[k]); inv.spot[SPOT_FURNITURE + k] = (uint8_t)FURNITURE[k]; }
+}
 static bool upgrade() {
+  InventoryV5 o5;
+  if (hal_load(KEY, &o5, sizeof o5) == sizeof o5 && o5.version == 5) {
+    fresh();
+    inv.room = o5.room; inv.room2 = o5.room2; inv.pet = o5.pet;
+    memcpy(inv.wear, o5.wear, sizeof inv.wear);
+    inv.wallpaper = o5.wallpaper; inv.floor = o5.floor;
+    memcpy(inv.spot, o5.spot, sizeof o5.spot);
+    memcpy(inv.fit, o5.fit, sizeof inv.fit);
+    memcpy(inv.paint, o5.paint, sizeof inv.paint);
+    keepFurniture();
+    save();
+    return true;
+  }
   InventoryV4 o4;
   if (hal_load(KEY, &o4, sizeof o4) == sizeof o4 && (o4.version == 3 || o4.version == 4)) {
     if (o4.version == 3) {   // the room no longer comes with a rug: take back the free pink one
@@ -115,13 +139,14 @@ static bool upgrade() {
       if (o4.spot[SPOT_RUG] == OLD_RUG) o4.spot[SPOT_RUG] = 0;
     }
     fresh();
-    inv.room |= o4.room;
+    inv.room |= o4.room | idBit(DEFAULT_PICTURE);
     inv.pet = o4.pet;
     memcpy(inv.wear, o4.wear, sizeof inv.wear);
     inv.wallpaper = o4.wallpaper;
     inv.floor = o4.floor;
     memcpy(inv.spot, o4.spot, sizeof inv.spot);
     memcpy(inv.fit, o4.fit, sizeof inv.fit);
+    keepFurniture();
     save();
     return true;
   }
@@ -137,13 +162,14 @@ static bool upgrade() {
     memcpy(o.spot, o1.spot, 3); o.spot[SPOT_WALL_R] = DEFAULT_PICTURE;
   } else return false;
   fresh();
-  inv.room |= o.room;
+  inv.room |= o.room | idBit(DEFAULT_PICTURE);
   inv.pet = o.pet;
   memcpy(inv.wear, o.wear, sizeof inv.wear);
   inv.wallpaper = o.wallpaper;
   inv.floor = o.floor;
   memcpy(inv.spot, o.spot, sizeof o.spot);
   for (int k = 0; k < 3; k++) memcpy(inv.fit[k], o.fit[k], 3);
+  keepFurniture();
   save();
   return true;
 }
@@ -155,6 +181,12 @@ void itemsApplyRoom() {
     const Item *it = itemById(inv.spot[s]);
     roomDecor(s, it ? it->art : -1);
   }
+  uint8_t furniture = 0;   // which of the room's big pieces are set out
+  for (int k = 0; k < SPOT_COUNT - SPOT_FURNITURE; k++) {
+    const Item *it = itemById(inv.spot[SPOT_FURNITURE + k]);
+    if (it && it->kind == IK_FURNITURE) furniture |= 1 << it->style;
+  }
+  roomFurniture(furniture);
   const Item *p0 = itemById(inv.paint[0]), *p1 = itemById(inv.paint[1]), *p2 = itemById(inv.paint[2]);
   roomHousePaint(p0 ? p0->style : 0, p1 ? p1->style : 0, p2 ? p2->style : 0);
 }
@@ -193,6 +225,8 @@ bool itemFits(int id, DecorSpot s) {
   const Item *it = itemById(id);
   if (!it || s >= SPOT_COUNT) return false;
   if (s == SPOT_RUG) return it->kind == IK_RUG;
+  if (s >= SPOT_FURNITURE) return it->kind == IK_FURNITURE && it->style == s - SPOT_FURNITURE;
+  if (it->kind == IK_FURNITURE) return false;
   return (s == SPOT_WALL || s == SPOT_WALL_R) ? it->kind == IK_WALLDECOR : it->kind == IK_FLOORDECOR;
 }
 

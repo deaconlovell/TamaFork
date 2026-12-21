@@ -25,6 +25,8 @@ void roomStyle(int wallpaper, int floor);   // colourways (indices into the list
 // The Living Room's bought decor: spot 0 the wall above the TV, 1 and 2 the floor's left and
 // right. art = a MARKET_ART index (market_data.h), -1 = empty.
 void roomDecor(int spot, int art);
+// Which of the Living Room's big pieces are set out: bit 0 lamp, 1 TV, 2 sofa, 3 plant (bought, decision 128).
+void roomFurniture(uint8_t mask);
 // House paint (the Market's paint shelf): the cottage's siding, roof (and ledges) and front gate.
 // Style 0 is each one's own colour.
 enum PaintPart : uint8_t { PAINT_SIDING, PAINT_ROOF, PAINT_GATE, PAINT_PARTS };

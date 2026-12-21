@@ -60,6 +60,14 @@ void roomDecor(int spot, int art) {
   spotArt[spot] = (int8_t)art;
   decorGen = (decorGen + 1) & 63;
 }
+static uint8_t furnitureMask = 0x0F;
+void roomFurniture(uint8_t mask) {
+  if (mask == furnitureMask) return;
+  furnitureMask = mask;
+  decorGen = (decorGen + 1) & 63;
+}
+// Is the room's built-in piece i drawn? The Living Room's are bought; every other room keeps its own.
+static bool pieceShown(RoomKind kind, int i) { return kind != RK_LIVING || ((furnitureMask >> i) & 1); }
 // house paint: each part's colours (0 = as painted, HOUSE_PAINT_BASE)
 static const uint8_t PAINT_COL[PAINT_PARTS][PAINT_STYLES][3] = {
   {{154, 234, 201}, {250, 228, 140}, {200, 176, 246}},   // siding: mint, butter, lilac
@@ -192,6 +200,7 @@ static uint16_t decorAt(RoomKind kind, int x, int y, bool &glowing) {
     }
   const RoomLook &look = ROOM_LOOKS[kind];
   for (int i = look.count - 1; i >= 0; i--) {  // the front-most first
+    if (!pieceShown(kind, i)) continue;
     const RoomDecor &d = look.decor[i];
     int u = x - d.x, v = y - d.y;
     if (u < 0 || v < 0 || u >= d.w || v >= d.h) continue;
@@ -292,7 +301,7 @@ static void compose(Light l, RoomKind kind, int y0, int y1, uint16_t *dst, int d
         if (l != LIGHT_DAY)
           for (int i = 0; i < look.count; i++) {
             const RoomDecor &dc = look.decor[i];
-            if (dc.gx < 0) continue;
+            if (dc.gx < 0 || !pieceShown(kind, i)) continue;
             int dx = x - (dc.x + dc.gx), dy = (y - (dc.y + dc.gy)) * 3 / 2, R = 92;
             int dd = dx * dx + dy * dy;
             if (dd >= R * R) continue;

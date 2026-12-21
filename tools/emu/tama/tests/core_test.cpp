@@ -4607,6 +4607,7 @@ static void testItems() {
   walletReset();
   itemsReset();
   CHECK(itemOwned(21) && itemOwned(29) && !itemOwned(1));     // the default wallpaper and floor
+  for (int s = 0; s < SPOT_COUNT; s++) CHECK(!inventory().spot[s]);   // and nothing else
   CHECK(!itemBuy(1));                                         // no coins
   walletEarn(3000, "test");
   CHECK(itemBuy(1) && itemOwned(1) && walletCoins() == 2950);
@@ -4622,8 +4623,12 @@ static void testItems() {
   itemsNewPet();
   CHECK(!itemOwned(1) && !itemWorn(IK_HEAD) && itemOwned(42) && itemOwned(22));  // accessories go with the pet
   CHECK(!itemFit(IK_HEAD, FIT_X));                              // and so does their fit
-  // the room's own picture is a decor item on the right of the wall, and can move or go
-  CHECK(itemOwned(49) && inventory().spot[SPOT_WALL_R] == 49 && itemFits(49, SPOT_WALL));
+  // a fresh room is empty: no picture and no furniture (decision 128). The landscape is for sale,
+  // and hangs on either wall spot.
+  CHECK(!inventory().spot[SPOT_WALL] && !inventory().spot[SPOT_WALL_R]);
+  CHECK(!itemOwned(49) && !itemOwned(66) && itemById(49)->price > 0);
+  CHECK(itemBuy(49) && itemUse(49) && inventory().spot[SPOT_WALL] == 49 && itemFits(49, SPOT_WALL_R));
+  CHECK(itemPlace(SPOT_WALL_R, 49) && inventory().spot[SPOT_WALL_R] == 49 && !inventory().spot[SPOT_WALL]);
   CHECK(itemPlace(SPOT_WALL, 49) && inventory().spot[SPOT_WALL] == 49 && !inventory().spot[SPOT_WALL_R]);
   CHECK(itemPlace(SPOT_WALL_R, 49));
   {  // a version-1 save (three spots, no fit) keeps what was bought and gains the landscape
@@ -4633,7 +4638,8 @@ static void testItems() {
     hal_save("items", &o, sizeof o);
     itemsBegin();
     CHECK(itemOwned(42) && itemOwned(3) && itemWorn(IK_HEAD) == 3 && inventory().spot[SPOT_FLOOR_L] == 42);
-    CHECK(itemOwned(49) && inventory().spot[SPOT_WALL_R] == 49 && inventory().version == 5);
+    CHECK(itemOwned(49) && inventory().spot[SPOT_WALL_R] == 49 && inventory().version == 6);
+    CHECK(inventory().spot[SPOT_SOFA] == 66 && inventory().spot[SPOT_LAMP] == 68 && itemOwned(67) && itemOwned(69));   // its furniture stays
     CHECK(!itemOwned(50) && !inventory().spot[SPOT_RUG]);
   }
   {  // a version-2 save (four spots, no tilt, no rug) keeps its fit and gains the rug
@@ -4645,17 +4651,17 @@ static void testItems() {
     itemsBegin();
     CHECK(itemWorn(IK_EYES) == 2 && inventory().spot[SPOT_WALL] == 48 && inventory().spot[SPOT_WALL_R] == 49);
     CHECK(itemFit(IK_EYES, FIT_X) == 5 && itemFit(IK_EYES, FIT_SIZE) == -2 && !itemFit(IK_EYES, FIT_ROT));
-    CHECK(!itemOwned(50) && !inventory().spot[SPOT_RUG] && inventory().version == 5);
+    CHECK(!itemOwned(50) && !inventory().spot[SPOT_RUG] && inventory().version == 6);
   }
   // versions 3 and 4: the layout before house paint
-  struct V4 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[SPOT_COUNT]; int8_t fit[3][4]; };
+  struct V4 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[5]; int8_t fit[3][4]; };
   {  // a version-3 save gave back the free pink rug; one bought since stays
     V4 o = {};
     o.version = 3; o.room = (1ULL << 21) | (1ULL << 29) | (1ULL << 49) | 1ULL << 50 | 1ULL << 52; o.spot[SPOT_RUG] = 50;
     o.wallpaper = 21; o.floor = 29;
     hal_save("items", &o, sizeof o);
     itemsBegin();
-    CHECK(!itemOwned(50) && !inventory().spot[SPOT_RUG] && itemOwned(52) && inventory().version == 5);
+    CHECK(!itemOwned(50) && !inventory().spot[SPOT_RUG] && itemOwned(52) && inventory().version == 6);
   }
   {  // a version-4 save keeps everything and gains the house's own paint
     V4 o = {};
@@ -4663,9 +4669,31 @@ static void testItems() {
     o.wear[IK_NECK] = 8; o.wallpaper = 22; o.floor = 29; o.fit[IK_NECK][FIT_ROT] = -30;
     hal_save("items", &o, sizeof o);
     itemsBegin();
-    CHECK(inventory().version == 5 && itemWorn(IK_NECK) == 8 && inventory().wallpaper == 22 && itemFit(IK_NECK, FIT_ROT) == -30);
+    CHECK(inventory().version == 6 && itemWorn(IK_NECK) == 8 && inventory().wallpaper == 22 && itemFit(IK_NECK, FIT_ROT) == -30);
     CHECK(itemOwned(57) && itemOwned(60) && itemOwned(63) && itemInUse(57) && itemInUse(60) && itemInUse(63));
   }
+  {  // a version-5 save (Ber's board before decision 128) keeps everything, and the furniture it was built with
+    struct V5 { uint8_t version; uint64_t room, pet; uint8_t wear[3], wallpaper, floor, spot[5]; int8_t fit[3][4];
+                uint64_t room2; uint8_t paint[3]; } o = {};
+    o.version = 5; o.room = (1ULL << 21) | (1ULL << 29) | (1ULL << 49) | (1ULL << 44) | (1ULL << 60) | (1ULL << 57);
+    o.room2 = 1ULL << 0;   // the Mint Gate, id 64
+    o.pet = 1ULL << 5; o.wear[IK_HEAD] = 5; o.wallpaper = 21; o.floor = 29;
+    o.spot[SPOT_WALL_R] = 49; o.spot[SPOT_FLOOR_R] = 44; o.fit[IK_HEAD][FIT_Y] = 3;
+    o.paint[0] = 57; o.paint[1] = 60; o.paint[2] = 64;
+    hal_save("items", &o, sizeof o);
+    itemsBegin();
+    CHECK(inventory().version == 6 && itemWorn(IK_HEAD) == 5 && itemFit(IK_HEAD, FIT_Y) == 3);
+    CHECK(inventory().spot[SPOT_WALL_R] == 49 && inventory().spot[SPOT_FLOOR_R] == 44 && inventory().paint[2] == 64 && itemOwned(64));
+    CHECK(inventory().spot[SPOT_LAMP] == 68 && inventory().spot[SPOT_TV] == 67 && inventory().spot[SPOT_SOFA] == 66 && inventory().spot[SPOT_PLANT] == 69);
+    // and a piece can be put away and set out again
+    CHECK(itemPlace(SPOT_SOFA, 0) && !itemInUse(66) && itemUse(66) && inventory().spot[SPOT_SOFA] == 66);
+  }
+  // furniture: bought, it goes to its own place only
+  itemsReset();
+  walletEarn(1000, "test");
+  CHECK(itemCat(*itemById(66)) == SC_DECOR && itemFits(66, SPOT_SOFA) && !itemFits(66, SPOT_TV) && !itemFits(66, SPOT_FLOOR_L));
+  CHECK(!itemFits(41, SPOT_SOFA) && !itemPlace(SPOT_SOFA, 66));    // not yours yet
+  CHECK(itemBuy(67) && itemUse(67) && inventory().spot[SPOT_TV] == 67 && !inventory().spot[SPOT_FLOOR_L]);
   // house paint: on its own shelf; ids past 63 are owned too
   itemsReset();
   walletEarn(1000, "test");
@@ -4834,7 +4862,7 @@ static void testItems() {
   press(BTN_A);
   press(BTN_B); press(BTN_PUSH); press(BTN_PUSH);    // the till: pay, put them out now
   CHECK(inventory().spot[SPOT_WALL] == 48 && inventory().spot[SPOT_FLOOR_L] == 42 && inventory().spot[SPOT_FLOOR_R] == 44);
-  CHECK(inventory().wallpaper == 24 && inventory().spot[SPOT_WALL_R] == 49);
+  CHECK(inventory().wallpaper == 24 && !inventory().spot[SPOT_WALL_R] && !inventory().spot[SPOT_SOFA]);
   CHECK(inventory().paint[0] == 58 && inventory().paint[1] == 61 && inventory().paint[2] == 65);
   press(BTN_A); press(BTN_A);
   app_push(scrWardrobe);

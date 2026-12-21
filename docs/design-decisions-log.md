@@ -297,3 +297,12 @@ The e-reader's own fonts don't draw emoji yet: books keep to the device's charac
 on the left, the time on the right), headings that start a new page at a chapter's start, the shipped font sizes, wide
 pictures turned sideways by default, the 250 words-a-minute reading-time estimate, the 15% battery floor for borrowing,
 the Focus Timer's "(incl. N min reading)" line, and no justified text (it was optional) all stay. docs/ereader.md has no [TBD]s left.
+
+128. **The Market grows; a fresh Living Room starts empty** (Ber). A new Tama's Living Room has the free Cream wallpaper
+and Hardwood floor and nothing else: no landscape and no furniture. The lamp, TV, sofa and plant that were drawn into
+the room are now Market furniture (Standing Lamp 150, TV 250, Sofa 300, Big Plant 100) on the decor shelf. Each piece
+has its own place in Decorate (Lamp corner, TV stand, Sofa, Plant corner), where it can be set out or put away. The
+Landscape is for sale too (100). Saves from before (inventory version 5 and older) keep the four pieces and the
+landscape, so a room in use doesn't empty. Shelves now hold more than nine things: turning past the ninth cubby goes on
+to the next page, with a dot for each page. The rest of the expansion (about 60 new items, things to hold, patterned
+wallpaper and floors, more paint, daily specials) follows in the next steps.

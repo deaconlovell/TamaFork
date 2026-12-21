@@ -231,7 +231,8 @@ struct TryScreen : Screen {
 // ---------------------------------------------------------------- a shelf of cubbies
 struct ShelfScreen : Screen {
   ShopCat cat = SC_WEAR;
-  int ids[9], n = 0, sel = 0;
+  static const int MAX = 96;   // nine to a page: turning past the ninth goes on to the next
+  int ids[MAX], n = 0, sel = 0;
   Toast toast;
   // each cubby's middle and the top of its shelf board, in screen rows
   static int cubX(int i) { static const int16_t X[3] = {51, 120, 190}; return X[i % 3]; }
@@ -241,7 +242,7 @@ struct ShelfScreen : Screen {
   bool zoomable() const override { return false; }
   void open(ShopCat c) {
     cat = c; n = 0; sel = 0; toast.at = 0;
-    for (int i = 0; i < itemCount() && n < 9; i++)
+    for (int i = 0; i < itemCount() && n < MAX; i++)
       if (itemCat(itemAt(i)) == c && (itemAt(i).price > 0 || c == SC_PAINT)) ids[n++] = itemAt(i).id;   // paint: the house's own colours too, to go back
   }
   bool event(Ev e) override;
@@ -252,9 +253,10 @@ struct ShelfScreen : Screen {
   }
   void draw(Canvas &g) override {
     drawStoreArt(g, STORE_SHELF, STORE_PAL_SHELF);
-    for (int i = 0; i < n; i++) {
+    const int base = sel / 9 * 9, pages = (n + 8) / 9;
+    for (int i = base; i < n && i < base + 9; i++) {
       const Item &it = *itemById(ids[i]);
-      int cx = cubX(i), fl = cubFloor(i);
+      int cx = cubX(i - base), fl = cubFloor(i - base);
       if (i == sel) g.fillRoundRect(cx - 28, fl - 6, 56, 8, 4, GOLD_ROW);   // a pool of light on the shelf
       if (it.kind == IK_WALLPAPER || it.kind == IK_FLOOR || isPaint(it)) thumb(g, it, cx, fl - 26, 40);
       else if (it.art >= 0) {   // standing on the shelf, as big as the cubby allows
@@ -269,15 +271,21 @@ struct ShelfScreen : Screen {
         g.fillCircle(cx + 24, fl - 52, 5, c);
       }
     }
+    if (pages > 1)   // which page: a dot each, this one gold
+      for (int k = 0; k < pages; k++) {
+        int x = SCREEN_W / 2 + (2 * k - (pages - 1)) * 7, y = cubFloor(8) + 12;
+        g.fillCircle(x, y, 4, INK);
+        g.fillCircle(x, y, 2, k == sel / 9 ? col::GOLD : CREAM);
+      }
     if (n) {
       const Item &it = *itemById(ids[sel]);
-      int cx = cubX(sel), fl = cubFloor(sel);
+      int cx = cubX(sel % 9), fl = cubFloor(sel % 9);
       marker(g, cx, fl - 60);
       // the tag: under the cubby, or above it on the bottom row
       int tw = 120, tx = cx - tw / 2;
       if (tx < 4) tx = 4;
       if (tx + tw > SCREEN_W - 4) tx = SCREEN_W - 4 - tw;
-      int ty = sel / 3 < 2 ? fl + 4 : fl - 104;
+      int ty = sel % 9 / 3 < 2 ? fl + 4 : fl - 104;
       panel(g, tx, ty, tw, 34, CREAM, INK);
       textAt(g, tx + tw / 2 - textW(it.name, 1) / 2, ty + 6, 1, PLUM, it.name);
       if (itemInUse(it.id)) textCentreIn(g, tx, tw, ty + 19, MINT, it.kind <= IK_NECK ? "Wearing" : "In use");
@@ -677,13 +685,14 @@ struct WardrobeScreen : Screen {
 } wardrobeScreen;
 
 // ---------------------------------------------------------------- Living Room: Decorate
-// The room as it is, with the three spots, the wallpaper and the flooring to choose.
+// The room as it is, with its spots and furniture places, the wallpaper and the flooring to choose.
 struct DecorateScreen : Screen {
   const char *music() const override { return "decorate"; }
   int sel = 0;   // the spots, then wallpaper, then flooring
   static const int N = SPOT_COUNT + 2;
   // left to right along the wall, then the floor
-  static constexpr DecorSpot ORDER[SPOT_COUNT] = {SPOT_WALL, SPOT_WALL_R, SPOT_FLOOR_L, SPOT_FLOOR_R, SPOT_RUG};
+  static constexpr DecorSpot ORDER[SPOT_COUNT] = {SPOT_WALL, SPOT_WALL_R, SPOT_LAMP, SPOT_TV, SPOT_SOFA,
+                                                  SPOT_PLANT, SPOT_FLOOR_L, SPOT_FLOOR_R, SPOT_RUG};
   DecorateScreen() : Screen("Decorate") {}
   bool coversScreen() const override { return true; }
   void enter() override { sel = 0; }
@@ -708,7 +717,8 @@ struct DecorateScreen : Screen {
     Light light = app_time_ok() ? lightAt(app_now()) : LIGHT_DAY;
     roomDraw(g, HUD_H, light);
     // a bobbing marker over the chosen place
-    static const int16_t AT[N][2] = {{116, 104}, {194, 54}, {26, 222}, {170, 222}, {120, 214}, {150, 40}, {96, 262}};
+    static const int16_t AT[N][2] = {{116, 104}, {194, 54}, {26, 126}, {78, 146}, {200, 160}, {220, 200},
+                                     {26, 222}, {170, 222}, {120, 214}, {150, 40}, {96, 262}};
     int bob = (int)((hal_millis() / 120) % 6);
     bob = bob < 3 ? bob : 6 - bob;
     int x = AT[sel][0], y = AT[sel][1] + HUD_H + bob * 2;
