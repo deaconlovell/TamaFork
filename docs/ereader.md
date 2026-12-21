@@ -179,7 +179,7 @@ offset is the next page's start. Previous page is the hard part. Suggested appro
 - **Autosave:** as soon as a page (or picture page) is on screen, write its start offset and anchor to NVS for the
   current book. No button, no "save on exit". Flush `/books/state.json` on leaving the reader, before sleep, and every
   10 pages (SD writes are batched per SPEC §6.7; NVS is the source of truth until then).
-- Screen timeout: while in the reader, use **3 min** instead of the normal setting **[TBD]**.
+- Screen timeout: while in the reader, use **3 min** instead of the normal setting (Ber, decision 125; "never" stays never).
 - Reaching the **last page** shows an end card: "The End · You finished *Title*!" plus the coin reward if earned (§8),
   then marks the book finished.
 
@@ -344,14 +344,14 @@ Borrow ─► slots free? ── yes ──────────────�
 - **Log reading sessions** in `/books/sessions.json` for the server (§9). A session starts when a book opens (or on the
   first input after an idle gap) and ends when the reader closes, the screen sleeps, or after 3 min with no input.
   Record `id`, `start` and `end` (local time `YYYY-MM-DD HH:MM:SS`), `seconds` (active time only, idle gaps capped as
-  above), `start_pos`/`end_pos` (byte offsets) and `start_percent`/`end_percent`. Skip sessions under 30 s **[TBD]**.
+  above), `start_pos`/`end_pos` (byte offsets) and `start_percent`/`end_percent`. Skip sessions under 30 s (Ber, decision 125).
   The server turns these into daily minutes and sends them to Grimmory's reading stats (§10.1).
 - Today's total shows on the Focus Timer screen as "Today's sessions: 45 min total (incl. 20 min reading)" **[TBD]**.
 
-**Finish reward:** finishing a book earns **30 coins** **[TBD: the amount]** (§16.1 gains a second coin source).
+**Finish reward:** finishing a book earns **30 coins** (Ber, decision 125) (§16.1 gains a second coin source).
 - Once per book id, ever: keep rewarded ids in `/books/rewarded.txt`.
 - Anti-gaming: pay only if active reading time for that book (device-side, all loans) is at least
-  `words / 600` minutes (i.e. no faster than 600 wpm) **[TBD]**. Otherwise the book is still marked finished, no coins.
+  `words / 600` minutes (i.e. no faster than 600 wpm) (Ber, decision 125). Otherwise the book is still marked finished, no coins.
   "Go to %" and chapter jumps don't count as reading.
 - Counts toward `lifetimeEarned` and `coinsEarnedThisCycle`.
 
@@ -384,7 +384,7 @@ All responses are JSON. Errors: HTTP 400 `{"error":"human-readable message"}` (s
 3. GET `books/catalog.json`. If `version` changed: download `catalog.tsv` to `.part`, rename; then fetch thumbnails
    for ids that are new, and delete thumbnails for ids that are gone.
 4. GET `books/dict/dict.json`. If the local copy's `crc32` differs or there is none: download `en.tdx` to `.part`
-   (Range resume across nights; ~19 MB, so only while charging **[TBD]**), check size and CRC, rename.
+   (Range resume across nights; ~19 MB, so only while charging (Ber, decision 125)), check size and CRC, rename.
 5. Show nothing unless something changed ("12 new books in the library").
 Browse also offers **Refresh catalog** in its menu for when Ber wants new arrivals now.
 

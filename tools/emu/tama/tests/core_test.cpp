@@ -3427,6 +3427,39 @@ static void testBooksSettings() {
   emu.sdPath = "sdcard";
 }
 
+// In the reader the screen stays on 3 minutes, whatever the Screen off setting (unless it's "never")
+static void testReaderTimeout() {
+  emu.sdPath = "tests/sd";
+  uint8_t keep = settings.sleepIdx;
+  settings.sleepIdx = 1;            // 30 s
+  backHome();
+  CHECK(readerOpen("a0b1c2d3e4f5"));
+  run(50);
+  stillRun(90000);
+  CHECK(!app_asleep() && app_top() == scrReader);
+  stillRun(95000);
+  CHECK(app_asleep());
+  press(BTN_A);                     // wakes the screen
+  run(300);
+  backHome();
+  stillRun(35000);                  // elsewhere, the setting's 30 s
+  CHECK(app_asleep());
+  press(BTN_A);
+  run(300);
+  settings.sleepIdx = SLEEP_COUNT - 1;   // never: the reader doesn't change that
+  CHECK(readerOpen("a0b1c2d3e4f5"));
+  stillRun(200000);
+  CHECK(!app_asleep());
+  zoom(-1);
+  settings.sleepIdx = keep;
+  hal_save("bpa0b1c2d3e4f5", "", 0);
+  std::filesystem::remove("tests/sd/books/state.json");
+  std::filesystem::remove("tests/sd/books/sessions.json");
+  readingReset();
+  backHome();
+  emu.sdPath = "sdcard";
+}
+
 // The e-reader's fonts (docs/ereader.md §5): tests/sd/books/fonts holds tools/fontgen's 18 px sets
 // (and Atkinson Regular at 14 px).
 static void testFonts() {
@@ -4915,6 +4948,7 @@ int main(int argc, char **argv) {
   testReading();
   testBookSync();
   testBooksSettings();
+  testReaderTimeout();
   testMusicSync();
   testNightlyScreenOff();
   testCheckinScreens();

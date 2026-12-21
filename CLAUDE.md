@@ -3,8 +3,9 @@
 > **Read `docs/SPEC.md` before building anything.** It is the complete, authoritative software spec
 > (rooms, habits, screens, games, items, data model, storage, build phases). Where SPEC.md and anything
 > else disagree, SPEC.md wins, except that this file wins on hardware pins and tooling (it tracks the real board).
-> `docs/original/` holds the six original design docs for background only;
-> `docs/design-decisions-log.md` records why things changed. Items marked [TBD] in the spec: ask Ber.
+> The e-reader has its own build doc, `docs/ereader.md` (SPEC §21 points to it). `docs/original/` holds the six original
+> design docs for background only; `docs/design-decisions-log.md` records why things changed (numbered; add the next one
+> for each step). Items marked [TBD] in the spec: ask Ber.
 
 Ber's habit-tracking virtual pet ("Ber's ESP32 Tama"), forked from Tamanimals (botero50/TamaAnimal, MIT).
 Keep `LICENSE` and `CREDITS.md` intact and add new credits below the existing ones.
@@ -16,8 +17,9 @@ sickness of its own: its look reflects only the mood Ber logged and any habits n
 A random creature (real or fantasy, preferring one not raised before) hatches and lives a
 **rolling 30-day cycle**: baby on days 1–10, little guy on 11–20, adult on 21–30. Days roll over at **4:00 am**.
 Then it is scored, gets overlays, and moves out into an on-device **Bestiary** (every past pet, with its full stats).
-Also planned: rooms and a floor plan, mood and cycle logging, coins, a carnival with games, a market and wardrobe,
-an MP3 player synced nightly from a home server, Wi-Fi time and weather, and an e-reader.
+Around it: rooms and a floor plan, mood and cycle logging, coins, a carnival of ten games, a market and wardrobe,
+a jukebox (MP3s synced nightly from Ber's home server), Wi-Fi time and weather, and an e-reader that borrows books
+from the same server.
 
 Upstream Tamanimals targets a round 466×466 touch AMOLED. **We do not convert its UI.** We write a new
 main sketch for our board and bring in upstream modules one at a time (pet logic, save, steps, SD
@@ -48,6 +50,7 @@ Hold click + rotate 4 clicks = zoom (floor plan ⇄ home ⇄ mood/cycle forms; d
 A = back. B = shortcut, decided per room/function. Both act on the press, except in the jukebox (decision 103),
 where both are sent on release, with holds of their own (hold A + rotate = jump a letter).
 Any input wakes the device and returns to Home, except with music on (it plays only in the jukebox, and stops on leaving).
+In the reader (docs/ereader.md §6.1) A and B turn pages, click opens its menu, hold click + rotate back closes the book.
 
 ## Way of working
 - Build and test in the desktop emulator first: the keyboard stands in for the encoder and buttons.
@@ -55,16 +58,27 @@ Any input wakes the device and returns to Home, except with music on (it plays o
   Its emulator and headless tests are `tools/emu/tama/` (upstream's `tools/emu/` build is POSIX-only and targets their round
   screen). Add tests to `tools/emu/tama/tests/` for each new module.
   On Windows, run from MSYS2 UCRT64 (`C:\msys64`): `bash tools/emu/tama/build.sh` (window) or `build.sh test` (headless).
-- Then compile and flash with arduino-cli on Windows and read the serial monitor. FQBN:
+- Then compile and flash with arduino-cli on Windows and read the serial monitor (a flash takes about 10 minutes: run it
+  in the background; if the upload misses the port, run `arduino-cli upload` again). FQBN:
   `esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,CDCOnBoot=cdc,PartitionScheme=custom` (the partition table is
   `firmware/tama/partitions.csv`: two 6.25 MB program slots and 3.4 MB of flash files).
 - Sprites: HD Fauna Pals packs (112 px, personal non-commercial licence) live on the SD card as `/animals/{c,j,p}NNN.bin`;
   `tools/sd/sd_upload.py --port COM3` copies them over USB (resumes), `--out DIR` fills the emulator's `sdcard/`.
+  It also sends `--fonts`, `--books`, `--bgm`, `--dict DIR` and `--catalog DIR` (the nightly sync keeps the last two current).
+- Ber's home server, **Tama Helper**, is `http://192.168.4.64:8484/` (no token on the home network): music under its
+  root, books under `books/` and `api/tama/books/...` (docs/ereader.md §3, §9). Ber's own books, catalog and covers stay
+  local (the emulator's `sdcard/`, gitignored): never commit them.
 - Ber often works remotely, away from the board. To see its real screen: `python3 tools/remote/screen.py --port COM3 [cw click ...]`
-  (from MSYS2) saves a PNG, optionally after pretend button presses. Firmware has sleep off for development (`TAMA_NO_SLEEP` in app.h).
+  (from MSYS2) saves a PNG, optionally after pretend button presses; opening the port restarts the board. Its serial
+  `help` lists commands (`books`, `browse`, `read ID`, `booksync`, `msync`, `state`, ...). Firmware has sleep off for
+  development (`TAMA_NO_SLEEP` in app.h): turning it back on is the **last** step of development (Ber), with the
+  battery-life and nightly-sync checks.
+- Internal RAM is tight (~120 KB free): big buffers go in PSRAM (malloc'd, not static), or the board crash-loops on boot
+  (decision 121). Tests must pin the clock (`emu.rtcFixed`): a test on the PC's real date broke when the test pet grew up.
 - Ber is new to this: explain wiring and flashing steps plainly, and keep changes small and testable.
 
 ## Build order (details in docs/SPEC.md §26)
-1. Hardware bring-up ✓ → 2. Core ✓ → 3. Pet on screen ✓ (catch-up: hatch, naming, evolution, moods, HUD) →
-4. Habits and rooms ✓ (art pass ✓) → 5. Daily check-in and cycle dashboard ✓ (first version, spec §12–13) → 6. coins, carnival, market, wardrobe →
-7. end of cycle and Bestiary → 8. MP3, Wi-Fi and weather, then server sync → 9. e-reader.
+1. Hardware bring-up ✓ → 2. Core ✓ → 3. Pet on screen ✓ → 4. Habits and rooms ✓ (art pass, transitions ✓) →
+5. Daily check-in and cycle dashboard ✓ → 6. Coins, carnival, market, wardrobe ✓ → 7. End of cycle and Bestiary ✓ →
+8. Sounds, MP3 jukebox, Wi-Fi and weather, nightly music sync ✓ → 9. E-reader ✓ (docs/ereader.md, all 11 steps; decisions 115-125).
+Now: polish from Ber's use. **Last:** get it ready for everyday use (sleep on, battery life, the nightly syncs on the real board).

@@ -412,6 +412,7 @@ class ReaderScreen : public Screen {
   bool zoomable() const override { return false; }
   bool ownsZoomSteps() const override { return true; }
   bool coversScreen() const override { return true; }
+  uint32_t sleepAfterMs() const override { return 3 * 60000u; }   // a page takes a while to read (docs/ereader.md §6.1)
   const char *music() const override { return ""; }
 
   void enter() override {

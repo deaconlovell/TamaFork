@@ -23,6 +23,7 @@ struct Screen {
   virtual int houseRoom() const { return -1; }          // its room's opening on the dollhouse, if any
   virtual int backdropDim() const { return 165; }       // how dim its room is behind it (0..256)
   virtual bool coversScreen() const { return false; }
+  virtual uint32_t sleepAfterMs() const { return 0; }   // its own screen timeout (0: the setting's); "never" stays never
   virtual bool richButtons() const { return false; }    // A and B on release, hold A + turn, hold B (input.h)
   // Its background music (decision 113): a loop's key, "" for none (the jukebox), or nullptr to keep
   // the music of the screen below it.

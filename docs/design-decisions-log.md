@@ -273,3 +273,11 @@ presets, then Custom once one is made), Ruler (lines / sentences), Wide pictures
 Focus (on / off), and Dictionary (its size, or "not yet"); the foot says how many books are on the Tama. Layout stays
 only in a book's own menu, where its effect shows as it changes. About gains a Books row (how many are on the card).
 The reader's font helpers moved out of the reader screen so both use them.
+
+125. **The e-reader's open figures, settled** (Ber: the suggested defaults are all good). Finishing a book pays
+**30 coins**, once per book, only if it was read no faster than **600 words a minute**; reading sessions under
+**30 s** aren't logged; the **dictionary** only downloads while charging; and in the reader the screen stays on
+**3 minutes** whatever the Screen off setting, unless that is "never" (screens may now ask for their own timeout,
+`Screen::sleepAfterMs`). The other [TBD]s in docs/ereader.md (layout margins, the footer, the 250 wpm reading-time
+estimate, 15% battery to borrow) stay as built until Ber says otherwise. Getting the Tama ready for everyday use
+(sleep back on, battery life, the nightly syncs) is the last step of development, not the next one.

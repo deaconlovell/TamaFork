@@ -359,6 +359,7 @@ void app_loop() {
   if (activity) lastInput = t;
 
   uint32_t sleepMs = settingsSleepMs();
+  if (sleepMs && app_top() && app_top()->sleepAfterMs()) sleepMs = app_top()->sleepAfterMs();   // the reader: 3 min
   if (!TAMA_NO_SLEEP && sleepMs && !sleepBlocked && t - lastInput >= sleepMs) {
     app_sleep_now();
     return;
