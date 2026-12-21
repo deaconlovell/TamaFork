@@ -3,7 +3,7 @@
 **Status (Dec 17 2026):** server side built and live in Tama Helper: 313 books in the catalog (version 11), offline
 dictionary published (build 2), Grimmory progress/session sync built but not connected yet (Ber signs in on the dashboard). Device side to build in phase 9 (§26).
 **Audience:** the firmware Claude Code session. Read SPEC.md first; this doc replaces §21 and adds to §14.7, §14.8,
-§16.1, §22 and §23. Items marked **[TBD]** are suggestions: confirm with Ber.
+§16.1, §22 and §23. Items once marked [TBD] were settled with Ber (decisions 125 and 127).
 
 ---
 
@@ -104,7 +104,7 @@ Chapters are contiguous and cover the whole text: `start` is a byte offset into 
 |---|---|
 | `0x01` | italic on/off (toggles; balanced within a paragraph) |
 | `0x02` | bold on/off (same) |
-| `0x03` | first byte of a **heading** paragraph (render bigger/bold, centred, extra space above; start a new page if it's the first paragraph of a chapter **[TBD]**) |
+| `0x03` | first byte of a **heading** paragraph (render bigger/bold, centred, extra space above; start a new page if it's the first paragraph of a chapter (kept as built, Ber, decision 127)) |
 | `0x04` | a **scene break** (the whole paragraph): draw a centred `* * *` or small ornament. Small decorative images in the EPUB become this. |
 | `0x05` | first byte of a **block quote** paragraph: indent both sides |
 | `0x07` + digits | a **picture**: the whole paragraph is `0x07` followed by the picture number in ASCII (`"\x0712"` = picture 12). See §6.2. |
@@ -130,7 +130,7 @@ bullet, ellipsis), U+2030–203A (‰, primes, ‹ ›), € U+20AC, ™ U+2122.
   `/books/fonts/custom/<name>/`. Every set found there appears in Font after the presets. The font's licence is Ber's
   business; fontgen just prints it.
 - **Sizes:** 5 steps, e.g. 14 / 16 / 18 / 21 / 24 px, default 18; **Custom** = any whole pixel size 10–40 (fontgen
-  renders it on demand for custom sizes, or ships a wider set of sizes **[TBD]**).
+  renders it on demand for custom sizes, or ships a wider set of sizes (kept as built, Ber, decision 127)).
 - Write a desktop tool `tools/fontgen/` (Python + freetype-py) that renders these glyphs to a simple binary font:
   4-bit antialiased bitmaps, per-glyph advance/offset/size, a codepoint → glyph lookup, and kerning pairs (optional).
   Output to the SD card at `/books/fonts/<face>-<style>-<size>.tfn`. ~40–80 KB per style per size, ~2 MB total.
@@ -151,8 +151,8 @@ bullet, ellipsis), U+2030–203A (‰, primes, ‹ ›), € U+20AC, ™ U+2122.
 
 ## 6. Reader
 
-**Layout:** full screen 240×320, no HUD. Text area about 220×294 (10 px side margins **[TBD]**), plus a 1-line footer:
-`Ch 3 · 42%` on the left, the time on the right **[TBD]**, and a small ribbon in the top-right corner when the page is
+**Layout:** full screen 240×320, no HUD. Text area about 220×294 (10 px side margins (kept as built, Ber, decision 127)), plus a 1-line footer:
+`Ch 3 · 42%` on the left, the time on the right (kept as built, Ber, decision 127), and a small ribbon in the top-right corner when the page is
 bookmarked. Paragraph indent ~1 em, no blank line between ordinary paragraphs; headings, block quotes and scene
 breaks get vertical space. Ragged right, no hyphenation in v1. Break words longer than a line by characters.
 Highlighted words are drawn on the theme's highlight tint.
@@ -204,7 +204,7 @@ offset is the next page's start. Previous page is the hard part. Suggested appro
 ### 6.2 Pictures
 - A picture paragraph (`0x07` + number) **always starts a new page**: the text before it ends its page early.
 - The picture page is **full screen**: no footer, no margins. Decode the JPEG and centre it on the theme's picture
-  background. If Settings → Books → **Turn wide pictures sideways** is on (default on **[TBD]**) and the picture has a
+  background. If Settings → Books → **Turn wide pictures sideways** is on (default on (kept as built, Ber, decision 127)) and the picture has a
   sideways copy, show that instead.
 - The next page turn continues with the text after the picture. Two pictures in a row = two picture pages.
 - The picture page's position is the byte offset of its `0x07`, so autosave, bookmarks and Go to % all work on it.
@@ -307,7 +307,7 @@ MY BOOKS            2 / 3
 - Long click on a book = **Return** (same flow as in §7.2).
 
 ### 7.1 Browse (the catalog)
-- Rows of 60×90 thumbnail + title, author, `~N h` (words ÷ 250 wpm ÷ 60) **[TBD: the wpm figure]**. Three rows per
+- Rows of 60×90 thumbnail + title, author, `~N h` (words ÷ 250 wpm ÷ 60) (kept, Ber, decision 127). Three rows per
   screen. Books already on the Tama show a ✓.
 - Rotate = scroll (accelerate on fast turns). **B = sort** (Title / Author / Newest) in this screen. **Long click =
   letter jump** (rotate through A–Z, click to jump). Optional **Search** row at the top using the character picker
@@ -331,7 +331,7 @@ Borrow ─► slots free? ── yes ──────────────�
   highlights and bookmarks to `/books/lib/<id>.notes.json` → open the book at the returned `position`.
   Toast: "Borrowed *Title*".
 - Wi-Fi turns on for the flow and off afterwards (§20.1). Borrowing is immediate, not nightly, so it ignores the
-  nightly battery threshold, but refuse below 15% battery **[TBD]** unless charging.
+  nightly battery threshold, but refuse below 15% battery (kept as built, Ber, decision 127) unless charging.
 - If Ber lowers the max below what's on the Tama, nothing is returned automatically: Borrow is blocked ("Return a
   book first") until there's room.
 
@@ -346,7 +346,7 @@ Borrow ─► slots free? ── yes ──────────────�
   Record `id`, `start` and `end` (local time `YYYY-MM-DD HH:MM:SS`), `seconds` (active time only, idle gaps capped as
   above), `start_pos`/`end_pos` (byte offsets) and `start_percent`/`end_percent`. Skip sessions under 30 s (Ber, decision 125).
   The server turns these into daily minutes and sends them to Grimmory's reading stats (§10.1).
-- Today's total shows on the Focus Timer screen as "Today's sessions: 45 min total (incl. 20 min reading)" **[TBD]**.
+- Today's total shows on the Focus Timer screen as "Today's sessions: 45 min total (incl. 20 min reading)" (kept as built, Ber, decision 127).
 
 **Finish reward:** finishing a book earns **30 coins** (Ber, decision 125) (§16.1 gains a second coin source).
 - Once per book id, ever: keep rewarded ids in `/books/rewarded.txt`.
