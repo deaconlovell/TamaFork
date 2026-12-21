@@ -12,6 +12,7 @@
 #include <time.h>
 #include <ESP_I2S.h>
 #include <stdarg.h>
+#include <vector>
 #include "esp_sleep.h"
 #include "esp_heap_caps.h"
 #include "freertos/idf_additions.h"
@@ -221,6 +222,38 @@ size_t hal_data_read(const char *path, void *buf, size_t len) {
   f.close();
   return n;
 }
+void hal_saved_reset(const char *const *keep, int n) {
+  std::vector<std::vector<uint8_t>> kept(n);
+  for (int i = 0; i < n; i++) {
+    size_t len = prefs.getBytesLength(keep[i]);
+    if (len) { kept[i].resize(len); prefs.getBytes(keep[i], kept[i].data(), len); }
+  }
+  prefs.clear();
+  for (int i = 0; i < n; i++)
+    if (!kept[i].empty()) prefs.putBytes(keep[i], kept[i].data(), kept[i].size());
+}
+// every file and folder under dir (the names first, then the removing, so the listing isn't disturbed)
+static void ffatWipe(const char *dir) {
+  std::vector<String> files, dirs;
+  File d = FFat.open(dir);
+  if (!d || !d.isDirectory()) return;
+  for (File f = d.openNextFile(); f; f = d.openNextFile()) {
+    String p = f.path();
+    (f.isDirectory() ? dirs : files).push_back(p);
+    f.close();
+  }
+  d.close();
+  for (auto &p : files) FFat.remove(p);
+  for (auto &p : dirs) { ffatWipe(p.c_str()); FFat.rmdir(p); }
+}
+void hal_data_wipe() {
+  if (!ffatOk) return;
+  ffatWipe("/");
+  FFat.mkdir("/checkin");
+  FFat.mkdir("/bestiary");
+}
+void hal_restart() { Serial.flush(); delay(300); ESP.restart(); }
+
 bool hal_data_write(const char *path, const void *buf, size_t len) {
   if (!ffatOk) return false;
   // write beside it, then swap, so a power cut never leaves half a file

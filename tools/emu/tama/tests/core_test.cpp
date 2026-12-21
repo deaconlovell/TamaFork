@@ -42,6 +42,7 @@
 #include "net.h"
 #include "music.h"
 #include "musicsync.h"
+#include "fresh.h"
 #include "sound.h"
 #include <filesystem>
 #include "weather_fx.h"
@@ -5118,6 +5119,64 @@ static void testEmoji() {
   fs::remove_all("emoji_card", ec);
 }
 
+// Attic > Fresh start (decision 130): everything goes but Wi-Fi, the sync settings, the songs and the books.
+static void testFreshStart() {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  std::string old = emu.sdPath;
+  fs::remove_all("fresh_card", ec);
+  auto put = [](const std::string &p, const char *text) {
+    fs::create_directories(fs::path(p).parent_path());
+    FILE *f = fopen(p.c_str(), "wb"); fputs(text, f); fclose(f);
+  };
+  put("fresh_card/books/lib/abcdef123456.tbk", "a book");
+  put("fresh_card/books/lib/abcdef123456.notes.json", "{\"highlights\":[]}");
+  put("fresh_card/books/state.json", "{\"books\":{}}");
+  put("fresh_card/books/sessions.json", "[]");
+  put("fresh_card/books/rewarded.txt", "abcdef123456\n");
+  put("fresh_card/books/catalog.json", "[]");
+  put("fresh_card/music/tracks/ab/song.mp3", "music");
+  put("fresh_card/music/tracks.tsv", "song");
+  emu.sdPath = "fresh_card";
+  // a lived-in Tama: coins, a hat, a check-in file, a game score, a reading spot, Wi-Fi and the sync's settings
+  walletReset(); itemsReset();
+  walletEarn(500, "test");
+  CHECK(itemBuy(1) && itemUse(1));
+  hal_data_write("/checkin/9800.bin", "x", 1);
+  hal_save("bpabcdef123456", "spot", 4);
+  hal_save("wifi", "home-net", 8);
+  hal_save("msync", "server", 6);
+  settings.brightness = 40; settingsSave();
+  int restarts = emu.restarts;
+  app_home(); run(20);
+  app_push(scrSettings); run(50);
+  turn(-1); press(BTN_PUSH);                         // the last row: Fresh start
+  run(100); shot("30a-fresh");
+  press(BTN_PUSH);                                   // "No" is first: nothing happens
+  CHECK(emu.restarts == restarts && walletCoins() > 0);
+  press(BTN_PUSH); turn(1); press(BTN_PUSH);         // yes, start fresh
+  run(100); shot("30b-fresh-sure");
+  CHECK(emu.restarts == restarts);
+  turn(1); press(BTN_PUSH);                          // yes, wipe it all
+  run(200); shot("30c-fresh-wiping");
+  CHECK(emu.restarts == restarts + 1);
+  char b[16] = {};
+  CHECK(hal_load("wifi", b, 8) == 8 && !memcmp(b, "home-net", 8));      // kept
+  CHECK(hal_load("msync", b, 6) == 6);
+  CHECK(!hal_load("bpabcdef123456", b, 4) && !hal_load("settings", b, sizeof settings) && !hal_load("items", b, 1));
+  CHECK(!hal_data_read("/checkin/9800.bin", b, 1));
+  CHECK(fs::exists("fresh_card/books/lib/abcdef123456.tbk") && fs::exists("fresh_card/books/catalog.json"));
+  CHECK(fs::exists("fresh_card/music/tracks/ab/song.mp3") && fs::exists("fresh_card/music/tracks.tsv"));
+  CHECK(!fs::exists("fresh_card/books/lib/abcdef123456.notes.json") && !fs::exists("fresh_card/books/state.json"));
+  CHECK(!fs::exists("fresh_card/books/sessions.json") && !fs::exists("fresh_card/books/rewarded.txt"));
+  // as after the restart: as new, into the first-time setup
+  settingsLoad(); walletBegin(); itemsBegin();
+  CHECK(!settings.setupDone && settings.brightness != 40 && !walletCoins() && !itemOwned(1) && itemOwned(21));
+  app_home(); run(20);
+  emu.sdPath = old;
+  fs::remove_all("fresh_card", ec);
+}
+
 int main(int argc, char **argv) {
   if (argc > 1) shots = argv[1];
   bool films = argc > 2 && !strcmp(argv[2], "films");
@@ -5162,6 +5221,7 @@ int main(int argc, char **argv) {
   testCarnival();
   testItems();
   testWallet();
+  testFreshStart();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

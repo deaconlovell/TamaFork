@@ -16,6 +16,7 @@ struct EmuState {
   bool manualTime = false;      // tests: time only moves with emuAdvance()
   uint32_t manualMs = 0;
   long long rtcOffset = 0;      // seconds added to the PC's clock (set by "Date & time")
+  int restarts = 0;             // hal_restart calls (a fresh start)
   bool rtcFixed = false;        // tests: the clock reads rtcFixedTime + manualMs/1000
   long long rtcFixedTime = 0;   // seconds since 2000-01-01, local
   std::string storePath;        // where saved records live; empty = memory only

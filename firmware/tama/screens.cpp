@@ -17,6 +17,7 @@
 #include "market.h"
 #include "wear.h"
 #include "transition.h"
+#include "fresh.h"
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
@@ -2061,6 +2062,50 @@ struct ResetScreen : Screen {
   }
 } resetScreen;
 
+// ---------------------------------------------------------------- Attic > Fresh start (decision 130)
+// Everything as new except Wi-Fi, the sync settings, the songs and the books. Asked twice, "No" first both times.
+struct FreshScreen : Screen {
+  int sel = 0, step = 0;   // step 0: what it does; 1: sure?; 2: wiping
+  bool shown = false;      // "Starting fresh..." is on the screen: wipe on the next frame
+  WoodSign sign{2, 34, 40};
+  FreshScreen() : Screen("Fresh start") {}
+  int backdropDim() const override { return 90; }
+  bool zoomable() const override { return false; }
+  void enter() override { sel = 0; step = 0; shown = false; sign.reset(); }
+  bool animate(uint32_t) override {
+    if (step == 2 && shown) { step = 3; freshStart(); }
+    return step == 2;
+  }
+  bool event(Ev e) override {
+    if (step >= 2) return true;
+    if (e == EV_CW || e == EV_CCW) { sel ^= 1; return true; }
+    if (e == EV_A || (e == EV_CLICK && !sel)) { app_pop(); return true; }
+    if (e == EV_CLICK) {
+      if (step == 0) { step = 1; sel = 0; return true; }
+      step = 2;   // drawn first, then wiped (animate)
+    }
+    return true;
+  }
+  void draw(Canvas &g) override {
+    if (!app_backdrop()) drawBackdrop(g, R_ATTIC, backdropDim());
+    if (step >= 2) {
+      int y = sign.begin(g, "Fresh start", "Starting fresh...");
+      sign.foot(g, y, "The Tama restarts", "into its setup");
+      shown = true;
+      return;
+    }
+    char who[40];
+    snprintf(who, sizeof who, "%s and the Bestiary go", petAlive() ? petName() : "The pet");
+    int y = step == 0 ? sign.begin(g, "Fresh start?", "As new, for a new start")
+                      : sign.begin(g, "Are you sure?", "This can't be undone");
+    sign.row(g, y, 0, sel == 0, false, "No, keep everything", nullptr);
+    sign.row(g, y + sign.rowH, 1, sel == 1, false, step == 0 ? "Yes, start fresh" : "Yes, wipe it all", nullptr);
+    if (step == 0) sign.foot(g, y + 2 * sign.rowH, "Kept: Wi-Fi, songs, books", "Gone: pet, coins, habits, reading");
+    else sign.foot(g, y + 2 * sign.rowH, who, "Coins, items, habits too");
+    drawKeys(g, "turn", "choose", "click", "ok", "A", "back");
+  }
+} freshScreen;
+
 // ---------------------------------------------------------------- Attic > Cycle (spec 12.2, 12.3, 13.1)
 struct CycleSettingsScreen : Screen {
   enum { FERTILE, REMIND, HISTORY, COUNT };
@@ -3400,7 +3445,7 @@ struct BooksSettingsScreen : Screen {
 // ---------------------------------------------------------------- Settings
 struct SettingsScreen : Screen {
   const char *music() const override { return "attic"; }
-  enum { NAME, HABITS, BRIGHT, SOUND, MUSIC, JUKE, SLEEP, BKEY, CLOCK, SETTIME, WIFI, CYCLE, BOOKS, ABOUT, RESET, COUNT };
+  enum { NAME, HABITS, BRIGHT, SOUND, MUSIC, JUKE, SLEEP, BKEY, CLOCK, SETTIME, WIFI, CYCLE, BOOKS, ABOUT, RESET, FRESH, COUNT };
   int sel = 0;
   bool editing = false;
   SettingsScreen() : Screen("Attic: Settings") {}
@@ -3453,6 +3498,7 @@ struct SettingsScreen : Screen {
       else if (sel == BOOKS) app_push(&booksSettingsScreen);
       else if (sel == ABOUT) app_push(&aboutScreen);
       else if (sel == RESET) app_push(&resetScreen);
+      else if (sel == FRESH) app_push(&freshScreen);
       else editing = true;
       return true;
     }
@@ -3484,6 +3530,7 @@ struct SettingsScreen : Screen {
     sign.row(g, y += R, BOOKS, sel == BOOKS, false, "Books", ">");
     sign.row(g, y += R, ABOUT, sel == ABOUT, false, "About", ">");
     sign.row(g, y += R, RESET, sel == RESET, false, "Reset settings", ">");
+    sign.row(g, y += R, FRESH, sel == FRESH, false, "Fresh start", ">");
     char bat[32];
     int mv = hal_battery_mv();
     if (mv > 0) snprintf(bat, sizeof bat, "Battery %d.%02d V", mv / 1000, mv % 1000 / 10);

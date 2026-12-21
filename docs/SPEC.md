@@ -845,6 +845,9 @@ Main list (rotate to scroll, click to edit, A = back to Floor Plan / back to the
 | About | Info | Firmware version, credits (Tamanimals and its chain), battery voltage |
 - The original BLE "Manual Sync" screen (Doc 2 §4.15) is **on hold** along with the phone app.
 
+- **Fresh start [CHANGED: decision 130]**: the last row. Wipes the pet, Bestiary, coins, items, habits, check-ins, scores,
+  settings and reading history; keeps Wi-Fi, the sync settings, the songs and the books; restarts into first-time setup.
+
 ### 14.9 Outdoor Area (Front Door)
 - A path splits: ◀ 🎪 **Carnival** (left) / 🛒 **Market** ▶ (right). Rotate toggles, click enters. A = Floor Plan.
 - **[TBD]** whether the weather shows here (suggested: show today's weather as part of the sky: sun, clouds, rain).

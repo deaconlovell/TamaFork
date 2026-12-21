@@ -327,3 +327,15 @@ so owned ones stay owned. The Mint Siding that was offered again is left out: th
   doors (Neckwear & held) and the glass case on the counter (Daily specials).
 - **Saves**: inventory version 7 keeps owned things as one 256-bit set (ids up to 255) and four wear slots; a version-6
   save (Ber's board) and all older ones upgrade with everything kept.
+
+130. **Fresh start: the Tama as new, the songs and books kept** (Ber). Attic → Settings has a last row, **Fresh start**,
+below Reset settings (which still only resets the settings). It asks twice, with "No" first both times, then shows
+"Starting fresh..." and restarts the board into its first-time setup (welcome, clock, habits) and a new egg.
+- **Gone:** every saved record in NVS (settings, the pet, which goes without a Bestiary entry, coins, the shop's things,
+  habits, the cycle settings, game scores, the jukebox's volume and place, the reader's settings and pages), every file
+  in the board's flash (check-ins and the Bestiary), and the reading history on the card: `/books/state.json`, the notes
+  (`/books/lib/*.notes.json`), `sessions.json` and `rewarded.txt`, so finished books can pay coins again.
+- **Kept:** the Wi-Fi network and password, the network state (weather place), the server and music-sync settings and
+  the sync's own records (NVS `wifi`, `net`, `msync`, `msyncr`, `msyncn`), so the nightly syncs carry on. The songs, the
+  books, their covers, the catalog, the dictionary, fonts and creature sprites on the card are untouched.
+- Books borrowed from Tama Helper stay borrowed; the next sync reports them as unread.

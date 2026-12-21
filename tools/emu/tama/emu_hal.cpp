@@ -133,6 +133,21 @@ bool hal_data_write(const char *path, const void *buf, size_t len) {
   storeWrite();
   return true;
 }
+void hal_saved_reset(const char *const *keep, int n) {
+  storeRead();
+  for (auto it = store.begin(); it != store.end();) {
+    bool k = it->first.rfind("file:", 0) == 0 || it->first == "emu_rtc";   // flash files: hal_data_wipe
+    for (int i = 0; i < n && !k; i++) k = it->first == keep[i];
+    it = k ? std::next(it) : store.erase(it);
+  }
+  storeWrite();
+}
+void hal_data_wipe() {
+  storeRead();
+  for (auto it = store.begin(); it != store.end();) it = it->first.rfind("file:", 0) == 0 ? store.erase(it) : std::next(it);
+  storeWrite();
+}
+void hal_restart() { emu.restarts++; }   // the tests start the parts again themselves
 void emuClearStore() { store.clear(); storeLoaded = true; storeWrite(); }
 
 // ---------------------------------------------------------------- SD card (a folder)
