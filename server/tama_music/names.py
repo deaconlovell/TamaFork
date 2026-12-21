@@ -17,7 +17,7 @@ import difflib
 import re
 import unicodedata
 
-from .ebook import _SERIES_TAG, fold_text, tidy_title
+from .ebook import _SERIES_TAG, _SUB_JUNK, fold_text, tidy_title
 
 _PARTICLES = {"de", "da", "del", "della", "der", "di", "du", "la", "le", "van", "von", "den", "dos", "das", "st.", "st", "mac", "bin", "al", "el", "ten", "ter"}
 _SMALL = {"a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "into", "nor", "of", "on", "or", "over",
@@ -207,40 +207,64 @@ def from_file_name(path: str) -> tuple[str, str]:
 
 # ---------- one book ----------
 
+def _tidy_sub(sub: str) -> str:
+    sub = _EDITION_TAIL.sub("", _plain(sub))
+    sub = re.sub(r"\s*[\(\[](?:ISBN[:\s]*)?97[89][\d-]{10,14}[\)\]]", "", sub).strip(" :;-")
+    parts = [x for x in re.split(r"\s*:\s+", sub) if x and not _SUB_JUNK.match(x)]   # 'A Novel', 'A Novel: A Novel'
+    sub = ": ".join(dict.fromkeys(parts))
+    return title_case(sub[:1].upper() + sub[1:]) if sub else ""
+
+
 def shown(raw: dict, grim: dict | None = None) -> dict:
     """raw = the converter's fields (+ 'path'); grim = Grimmory's {title, subtitle, authors, series, series_index}.
     Returns {title, subtitle, author, authors, series, series_index} for the Tama."""
     g = grim or {}
-    full = g.get("title") or raw.get("full_title") or raw.get("title") or ""
-    if g.get("subtitle") and g.get("title"):
-        full = f"{g['title']}: {g['subtitle']}"
-    elif not g.get("title") and raw.get("subtitle") and not raw.get("full_title"):
-        full = f"{raw.get('title')}: {raw['subtitle']}"
-    full, series, index = series_from_tags(_plain(full))
+    full = _plain(g.get("title") or raw.get("full_title") or raw.get("title") or "")
+    if not g.get("title") and raw.get("subtitle") and not raw.get("full_title"):
+        full = f"{_plain(raw.get('title'))}: {_plain(raw['subtitle'])}"
+    full, series, index = series_from_tags(full)
     if g.get("series"):
         series, index = _plain(g["series"]), str(g.get("series_index") or index or "")
     elif raw.get("series"):
         series, index = _plain(raw["series"]), str(raw.get("series_index") or index or "")
     was_file_name = _file_like(full)
     title, subtitle = tidy_full_title(full)
-    people = tidy_people(g.get("authors") or raw.get("authors") or ([raw["author"]] if raw.get("author") else []))
+    if g.get("title") and g.get("subtitle"):
+        subtitle = _tidy_sub(g["subtitle"]) or subtitle      # Grimmory's subtitle, cleaned like the title
+    else:
+        subtitle = _tidy_sub(subtitle)
+
+    raw_people = tidy_people(raw.get("authors") or ([raw["author"]] if raw.get("author") else []))
+    people = tidy_people(g.get("authors")) or raw_people
+    if raw_people and {_key(p) for p in people} == {_key(p) for p in raw_people}:
+        people = raw_people                                  # same people: keep the book's own order
+    people = [re.sub(r"\s*\((?:firm|company|organization|corporate author)\)$", "", p, flags=re.I) for p in people]
 
     f_title, f_author = from_file_name(raw.get("path", ""))
     f_people = tidy_people([f_author]) if f_author else []
     f_main = tidy_full_title(series_from_tags(f_title)[0])[0] if f_title else ""
-    names = {_key(p) for p in people} | {_key(flip_name(", ".join(reversed(p.rsplit(" ", 1))))) for p in people}
+
+    def names_of(ps):
+        return {_key(p) for p in ps}
 
     def is_person(s: str) -> bool:
         s = flip_name(s)
         k = _key(s)
-        return bool(k) and (k in names or k in {_key(p) for p in f_people} or any(_sim(s, p) > 0.9 for p in people + f_people))
+        return bool(k) and (k in names_of(people) or k in names_of(f_people)
+                            or any(_sim(s, p) > 0.9 for p in people + f_people))
 
-    # "Eugenides, Jeffrey: The Virgin Suicides" / "Miami - Joan Didion": a person's name is one half of the title
+    # title and author swapped at the source ('Donna Tartt' by 'The Secret History'): the file name has them right
+    if f_main and f_people and any(_sim(p, f_main) >= 0.8 for p in people) and \
+            (is_person(title) or _sim(title, f_main) < 0.8):
+        title, subtitle, people = f_main, "", f_people
+    # "Eugenides, Jeffrey: The Virgin Suicides" / "Crush - Richard Siken": a person's name is one half of the title
     if subtitle and is_person(title):
+        if not people or (f_people and _key(flip_name(title)) in names_of(f_people)):
+            people = f_people or tidy_people([title])
         title, subtitle = subtitle, ""
     elif subtitle and is_person(subtitle):
-        if not people:
-            people = tidy_people([subtitle])
+        if not people or (f_people and _key(flip_name(subtitle)) in names_of(f_people)):
+            people = f_people or tidy_people([subtitle])     # the title names its author: believe it
         subtitle = ""
     file_ok = bool(f_main) and (_sim(f_main, title) >= 0.8 or _key(title) in _NO_TITLE or is_person(title)
                                 or _sim(f_main, full) >= 0.8)
