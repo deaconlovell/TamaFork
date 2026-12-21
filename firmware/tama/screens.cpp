@@ -2409,7 +2409,7 @@ static void fitText(char *out, int cap, const char *s, int maxW, int size) {
   int n = (int)strlen(out);
   if (textW(out, size) <= maxW) return;
   while (n > 0) {
-    out[--n] = 0;
+    do out[--n] = 0; while (n > 0 && ((unsigned char)out[n] & 0xC0) == 0x80);   // a whole character at a time
     char t[96];
     snprintf(t, sizeof t, "%s..", out);
     if (textW(t, size) <= maxW) { snprintf(out, cap, "%s", t); return; }

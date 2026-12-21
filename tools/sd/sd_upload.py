@@ -9,6 +9,7 @@ HD set lacks. Real animals (dex 1-325) and fantasy legends (326-385) are taken; 
     python tools/sd/sd_upload.py --port COM3                      # over USB to the board
     python tools/sd/sd_upload.py --port COM3 --bgm DIR            # the background music (make_bgm.py's .bgm files)
     python tools/sd/sd_upload.py --port COM3 --fonts DIR          # the e-reader's fonts (tools/fontgen's output)
+    python tools/sd/sd_upload.py --port COM3 --emoji DIR          # emoji.bin (tools/fonts/make_emoji.py) to /fonts
     python tools/sd/sd_upload.py --port COM3 --dict DIR           # the dictionary, en.tdx (the nightly sync does this later)
     python tools/sd/sd_upload.py --port COM3 --catalog DIR        # catalog.tsv, catalog.json and thumbs/*.565 (the same)
 
@@ -163,6 +164,7 @@ if __name__ == "__main__":
     ap.add_argument("--books", metavar="DIR", help="send .tbk books from DIR to /books/lib (testing; borrowing does this over Wi-Fi)")
     ap.add_argument("--dict", metavar="DIR", help="send the dictionary (en.tdx) from DIR to /books/dict (testing; the nightly sync does this)")
     ap.add_argument("--catalog", metavar="DIR", help="send the library's catalog.tsv, catalog.json and thumbs/ from DIR to /books (testing; the nightly sync does this)")
+    ap.add_argument("--emoji", metavar="DIR", help="send emoji.bin (tools/fonts/make_emoji.py) from DIR to /fonts (with --port or --out)")
     ap.add_argument("--fonts", metavar="DIR", help="send tools/fontgen's .tfn files from DIR to /books/fonts (with --port or --out)")
     ap.add_argument("--force", nargs="*", default=[], metavar="FILE",
                     help="send these again even if the card has them, e.g. c001 j037 (with --port)")
@@ -174,6 +176,7 @@ if __name__ == "__main__":
     if a.catalog:
         extra.append(("books/thumbs", os.path.join(a.catalog, "thumbs"), ".565"))
         extra.append(("books", a.catalog, (".tsv", ".json")))   # last: the catalog only once its covers are there
+    if a.emoji: extra.append(("fonts", a.emoji, "emoji.bin"))
     if a.fonts:   # tools/fontgen's output, custom/<name>/ folders included
         for root, _, names in sorted(os.walk(a.fonts)):
             rel = os.path.relpath(root, a.fonts).replace(os.sep, "/")

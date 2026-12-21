@@ -76,3 +76,6 @@ The "place" tunes are traditional, public-domain melodies: *Twinkle, Twinkle*, *
 - The e-reader's dictionary (`/books/dict/en.tdx`, built by Tama Helper) is from Open English WordNet 2025
   (https://en-word.net/), licensed under Creative Commons Attribution 4.0 (CC BY 4.0); it's converted to the TDX format
   and otherwise unchanged. The little test dictionary in `tools/emu/tama/tests/` has made-up definitions.
+- Emoji: Twemoji 17 by Twitter and contributors (https://github.com/jdecked/twemoji), graphics licensed under
+  Creative Commons Attribution 4.0 (CC BY 4.0); shrunk to 12 and 16 px by `tools/fonts/make_emoji.py` into
+  `/fonts/emoji.bin` on the card, otherwise unchanged.

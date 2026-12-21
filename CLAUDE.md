@@ -64,7 +64,7 @@ In the reader (docs/ereader.md §6.1) A and B turn pages, click opens its menu, 
   `firmware/tama/partitions.csv`: two 6.25 MB program slots and 3.4 MB of flash files).
 - Sprites: HD Fauna Pals packs (112 px, personal non-commercial licence) live on the SD card as `/animals/{c,j,p}NNN.bin`;
   `tools/sd/sd_upload.py --port COM3` copies them over USB (resumes), `--out DIR` fills the emulator's `sdcard/`.
-  It also sends `--fonts`, `--books`, `--bgm`, `--dict DIR` and `--catalog DIR` (the nightly sync keeps the last two current).
+  It also sends `--fonts`, `--emoji` (emoji.bin, tools/fonts/make_emoji.py), `--books`, `--bgm`, `--dict DIR` and `--catalog DIR` (the nightly sync keeps the last two current).
 - Ber's home server, **Tama Helper**, is `http://192.168.4.64:8484/` (no token on the home network): music under its
   root, books under `books/` and `api/tama/books/...` (docs/ereader.md §3, §9). Ber's own books, catalog and covers stay
   local (the emulator's `sdcard/`, gitignored): never commit them.

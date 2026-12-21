@@ -17,3 +17,4 @@ tests/*.keep
 tests/sd/books/sessions.json*
 tests/sd/books/rewarded.txt
 booksync_card/
+emoji_card/

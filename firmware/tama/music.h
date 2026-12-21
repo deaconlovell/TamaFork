@@ -13,7 +13,7 @@
 #include <stdint.h>
 
 struct Playlist {
-  char name[40];   // ASCII (accents folded: the fonts have no others)
+  char name[40];   // ASCII and emoji (musicAscii)
   char slug[44];
   uint16_t count;
 };
@@ -52,8 +52,8 @@ struct MusicHit { uint8_t kind; uint16_t idx; };
 int musicSearch(const char *q, MusicHit *out, int cap);
 // The album art for a song: 120x120 RGB565 into out; false if there's none
 bool musicArt(const char *id, uint16_t *out);
-// Turns UTF-8 into what the fonts can draw: accents dropped, curly quotes straightened, emoji left out,
-// other letters '?'; doubled spaces tidied.
+// Turns UTF-8 into what the fonts can draw: accents dropped, curly quotes straightened, emoji kept as
+// UTF-8 (decision 126: the UI draws them), other letters '?'; doubled spaces tidied.
 void musicAscii(char *out, int cap, const char *in, int len = -1);
 
 // ---- playing (the queue is a copy, so browsing another playlist doesn't change it)

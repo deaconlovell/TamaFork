@@ -281,3 +281,14 @@ The reader's font helpers moved out of the reader screen so both use them.
 `Screen::sleepAfterMs`). The other [TBD]s in docs/ereader.md (layout margins, the footer, the 250 wpm reading-time
 estimate, 15% battery to borrow) stay as built until Ber says otherwise. Getting the Tama ready for everyday use
 (sleep back on, battery life, the nightly syncs) is the last step of development, not the next one.
+
+126. **Emoji in the UI** (Ber: several playlists have emoji in their names, and two, "♥️" and "🔥", are nothing but
+emoji, so they showed blank). Music names now keep their emoji as UTF-8 (accents are still folded), and every piece of
+UI text (`textAt` / `textW`, so every screen) draws them: a square a little taller than the capitals, 12 px beside the
+small font and 16 px beside the big one (larger text scales it). Twemoji 17 (CC-BY 4.0), all 4,009 emoji including skin
+tones, flags, keycaps and joined sequences such as 🧑‍💼, shrunk by `tools/fonts/make_emoji.py` into one 4 MB file,
+`/fonts/emoji.bin` on the card (sent with `sd_upload.py --emoji DIR`), because the program slot has no room for it. Its
+index (about 60 KB) is read into PSRAM the first time an emoji is drawn; the pictures are read as needed, with the last 24
+kept. The longest emoji at a spot wins, so a joined sequence the file lacks falls back to its first emoji. Outlined text
+outlines an emoji's shape. Without the file, emoji take no room, as before. Shortened names never cut an emoji in half.
+The e-reader's own fonts don't draw emoji yet: books keep to the device's characters (docs/ereader.md §5).

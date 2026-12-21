@@ -7,6 +7,7 @@
 #include "app.h"
 #include "settings.h"
 #include "habits.h"
+#include "emoji.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -24,12 +25,26 @@ static const UiFont *fontFor(int size, int &scale) {
   return fontBig;
 }
 
+// Emoji (decision 126) are a square a little taller than the capitals: 12 px with the small font,
+// 16 with the big one doubled. Other characters above 127 take no room.
+static int emojiPx(const UiFont *f, int sc) { return (f->cap + 1) * sc; }
+static bool outlinePass = false;   // textOutlined's outline: emoji as solid shapes in its colour
+
 int textW(const char *s, int size) {
   int sc;
   const UiFont *f = fontFor(size, sc);
   if (!f) return (int)strlen(s) * 6 * size;
   int w = 0;
-  for (; *s; s++) w += (*s >= 32 && *s < 127 ? f->widths[*s - 32] : f->widths[0]) * sc;
+  while (*s) {
+    if (emojiMaybe(s)) {
+      int len;
+      if (emojiAt(s, len) >= 0) w += emojiPx(f, sc) + sc;
+      s += len;
+      continue;
+    }
+    w += (*s >= 32 && *s < 127 ? f->widths[*s - 32] : f->widths[0]) * sc;
+    s++;
+  }
   return w;
 }
 
@@ -45,7 +60,16 @@ void textAt(Canvas &g, int x, int y, int size, uint16_t c, const char *s) {
   }
   // the capitals centred on the classic font's (7 rows per size, from y)
   int top = y + (7 * size - f->cap * sc) / 2 - (f->base - f->cap) * sc;
-  for (; *s; s++) {
+  while (*s) {
+    if (emojiMaybe(s)) {
+      int len, e = emojiAt(s, len), px = emojiPx(f, sc);
+      if (e >= 0) {
+        emojiDraw(g, e, x, top + (f->base - f->cap) * sc + (f->cap * sc - px) / 2, px, outlinePass, c);
+        x += px + sc;
+      }
+      s += len;
+      continue;
+    }
     int i = *s >= 32 && *s < 127 ? *s - 32 : 0, w = f->widths[i];
     const uint8_t *b = f->bits + f->offsets[i];
     int bit = 0;
@@ -53,6 +77,7 @@ void textAt(Canvas &g, int x, int y, int size, uint16_t c, const char *s) {
       for (int k = 0; k < w; k++, bit++)
         if (b[bit >> 3] & (0x80 >> (bit & 7))) g.fillRect(x + k * sc, top + r * sc, sc, sc, c);
     x += w * sc;
+    s++;
   }
 }
 
@@ -202,7 +227,11 @@ void drawRow(Canvas &g, int y, bool selected, bool editing, const char *label, c
 void textOutlined(Canvas &g, int x, int y, int size, uint16_t c, uint16_t outline, const char *s) {
   for (int dy = -1; dy <= 1; dy++)
     for (int dx = -1; dx <= 1; dx++)
-      if (dx || dy) textAt(g, x + dx, y + dy, size, outline, s);
+      if (dx || dy) {
+        outlinePass = true;
+        textAt(g, x + dx, y + dy, size, outline, s);
+        outlinePass = false;
+      }
   textAt(g, x, y, size, c, s);
 }
 

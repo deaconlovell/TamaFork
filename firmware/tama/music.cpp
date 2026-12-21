@@ -8,6 +8,7 @@
 #include "hal.h"
 #include "json.h"
 #include "minimp3.h"
+#include "emoji.h"
 
 // ---------------------------------------------------------------- text
 static int utf8Next(const unsigned char *s, int len, int &i) {   // a code point, or -1
@@ -58,12 +59,18 @@ void musicAscii(char *out, int cap, const char *in, int len) {
   int o = 0, i = 0;
   const unsigned char *s = (const unsigned char *)in;
   while (i < len && o < cap - 1) {
-    int cp = utf8Next(s, len, i);
+    int at = i, cp = utf8Next(s, len, i);
     if (cp >= 0x20 && cp < 0x7F) { out[o++] = (char)cp; continue; }
     if (cp < 0x20 && cp >= 0) continue;
     const char *f = cp > 0 ? fold(cp) : nullptr;
-    bool symbol = (cp >= 0x2000 && cp < 0x2C00) || (cp >= 0xFE00 && cp < 0xFE10) || cp >= 0x1F000;
-    if (!f) f = symbol ? "" : "?";   // emoji and symbols are left out; other letters show as ?
+    if (!f && cp > 0 && emojiCodepoint(cp)) {   // emoji stay, as UTF-8 (decision 126), and whole or not at all
+      if (o + (i - at) > cap - 1) break;
+      memcpy(out + o, s + at, i - at);
+      o += i - at;
+      continue;
+    }
+    bool symbol = (cp >= 0xFE00 && cp < 0xFE10) || (cp >= 0xE0000 && cp < 0xE0080);
+    if (!f) f = symbol ? "" : "?";   // other symbols are left out; other letters show as ?
     while (*f && o < cap - 1) out[o++] = *f++;
   }
   out[o] = 0;

@@ -28,6 +28,7 @@
 #include "species_pool.h"
 #include "cycle_score.h"
 #include "tfn.h"
+#include "emoji.h"
 #include "book.h"
 #include "layout.h"
 #include "notes.h"
@@ -3587,7 +3588,9 @@ static void testMusic() {
   musicAscii(a, sizeof a, "Beyonc\xC3\xA9 \xE2\x80\x9CHalo\xE2\x80\x9D \xE2\x80\x93 Mot\xC3\xB6rhead \xE6\x97\xA5");
   CHECK(!strcmp(a, "Beyonce \"Halo\" - Motorhead ?"));
   musicAscii(a, sizeof a, "Crow king \xF0\x9F\x90\xA6\xE2\x80\x8D\xE2\xAC\x9B  x \xF0\x9F\x91\x91");
-  CHECK(!strcmp(a, "Crow king x"));
+  CHECK(!strcmp(a, "Crow king \xF0\x9F\x90\xA6\xE2\x80\x8D\xE2\xAC\x9B x \xF0\x9F\x91\x91"));   // emoji kept (decision 126)
+  musicAscii(a, 8, "abcde\xF0\x9F\x91\x91");
+  CHECK(!strcmp(a, "abcde"));   // an emoji that doesn't fit is left out whole
   musicAscii(a, 6, "abcdefgh");
   CHECK(!strcmp(a, "abcde"));
 
@@ -4912,6 +4915,85 @@ static void testItems() {
   itemsReset();
 }
 
+// Emoji in UI text (decision 126): a card with five, the longest match, and how they're drawn.
+static void testEmoji() {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  fs::remove_all("emoji_card", ec);
+  fs::create_directories("emoji_card/fonts");
+  // the keys sorted as bytes: keycap 1, heart, bird, black bird (a ZWJ sequence), crown
+  const char *keys[5] = {"1\xE2\x83\xA3", "\xE2\x99\xA5", "\xF0\x9F\x90\xA6",
+                         "\xF0\x9F\x90\xA6\xE2\x80\x8D\xE2\xAC\x9B", "\xF0\x9F\x91\x91"};
+  const uint16_t colour[5] = {0x001F, 0xF800, 0x07E0, 0x0841, 0xFFE0};
+  std::string blob, offs;
+  for (auto k : keys) {
+    uint32_t o = (uint32_t)blob.size();
+    offs.append((const char *)&o, 4);
+    blob += k;
+    blob += '\0';
+  }
+  uint32_t kAt = 24 + 20, gAt = kAt + (uint32_t)blob.size(), per = 12 * 12 * 5 / 2 + 16 * 16 * 5 / 2;
+  std::string f = "TEM1";
+  uint16_t n = 5;
+  f.append((const char *)&n, 2);
+  f += (char)12;
+  f += (char)16;
+  uint32_t h[4] = {kAt, (uint32_t)blob.size(), gAt, per};
+  f.append((const char *)h, 16);
+  f += offs + blob;
+  for (int e = 0; e < 5; e++)
+    for (int s : {12, 16}) {
+      for (int i = 0; i < s * s; i++) f.append((const char *)&colour[e], 2);
+      f.append(s * s / 2, (char)0xFF);   // solid all over
+    }
+  FILE *o = fopen("emoji_card/fonts/emoji.bin", "wb");
+  fwrite(f.data(), 1, f.size(), o);
+  fclose(o);
+
+  emu.sdPath = "";
+  emojiReset();
+  int len;
+  CHECK(emojiCount() == 0 && emojiAt("\xF0\x9F\x91\x91", len) == -1 && len == 4);   // no card: no emoji, left out
+  int plain = textW("Crow king", 1);
+  CHECK(textW("Crow king\xF0\x9F\x91\x91", 1) == plain);   // as before: nothing
+
+  emu.sdPath = "emoji_card";
+  emojiReset();
+  CHECK(emojiCount() == 5);
+  CHECK(emojiAt("\xE2\x99\xA5\xEF\xB8\x8F rest", len) == 1 && len == 6);           // heart, its U+FE0F with it
+  CHECK(emojiAt("\xF0\x9F\x90\xA6\xE2\x80\x8D\xE2\xAC\x9B!", len) == 3 && len == 10);   // the longest: black bird
+  CHECK(emojiAt("\xF0\x9F\x90\xA6\xE2\x80\x8Dx", len) == 2 && len == 4);         // only the bird
+  CHECK(emojiAt("\xE2\x80\x8Dx", len) == -1 && len == 3);                            // a lone joiner: left out
+  CHECK(emojiAt("1\xEF\xB8\x8F\xE2\x83\xA3", len) == 0 && len == 7);               // keycap one
+  CHECK(!emojiMaybe("12") && emojiMaybe("1\xE2\x83\xA3"));
+  CHECK(emojiAt("\xF0\x9F\x98\x80", len) == -1 && len == 4);                        // one this card lacks
+  CHECK(emojiAt("\xF0\x9F", len) == -1 && len >= 1);                                  // cut short: no harm
+  CHECK(textW("Crow king\xF0\x9F\x91\x91", 1) == plain + 13);   // 12 px and a gap
+  CHECK(textW("Crow king\xF0\x9F\x91\x91", 2) == textW("Crow king", 2) + 18);   // 16 px doubled font
+  CHECK(textW("Crow king\xF0\x9F\x98\x80", 1) == plain);
+
+  Canvas &g = hal_canvas();
+  g.fillScreen(0);
+  textAt(g, 10, 100, 1, col::WHITE, "a\xF0\x9F\x91\x91" "b");
+  const uint16_t *fb = g.getFramebuffer();
+  int ex = 10 + textW("a", 1), yel = 0, other = 0;
+  for (int y = 90; y < 120; y++)
+    for (int x = ex; x < ex + 12; x++) yel += fb[y * SCREEN_W + x] == 0xFFE0;
+  for (int y = 90; y < 120; y++)
+    for (int x = ex + 13; x < ex + 25; x++) other += fb[y * SCREEN_W + x] == 0xFFE0;
+  CHECK(yel == 144 && other == 0);   // a 12 x 12 crown, and nothing of it past its square
+  g.fillScreen(0);
+  textOutlined(g, 10, 100, 1, col::WHITE, 0x1234, "\xF0\x9F\x91\x91");
+  int ring = 0;
+  for (int y = 90; y < 120; y++) ring += fb[y * SCREEN_W + 9] == 0x1234;
+  CHECK(ring == 14);   // the outline goes round the emoji's shape (12 rows and one above and below), in its colour
+  shot("emoji");
+
+  emu.sdPath = "";
+  emojiReset();
+  fs::remove_all("emoji_card", ec);
+}
+
 int main(int argc, char **argv) {
   if (argc > 1) shots = argv[1];
   bool films = argc > 2 && !strcmp(argv[2], "films");
@@ -4949,6 +5031,7 @@ int main(int argc, char **argv) {
   testBookSync();
   testBooksSettings();
   testReaderTimeout();
+  testEmoji();
   testMusicSync();
   testNightlyScreenOff();
   testCheckinScreens();
