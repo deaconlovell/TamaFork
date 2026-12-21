@@ -1,4 +1,5 @@
 #include "screens.h"
+#include "reading.h"
 #include "bestiary.h"
 #include "net.h"
 #include "music.h"
@@ -1531,6 +1532,10 @@ struct FocusScreen : Screen {
     snprintf(v, sizeof v, "Today: %u min", habitToday(HABIT_FOCUS));
     textCentre(g, 200, 2, col::WHITE, v);
     if (habitDue(HABIT_FOCUS)) textCentre(g, 222, 1, col::WARN, "No focus yet today");
+    else if (uint16_t rm = readingMinutesToday()) {   // docs/ereader.md §8
+      snprintf(v, sizeof v, "(incl. %u min reading)", rm);
+      textCentre(g, 222, 1, col::GREY, v);
+    }
     if (doneMin >= 0) {  // "Session complete"
       g.fillRoundRect(16, 240, SCREEN_W - 32, 40, 8, col::HUD);
       g.drawRoundRect(16, 240, SCREEN_W - 32, 40, 8, doneMin ? col::GOLD : col::MID);

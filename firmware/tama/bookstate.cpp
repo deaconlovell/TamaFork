@@ -1,5 +1,5 @@
 // /books/state.json (docs/ereader.md §11): the reader's settings and every book's progress.
-// {"max":3,"face":"literata","size":18,"theme":"day","ruler":"lines","sideways":true,
+// {"max":3,"face":"literata","size":18,"theme":"day","ruler":"lines","sideways":true,"focus":true,
 //  "custom_theme":{"text","bg","highlight","ruler","cursor","picture_bg"},
 //  "layout":{"margin":10,"line_spacing":1.3,"indent":true,"para_space":false,"justify":false},
 //  "books":{id:{"position","anchor","percent","finished","last_read","seconds_read"}}}
@@ -61,6 +61,7 @@ void readerPrefsLoad() {
     for (int i = 0; i <= THEME_PRESETS; i++) if (!strcmp(s, THEME_KEYS[i])) p.theme = i;
   if (jsonStr(jsonKey(doc, "ruler"), s, sizeof s)) p.ruler = !strcmp(s, "sentences") ? RULER_SENTENCES : RULER_LINES;
   p.sideways = jsonBool(jsonKey(doc, "sideways"), true);
+  p.focus = jsonBool(jsonKey(doc, "focus"), true);
   const char *c = jsonKey(doc, "custom_theme");
   if (c) {
     p.customSet = true;
@@ -131,9 +132,9 @@ void readerPrefsSave() {
   snprintf(b, sizeof b, "{\"max\":%d,\"face\":", readerMaxBooks);
   o.put(b);
   o.str(p.face);
-  snprintf(b, sizeof b, ",\"size\":%d,\"theme\":\"%s\",\"ruler\":\"%s\",\"sideways\":%s", p.size,
+  snprintf(b, sizeof b, ",\"size\":%d,\"theme\":\"%s\",\"ruler\":\"%s\",\"sideways\":%s,\"focus\":%s", p.size,
            THEME_KEYS[p.theme <= THEME_PRESETS ? p.theme : 0], p.ruler == RULER_SENTENCES ? "sentences" : "lines",
-           p.sideways ? "true" : "false");
+           p.sideways ? "true" : "false", p.focus ? "true" : "false");
   o.put(b);
   if (p.customSet) {
     o.put(",\"custom_theme\":{");

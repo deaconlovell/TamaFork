@@ -14,3 +14,5 @@ tests/sd/books/state.json*
 tests/sd/books/lib/b1c2d3e4f5a6.tbk
 tests/srv/
 tests/*.keep
+tests/sd/books/sessions.json*
+tests/sd/books/rewarded.txt

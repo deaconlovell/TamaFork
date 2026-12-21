@@ -242,3 +242,15 @@ null task and the board restarted a second after every boot. The sound task's st
 only if PSRAM can't have it, and no sound, not a crash, if neither can), and the reader's JPEG decoder (17 KB) and the
 check-in's signal table (28 KB) are made on first use, so in PSRAM: about 122 KB of internal RAM is free again, which
 Wi-Fi needs.
+
+122. **Reading time: Focus minutes, sessions and the finish reward** (docs/ereader.md §8, build step 10). The reader
+counts the time between inputs (page turns, ruler, menu, dictionary, highlighter), each gap capped at 3 minutes, into
+the book's `seconds_read` (state.json). While **Counts as Focus** is on (a new reader-menu row and `"focus"` in
+state.json; Settings → Books comes later), whole minutes go to the Focus habit as they complete and leftover seconds
+carry over (NVS "rdfocus"), so short reads add up. The Focus Timer shows "(incl. N min reading)" under today's total.
+A session runs from opening the book (or the first input after 3 idle minutes) to closing it (or 3 minutes after the
+last input); sessions of 30 s or more are added to `/books/sessions.json` for the nightly sync. Reaching the end pays
+**30 coins** once per book ever (`/books/rewarded.txt`), only if `seconds_read` is at least words / 10 (no faster than
+600 words a minute); the end card says "+30 coins", or that it was quicker than reading pace. The coins count toward
+lifetime and this cycle's earnings like a game's. Also fixed a test that read the PC's clock: from 21 Dec 2026 the
+test pet grew up mid-run.

@@ -34,6 +34,7 @@
 #include "dict.h"
 #include "catalog.h"
 #include "library.h"
+#include "reading.h"
 #include "reader.h"
 #include "bestiary.h"
 #include "overlay.h"
@@ -2044,6 +2045,8 @@ static void saveWav(const char *path, const std::vector<int16_t> &lr) {
 static void testSounds() {
   emu = EmuState();
   emu.manualTime = true;
+  emu.rtcFixed = true;             // not the PC's clock: from 21 Dec 2026 on, the test pet would grow up mid-test
+  emu.rtcFixedTime = dtSecs(DateTime{2026, 12, 11, 20, 1, 0});
   emuClearStore();
   playerStop();                    // (the music test before may have left a song on)
   run(100);
@@ -3143,6 +3146,112 @@ static void testBorrow() {
   fs::remove("tests/sd/books/state.json");
   hal_save("bpa0b1c2d3e4f5", "", 0);
   netForget();
+  backHome();
+  emu.sdPath = "sdcard";
+}
+
+// Reading time (docs/ereader.md §8): Focus minutes, sessions for the server, the finish reward
+// time passes for the app (hal_millis) but the wall clock stays put, so the pet sleeps on for later tests
+static void stillRun(uint32_t ms) {
+  for (uint32_t t = 0; t < ms; t += 1000) { run(1000); emu.rtcFixedTime -= 1; }
+}
+static void testReading() {
+  namespace fs = std::filesystem;
+  emu.sdPath = "tests/sd";
+  const char *A = "a0b1c2d3e4f5";   // 2414 words: coins after 241 s of reading
+  fs::copy_file("tests/sd/books/lib/a0b1c2d3e4f5.tbk", "tests/a0b1c2d3e4f5.tbk.keep", fs::copy_options::overwrite_existing);
+  for (const char *f : {"state.json", "sessions.json", "rewarded.txt"}) fs::remove(std::string("tests/sd/books/") + f);
+  hal_save("rdprefs", "", 0);
+  hal_save("bpa0b1c2d3e4f5", "", 0);
+  readerPrefs = ReaderPrefs();
+  readerPrefsLoad();
+  readingReset();
+  backHome();
+  uint16_t focus0 = habitToday(HABIT_FOCUS);
+  uint32_t coins0 = walletCoins();
+
+  // 4 page turns 20 s apart: 80 s, a minute of Focus, 20 s carried
+  CHECK(readerOpen(A));
+  run(50);
+  for (int i = 0; i < 4; i++) { stillRun(20000); press(BTN_B); }
+  CHECK(habitToday(HABIT_FOCUS) == focus0 + 1 && readingMinutesToday() == 1);
+  CHECK(readerBook(A, false) && readerBook(A, false)->secondsRead >= 80 && readerBook(A, false)->secondsRead <= 82);
+  // 7 minutes away: counts as 3, and starts a new session
+  stillRun(420000);
+  press(BTN_B);
+  CHECK(readerBook(A, false)->secondsRead >= 260 && readerBook(A, false)->secondsRead <= 262);
+  CHECK(habitToday(HABIT_FOCUS) == focus0 + 4 && readingMinutesToday() == 4);
+  std::string ses = fileText("tests/sd/books/sessions.json");
+  CHECK(ses.find("\"id\":\"a0b1c2d3e4f5\"") != std::string::npos && ses.find("\"seconds\":26") != std::string::npos);
+  CHECK(ses.find("\"start_percent\":0") != std::string::npos && std::count(ses.begin(), ses.end(), '{') == 1);
+  stillRun(40000);
+  press(BTN_B);
+  zoom(-1);                         // closing ends the second session (40 s: kept)
+  CHECK(app_top() != scrReader);
+  ses = fileText("tests/sd/books/sessions.json");
+  CHECK(std::count(ses.begin(), ses.end(), '{') == 2 && ses.front() == '[' && ses.find("\"seconds\":40") != std::string::npos);
+  CHECK(readerBook(A, false)->secondsRead >= 300 && readerBook(A, false)->secondsRead <= 304);
+  // the Focus Timer says how much was reading
+  app_push(scrFocus);
+  run(50);
+  shot("focus-reading");
+  press(BTN_A);
+
+  // a short read: no session, but its seconds carry (20 + 40 + 15 = 75: one more minute)
+  CHECK(readerOpen(A));
+  stillRun(15000);
+  press(BTN_B);
+  zoom(-1);
+  CHECK(std::count(ses.begin(), ses.end(), '{') == 2 && fileText("tests/sd/books/sessions.json") == ses);
+  CHECK(habitToday(HABIT_FOCUS) == focus0 + 5);
+
+  // Focus off: the book's time still counts, Focus doesn't
+  readerPrefs.focus = false;
+  readerPrefsSave();
+  readerPrefsLoad();
+  CHECK(!readerPrefs.focus);
+  CHECK(readerOpen(A));
+  stillRun(90000);
+  press(BTN_B);
+  zoom(-1);
+  CHECK(habitToday(HABIT_FOCUS) == focus0 + 5);
+  readerPrefs.focus = true;
+  readerPrefsSave();
+
+  // racing to the end with too little time: finished, no coins
+  readerBook(A, true)->secondsRead = 0;
+  readerPrefsSave();
+  CHECK(readerOpen(A));
+  run(50);
+  for (int i = 0; i < 300 && app_top() == scrReader; i++) press(BTN_B);   // to the end card, then out
+  CHECK(walletCoins() == coins0 && !fs::exists("tests/sd/books/rewarded.txt"));
+  readerPrefsLoad();
+  CHECK(readerBook(A, false)->finished);
+
+  // read properly (time enough): 30 coins, once
+  readerBook(A, true)->secondsRead = 300;
+  readerPrefsSave();
+  CHECK(readerOpen(A));
+  run(50);
+  press(BTN_B);                     // it opened on the last page: the end card
+  run(50);
+  shot("reader-end-coins");
+  CHECK(walletCoins() == coins0 + READING_REWARD && fileText("tests/sd/books/rewarded.txt") == "a0b1c2d3e4f5\n");
+  press(BTN_B);
+  CHECK(app_top() != scrReader);
+  CHECK(readerOpen(A));
+  run(50);
+  for (int i = 0; i < 5 && app_top() == scrReader; i++) press(BTN_B);
+  CHECK(walletCoins() == coins0 + READING_REWARD);   // not twice
+  if (app_top() == scrReader) zoom(-1);
+  walletSpend(READING_REWARD, "test");
+
+  // cleaning up
+  fs::copy_file("tests/a0b1c2d3e4f5.tbk.keep", "tests/sd/books/lib/a0b1c2d3e4f5.tbk", fs::copy_options::overwrite_existing);
+  fs::remove("tests/a0b1c2d3e4f5.tbk.keep");
+  for (const char *f : {"state.json", "sessions.json", "rewarded.txt"}) fs::remove(std::string("tests/sd/books/") + f);
+  hal_save("bpa0b1c2d3e4f5", "", 0);
+  readingReset();
   backHome();
   emu.sdPath = "sdcard";
 }
@@ -4632,6 +4741,7 @@ int main(int argc, char **argv) {
   testMyBooks();
   testBrowse();
   testBorrow();
+  testReading();
   testMusicSync();
   testNightlyScreenOff();
   testCheckinScreens();

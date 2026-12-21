@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 #include <JPEGDEC.h>
+#include "reading.h"
+#include "sound.h"
 #include "app.h"
 #include "book.h"
 #include "hal.h"
@@ -398,6 +400,7 @@ class ReaderScreen : public Screen {
     footer.load("/books/fonts/atkinson-r-14.tfn");
     ending = false;
     finishedNow = false;
+    reward = -2;
     msgUntil = 0;
     mode = READ;
     ruler = -1;
@@ -407,11 +410,13 @@ class ReaderScreen : public Screen {
     uint32_t pos = readerSavedPos(openId);
     if (pos >= book.textLen) pos = 0;
     show(layout.pageStart(pos));
+    readingStart(openId, page.start, pagePercent());
     hal_log("[reader] %s by %s: %u bytes, %d chapters, at %u\n", book.title, book.author,
             (unsigned)book.textLen, book.chapters(), (unsigned)page.start);
   }
   void leave() override {
     if (ok) {   // its progress, for My Books and the server
+      readingStop(page.start, finishedNow ? 100 : pagePercent());
       BookState *b = readerBook(openId, true);
       b->position = page.start;
       book.anchor(page.start, b->anchor);
@@ -431,6 +436,12 @@ class ReaderScreen : public Screen {
   }
 
   bool event(Ev e) override {
+    bool r = handle(e);
+    if (ok) readingInput(page.start, ending ? 100 : pagePercent());   // (nothing once the reader has closed)
+    return r;
+  }
+  int pagePercent() const { return book.textLen ? (int)((uint64_t)page.start * 100 / book.textLen) : 0; }
+  bool handle(Ev e) {
     if (!ok) { if (e == EV_A || e == EV_CLICK || e == EV_ZOOM_OUT || e == EV_ZOOM_STEP_OUT) app_pop(); return true; }
     if (e == EV_ZOOM_STEP_IN || e == EV_ZOOM_END || e == EV_ZOOM_IN) return true;
     if (ending) {   // the end card
@@ -516,6 +527,7 @@ class ReaderScreen : public Screen {
   Page page;
   BookNotes notes;
   bool ok = false, ending = false, finishedNow = false;
+  int reward = -2;   // the end card's coins: -2 not asked yet, -1 paid before, 0 too fast
   uint32_t msgUntil = 0;
   char msg[96];
   uint8_t *pic = nullptr;
@@ -565,7 +577,15 @@ class ReaderScreen : public Screen {
     return page.n;
   }
   void next(bool withRuler) {
-    if (page.end >= book.textLen) { ending = finishedNow = true; return; }
+    if (page.end >= book.textLen) {
+      ending = finishedNow = true;
+      if (reward == -2) {   // the first time this visit: the finish reward (docs/ereader.md §8)
+        readingInput(page.start, 100);
+        reward = readingFinished(openId, book.words);
+        if (reward > 0) soundPlay(SFX_COIN);
+      }
+      return;
+    }
     show(page.end);
     if (withRuler && units() > 0) ruler = 0;
   }
@@ -606,7 +626,7 @@ class ReaderScreen : public Screen {
   // --- the menu and its lists (docs/ereader.md §6.3) ---
 
   enum MenuItem : uint8_t { M_DICT, M_HIGHLIGHT, M_MARK, M_RULER, M_MARKS, M_CHAPTERS, M_PERCENT, M_FONT, M_SIZE, M_LAYOUT, M_COLOURS,
-                            M_SIDEWAYS, M_INFO, M_CLOSE, M_COUNT };
+                            M_SIDEWAYS, M_FOCUS, M_INFO, M_CLOSE, M_COUNT };
   ListKind kind = L_CHAPTERS;
   int sel = 0, top = 0, count = 0;
   char title[32];
@@ -646,6 +666,7 @@ class ReaderScreen : public Screen {
     snprintf(b, sizeof b, "Colours: %s", readerTheme().name);
     items.push_back(b);
     items.push_back(readerPrefs.sideways ? "Wide pictures: sideways" : "Wide pictures: as they are");
+    items.push_back(readerPrefs.focus ? "Counts as Focus: on" : "Counts as Focus: off");
     items.push_back("Book info");
     items.push_back("Close book");
     count = items.size();
@@ -681,6 +702,7 @@ class ReaderScreen : public Screen {
       case M_LAYOUT: openList(L_LAYOUT); break;
       case M_COLOURS: openList(L_COLOURS); break;
       case M_SIDEWAYS: readerPrefs.sideways = !readerPrefs.sideways; readerPrefsSave(); fillMenu(); break;
+      case M_FOCUS: readerPrefs.focus = !readerPrefs.focus; readerPrefsSave(); fillMenu(); break;
       case M_INFO: mode = INFO; break;
       case M_CLOSE: app_pop(); break;
     }
@@ -1342,6 +1364,15 @@ class ReaderScreen : public Screen {
     int w = i.width16(line, strlen(line));
     if (w > (SCREEN_W - 20) * 16) { snprintf(line, sizeof line, "You finished it!"); w = i.width16(line, strlen(line)); }
     tfnDraw(g, i, (SCREEN_W * 16 - w) / 2, 160, line, strlen(line), t.text);
+    const Tfn &f = footer.ok() ? footer : i;
+    if (reward > 0) snprintf(line, sizeof line, "+%d coins", reward);
+    else if (reward == 0) snprintf(line, sizeof line, "No coins this time: that was quicker than reading pace");
+    else line[0] = 0;
+    if (line[0]) {
+      w = f.width16(line, strlen(line));
+      if (w > (SCREEN_W - 20) * 16) { snprintf(line, sizeof line, "No coins: too quick"); w = f.width16(line, strlen(line)); }
+      tfnDraw(g, f, (SCREEN_W * 16 - w) / 2, 200, line, strlen(line), reward > 0 ? RGB565(214, 160, 30) : rgb565Mix(t.bg, t.text, 9));
+    }
   }
 };
 

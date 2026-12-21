@@ -33,6 +33,7 @@ struct ReaderPrefs {
   bool customSet = false;
   ReaderLayout layout;
   uint16_t custom[6] = {0};   // text, bg, highlight, ruler, cursor, picture bg
+  bool focus = true;          // reading time counts toward the Focus habit
 };
 extern ReaderPrefs readerPrefs;
 // /books/state.json: the settings above, how many books the Tama holds, and each book's progress
