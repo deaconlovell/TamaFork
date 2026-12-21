@@ -124,3 +124,13 @@ def test_review_of_first_live_run():
     assert x["author"] == "Elena Ferrante, Ann Goldstein"
     x = gr("Fodor's European Cruise Ports of Call", ["Fodor's Travel Guides (Firm)"], "x - y.epub")
     assert x["author"] == "Fodor's Travel Guides"
+
+
+def test_swapped_with_foreign_file_title():
+    raw = {"title": "Paulo Coelho", "full_title": "Paulo Coelho", "authors": ["The Alchemist"],
+           "path": "Paulo Coelho/O Alquimista/Paulo Coelho - O Alquimista.epub"}
+    x = shown(raw, None)
+    assert (x["title"], x["author"]) == ("The Alchemist", "Paulo Coelho")
+    raw = {"title": "Fodor's European Cruise Ports of Call", "authors": ["Fodor's Travel Guides"],
+           "path": "Fodor's Travel Guides (Firm) - Fodor's European Cruise Ports of Call.epub"}
+    assert shown(raw, None)["author"] == "Fodor's Travel Guides"
