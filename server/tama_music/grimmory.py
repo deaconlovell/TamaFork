@@ -91,6 +91,8 @@ def public_status(cfg: Config) -> dict:
     return {"connected": bool(c.get("url") and c.get("username")), "enabled": bool(c.get("enabled")),
             "url": c.get("url"), "user": c.get("username"), "matched": len(st.get("map", {})),
             "mapped": st.get("mapped"), "last_ok": st.get("last_ok"), "last_error": st.get("last_error"),
+            "names_read": st.get("meta_read"), "names_books": len(st.get("catalog_meta") or {}),
+            "names_error": st.get("meta_error"),
             "pending": _q.qsize()}
 
 
@@ -147,6 +149,66 @@ class Client:
 
 def _norm(p: str) -> str:
     return (p or "").replace("\\", "/").strip("/").lower()
+
+
+def _match_paths(cfg: Config, books: list) -> dict:
+    """library-relative EPUB path (as in Tama Helper's index) -> the Grimmory book record for that file."""
+    from . import library
+    by_tail: dict = {}
+    for b in books:
+        for f in [b.get("primaryFile") or {}] + list(b.get("alternativeFormats") or []):
+            name = f.get("fileName") or ""
+            if not name.lower().endswith(".epub"):
+                continue
+            sub = _norm(f.get("fileSubPath"))
+            full = _norm(f.get("filePath"))
+            for key in {f"{sub}/{name.lower()}".strip("/"), full, name.lower()}:
+                if key:
+                    by_tail.setdefault(key, b)
+    out = {}
+    for bk in library.load_index(cfg)["books"].values():
+        rel = _norm(bk.get("path"))
+        hit = by_tail.get(rel) or next((v for k, v in by_tail.items() if k.endswith("/" + rel) or rel.endswith("/" + k)), None) \
+            or by_tail.get(rel.rsplit("/", 1)[-1])
+        if hit:
+            out[bk["path"]] = hit
+    return out
+
+
+def can_read(cfg: Config) -> bool:
+    c = load_conf(cfg)
+    return bool(c.get("url") and c.get("username") and c.get("password"))
+
+
+def catalog_meta(cfg: Config, client: Client | None = None) -> dict:
+    """{library path: {title, subtitle, authors, series, series_index}} from Grimmory, for the Tama's catalog.
+    Uses the Grimmory sign-in saved on the dashboard (progress sync on or off). If Grimmory can't be read, the last
+    good copy is returned, so the catalog doesn't flip back and forth. {} if Grimmory was never connected."""
+    if not can_read(cfg):
+        return {}
+    try:
+        client = client or Client(cfg)
+        books = client.call("GET", "/api/v1/books").json()
+    except Exception as e:
+        log.warning("Grimmory: can't read book details for the catalog (%s); using the last copy", e)
+        with _lock:
+            st = load_state(cfg)
+            st["meta_error"] = str(e)[:200]
+            _save_state(cfg, st)
+        return load_state(cfg).get("catalog_meta", {})
+    meta = {}
+    for path, b in _match_paths(cfg, books).items():
+        m = b.get("metadata") or {}
+        meta[path] = {"title": m.get("title") or "", "subtitle": m.get("subtitle") or "",
+                      "authors": [a for a in (m.get("authors") or []) if isinstance(a, str)],
+                      "series": m.get("seriesName") or "",
+                      "series_index": "" if m.get("seriesNumber") is None else str(m.get("seriesNumber"))}
+    with _lock:
+        st = load_state(cfg)
+        st.update(catalog_meta=meta, meta_read=_ts(), meta_error=None,
+                  map={p: b["id"] for p, b in _match_paths(cfg, books).items()}, mapped=_ts(), grimmory_books=len(books))
+        _save_state(cfg, st)
+    return meta
 
 
 def build_map(cfg: Config, client: Client | None = None) -> dict:
@@ -349,9 +411,10 @@ def connect(cfg: Config, url: str, username: str, password: str, session=None) -
     except GrimmoryError:
         _save_conf(cfg, {**load_conf(cfg), "enabled": False})
         raise
-    from . import loans
+    from . import library, loans
     for tid in loans.load(cfg)["books"]:
         enqueue(cfg, tid)
+    library.scan_soon()                           # take the catalog's names from Grimmory now
     return public_status(cfg)
 
 

@@ -24,7 +24,7 @@ import time
 import zlib
 from pathlib import Path
 
-from . import ebook
+from . import ebook, names
 from .config import Config
 from .publish import _atomic_write
 
@@ -99,6 +99,30 @@ def _write_outputs(cfg: Config, tbk: bytes, meta: dict, thumb: bytes | None, cov
             pass
 
 
+RAW_FIELDS = ("title", "subtitle", "full_title", "author", "authors", "series", "series_index")
+
+
+def apply_names(cfg: Config, idx: dict) -> int:
+    """Set each book's title/author/series/subtitle as the Tama shows them (Grimmory first, then the EPUB's own
+    details, cleaned; see names.py). The converter's own values stay in book["raw"]. Returns how many changed."""
+    from . import grimmory
+    try:
+        grim = grimmory.catalog_meta(cfg)
+    except Exception:
+        log.exception("Grimmory book details")
+        grim = {}
+    changed = 0
+    for b in idx["books"].values():
+        raw = b.get("raw")
+        if not raw:                                      # converted before names.py: its fields are still raw
+            raw = b["raw"] = {k: b.get(k) for k in RAW_FIELDS}
+        s = names.shown({**raw, "path": b.get("path", "")}, grim.get(b.get("path")))
+        if any(b.get(k) != v for k, v in s.items()):
+            changed += 1
+            b.update(s)
+    return changed
+
+
 def publish_catalog(cfg: Config, idx: dict) -> dict:
     rows = sorted(idx["books"].values(), key=lambda b: (sort_key(b["title"]), b["author"].lower(), b["id"]))
     lines = ["#id\ttitle\tauthor\tseries\tseries_index\twords\tsize\tadded\tsubtitle"]
@@ -169,6 +193,7 @@ def scan(cfg: Config, limit: int | None = None) -> dict:
                     if prev and prev.get("path") != rel and (lib / prev["path"]).exists():
                         log.info("library: %s is a copy of %s; skipping", rel, prev["path"])
                     meta.pop("chapters", None)
+                    meta["raw"] = {k: meta.get(k) for k in RAW_FIELDS}
                     idx["books"][meta["id"]] = {**meta, "path": rel, "size": len(tbk),
                                                 "added": (prev or {}).get("added") or _ts(),
                                                 "has_cover": thumb is not None}
@@ -205,6 +230,7 @@ def scan(cfg: Config, limit: int | None = None) -> dict:
             idx["books"].pop(bid)
             for sub, ext in (("tbk", "tbk"), ("thumbs", "565"), ("web", "jpg")):
                 (books_dir(cfg) / sub / f"{bid}.{ext}").unlink(missing_ok=True)
+        apply_names(cfg, idx)
         idx["unsupported"] = unsupported
         idx["unsupported_files"] = sorted(unsupported_files)
         idx["errors"] = {rel: v["error"] for rel, v in idx["files"].items() if v.get("error")}
