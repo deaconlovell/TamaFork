@@ -1,0 +1,51 @@
+key	kind	name	price	w	h	prompt
+witch_hat	head	Witch Hat	150	32	32	tiny purple pointy witch hat with a bent tip, a gold buckle band and little stars
+cowboy_hat	head	Cowboy Hat	125	32	32	tiny pink cowboy hat with a curled brim and a star badge on the band
+beanie	head	Pom Beanie	75	32	32	tiny knitted mint green beanie hat with a big fluffy pink pom-pom on top
+bunny_ears	head	Bunny Ears	100	32	32	tiny white and pink fluffy bunny ears on a pink headband
+cat_ears	head	Cat Ears	100	32	32	tiny black cat ears with pink insides on a headband
+halo	head	Halo	200	32	32	tiny glowing golden angel halo ring floating, with sparkles
+devil_horns	head	Devil Horns	150	32	32	tiny pair of shiny red devil horns on a black headband
+chef_hat	head	Chef Hat	100	32	32	tiny puffy white chef toque hat with a red band
+pirate_hat	head	Pirate Hat	175	32	32	tiny black pirate tricorn hat with a white skull and crossbones and gold trim
+mushroom_cap	head	Mushroom Cap	125	32	32	tiny red toadstool mushroom cap hat with white spots
+frog_hat	head	Frog Bucket Hat	150	32	32	tiny green bucket hat shaped like a frog face with two big round eyes on top
+tiara	head	Tiara	250	32	32	tiny sparkly silver princess tiara with a pink heart gem in the middle
+star_glasses	eyes	Star Glasses	100	32	32	tiny pair of yellow star-shaped party glasses, front view
+round_specs	eyes	Round Specs	75	32	32	tiny pair of round gold wire glasses, front view
+monocle	eyes	Monocle	125	32	32	tiny gold monocle on a thin gold chain, front view
+pixel_shades	eyes	Pixel Shades	150	32	32	tiny pair of black 8-bit pixel sunglasses, the cool kind, front view
+sleep_mask	eyes	Sleep Mask	75	32	32	tiny lilac sleep eye mask with closed eyelashes drawn on it, front view
+eyepatch	eyes	Eyepatch	75	32	32	tiny black pirate eyepatch with a thin strap, front view
+pearls	neck	Pearl Necklace	200	32	32	tiny string of shiny white pearls hanging in a U shape
+spike_collar	neck	Spiked Collar	125	32	32	tiny black leather collar with silver spikes, a ring at the front
+bandana	neck	Bandana	75	32	32	tiny red paisley bandana tied around the neck, the triangle hanging down
+bell_collar	neck	Bell Collar	100	32	32	tiny pink ribbon collar with a shiny gold jingle bell
+lei	neck	Flower Lei	100	32	32	tiny hawaiian flower lei garland of pink, yellow and orange flowers in a loop
+necktie	neck	Necktie	100	32	32	tiny striped blue and yellow necktie with a knot, hanging down
+balloon	held	Heart Balloon	75	32	32	tiny shiny red heart-shaped balloon on a curly string
+wand	held	Star Wand	150	32	32	tiny magic wand with a glowing yellow star on top and sparkles
+foam_sword	held	Toy Sword	100	32	32	tiny toy sword with a blue blade and a gold handle, standing upright
+bouquet	held	Bouquet	125	32	32	tiny bouquet of pink and yellow flowers wrapped in paper with a bow
+boba	held	Boba Tea	75	32	32	tiny cup of pink boba bubble tea with black pearls and a wide straw
+lollipop	held	Lollipop	50	32	32	tiny rainbow swirl lollipop on a stick
+ice_cream	held	Ice Cream	75	32	32	tiny ice cream cone with two scoops, strawberry and mint, with sprinkles
+parasol	held	Parasol	150	32	32	tiny frilly pink parasol umbrella, open, held up on its handle
+lantern	held	Paper Lantern	125	32	32	tiny glowing round red paper lantern hanging from a little stick
+guitar	held	Guitar	200	32	32	tiny cute electric guitar, cherry red with a white pickguard, standing upright
+window	wall	Window	200	48	48	cute window with a white frame, open pink curtains and blue sky with a cloud, hanging on a wall
+neon_heart	wall	Neon Heart	175	48	48	glowing pink neon sign shaped like a heart with the word LOVE, on a wall
+fairy_lights	wall	Fairy Lights	150	48	48	string of glowing colourful fairy lights hanging in two loops, on a wall
+mirror	wall	Round Mirror	150	48	48	round wall mirror with a scalloped pink frame and a shine across the glass
+pressed_flowers	wall	Pressed Flowers	125	48	48	small wooden picture frame holding pressed pink and yellow flowers, on a wall
+potted_plant	floor	Potted Plant	75	48	48	cute monstera plant with big leaves in a white pot, side view
+bookshelf	floor	Bookshelf	150	48	64	cute small wooden bookshelf full of colourful books with a tiny plant on top, side view
+floor_lamp	floor	Floor Lamp	250	48	64	cute tall floor lamp with a pink fringed lampshade, glowing warm, side view
+bean_bag	floor	Bean Bag	125	48	48	cute squishy purple bean bag chair, side view
+fish_tank	floor	Fish Tank	300	48	48	cute small fish tank aquarium on a stand with orange fish, bubbles and green plants, side view
+record_player	floor	Record Player	250	48	48	cute retro record player on a little wooden stand with a pink vinyl, side view
+cat_tree	floor	Cat Tree	200	48	64	cute cat tree scratching post tower with fluffy beige platforms and a dangling toy, side view
+lava_lamp	floor	Lava Lamp	150	32	48	cute glowing lava lamp with pink and orange blobs, side view
+rug_mushroom	rug	Mushroom Rug	150	144	40	cute oval rug shaped like a red mushroom cap with white spots, seen from above at a low angle, flat on the floor
+rug_moon	rug	Moon Rug	150	144	40	cute navy blue oval rug with a yellow crescent moon and little stars, flat on the floor
+rug_cherry	rug	Cherry Rug	150	144	40	cute cream oval rug with a pattern of red cherries, flat on the floor
