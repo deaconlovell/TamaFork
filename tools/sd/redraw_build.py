@@ -87,6 +87,7 @@ def build(old, keydir, name, out_path=None):
             out = Image.new('RGBA', im.size, (0, 0, 0, 0))
             # the new key, its feet where the old creature's were, centred the same
             x = (box[0] + box[2]) // 2 - piece.width // 2
+            x = max(0, min(x, im.width - piece.width))   # a wide one stays inside the picture
             y = box[3] - piece.height
             out.paste(piece, (x, y), piece)
             src, dst = im.load(), out.load()
