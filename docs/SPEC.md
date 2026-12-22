@@ -431,7 +431,7 @@ Each plays on the first screen-on after the midnight when the stage changes, and
 
 ### 8.1 First boot (no pet in NVS)
 The HUD is hidden during onboarding.
-1. **Welcome**: device title or logo.
+1. **Welcome**: the title, "ApPal" (Ber).
 2. **Time check**: if the DS3231 time is invalid, offer to set it manually or connect Wi-Fi (§20.1).
    Otherwise show the date/time for confirmation.
 3. **Choose habits** **[CHANGED]**: a list of all 8 habits with ON/OFF toggles. Defaults: Water, Coffee, Teeth,

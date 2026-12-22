@@ -3775,7 +3775,7 @@ struct SetupScreen : Screen {
   void draw(Canvas &g) override {
     char v[40];
     if (page == WELCOME) {
-      textCentre(g, 46, 3, col::GOLD, "Ber's Tama");
+      textCentre(g, 46, 3, col::GOLD, "ApPal");
       textCentre(g, 84, 1, col::WHITE, "A little creature that lives");
       textCentre(g, 98, 1, col::WHITE, "on your real habits.");
       g.fillRect(0, 232, SCREEN_W, HINT_Y - 232, GROUND_COL);
