@@ -526,6 +526,23 @@ static void testSprite() {
   emu.sdPath = "sdcard";
   if (hal_sd_ok()) {
     CHECK(s.load(1, 0) && s.dex == 1 && s.stage == 0 && s.has(ACT_SLEEP) && s.has(ACT_HAPPY));
+    // which way they face: right as drawn (a phoenix's big raised wing doesn't fool it) ...
+    CHECK(s.load(376, 2) && !spriteFacesLeft(s, ACT_IDLE) && spriteFacesLeft(s, ACT_WALKL) && !spriteFacesLeft(s, ACT_WALKR));
+    WearSpots ws;   // and its glasses go on its head (right of the middle), not on the wing
+    CHECK(wearSpots(s, ACT_IDLE, 0, false, ws) && ws.eyeX > s.acts[ACT_IDLE].w / 2);
+    // ... but the baby elephant looks left, so standing it matches its walk left, not its walk right
+    CHECK(s.load(5, 0) && spriteFacesLeft(s, ACT_IDLE) && spriteFacesLeft(s, ACT_WALKL) && !spriteFacesLeft(s, ACT_WALKR));
+    {
+      auto off = [&](uint8_t w) {   // how many of the lowest 100 rows' pixels differ, solid or not
+        long n = 0;
+        const SpriteAct &i = s.acts[ACT_IDLE], &k = s.acts[w];
+        for (int y = 1; y <= 100; y++)
+          for (int x = 0; x < i.w && x < k.w; x++)
+            n += (i.data[(i.h - y) * i.w + x] == 0xFF) != (k.data[(k.h - y) * k.w + x] == 0xFF);
+        return n;
+      };
+      CHECK(off(ACT_WALKL) < off(ACT_WALKR));
+    }
     CHECK(s.load(325, 2) && s.dex == 325);
     CHECK(s.load(SPECIES_COUNT, 2) && s.dex == SPECIES_COUNT);   // the last fantasy creature
   } else {

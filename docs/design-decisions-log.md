@@ -411,3 +411,11 @@ reading page itself stays as it was.
 - **The battery's diary** (`batlog.cpp`): a line an hour, and one when plugged in, unplugged or started up, five days' worth, in the
   board's flash. Serial `batlog` prints it, `batlog clear` empties it. It isn't shown on the device.
 - Serial `nap N` really sleeps for N seconds even on USB, and reports, to check sleep from afar.
+138. **Sprite redraws, batch 2** (Ber picked each on a review page). 79 pictures were redrawn; 70 are in: 46 as drawn and 24
+  chunkier (`chunky.txt`), with bat 195's baby and little guy swapped (sd_upload.py's SWAP). Eight went back and were drawn again
+  from their older stages, so babies match their family: on the page with the Ocelot baby, awaiting picks.
+- **Which way a creature faces is now known, not guessed.** The old guess (the fuller half of the picture) was wrong for about
+  240 pictures. All face right but the 20 in sprite.cpp's `drawnFacingLeft`; those also walked backwards, as their two walk
+  drawings are swapped in the pack, so they are put right as they load. A new picture that faces left must be added there.
+- Glasses, hats and scarves use it too, and a creature wider than tall is taken as side on: 58 more of them (hippos, tapirs,
+  tortoises ...) wear glasses on the face rather than the chest or tail.

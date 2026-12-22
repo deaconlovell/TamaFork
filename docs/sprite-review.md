@@ -46,3 +46,10 @@ Ber picked per picture:
 - The resize now leaves mood icons (shapes wholly above the creature) exactly as they were.
 - Taken out of the game: 31 Scorpion and 383 Qilin (added to firmware/tama/species_pool.h).
 - 55 Crowned Hawk: adult and little guy pictures swapped (sd_upload.py's SWAP). 265 is now Bald Eagle and 287 Mallard Duck (gen_species.py's RENAME).
+
+## Batch 2 (2026-12-22)
+- Redrawn: every "regenerate altogether" picture left after batch 1 (79). The key poses are in private/sprite-redraw-2 (not in git).
+- **New, chunkier**: 52 B · 55 B · 56 B · 60 B · 65 B L · 67 B A · 86 B · 96 B · 100 B L · 110 B · 111 B · 117 B · 145 B · 171 B · 173 B · 176 B · 217 B L · 266 B · 366 B · 377 L
+- **Drawn again after a "redo"**, awaiting picks: 53 B · 201 B · 205 B · 211 B · 237 B · 368 B A · 378 L (a naked cat, not the Egyptian statue). 219 B had no pick.
+- **New**: all the others. 195's baby and little guy are swapped.
+- Rule learned: base a baby on its little guy's picture, smaller, not on the old big-headed baby.

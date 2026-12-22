@@ -44,7 +44,7 @@ def read_pak(path):
         p += size
 
 
-SWAP = [("animals/j055.bin", "animals/p055.bin")]
+SWAP = [("animals/j055.bin", "animals/p055.bin"), ("animals/c195.bin", "animals/j195.bin")]
 
 
 def wanted(name):
@@ -63,7 +63,7 @@ def collect():
         for name, blob in read_pak(pak):
             if wanted(name) and name not in files:
                 files[name] = blob
-    # creature 55's adult and little guy pictures were the wrong way round (sprite review)
+    # creature 55's adult and little guy, and 195's baby and little guy, were the wrong way round (sprite reviews)
     for a, b in SWAP:
         if a in files and b in files:
             files[a], files[b] = files[b], files[a]
@@ -71,16 +71,15 @@ def collect():
     import chunky_apply, redraw_build
     # pictures redrawn with PixelLab (4 key poses each, kept out of git) are rebuilt from their keys
     keydir = os.path.join(ROOT, "tools", "art", "sprite-redraw")
-    redrawn = 0
-    for name in sorted(files):
-        base = name[len("animals/"):-len(".bin")]
-        if os.path.exists(os.path.join(keydir, "new_%s_0.png" % base)):
-            files[name] = redraw_build.build(files[name], keydir, base)
-            redrawn += 1
-    print(f"{redrawn} redrawn (tools/art/sprite-redraw)")
-    chunky = chunky_apply.picked() & files.keys()
-    for name in chunky:
-        files[name] = chunky_apply.apply(files[name])
+    from concurrent.futures import ProcessPoolExecutor
+    base = {name: name[len("animals/"):-len(".bin")] for name in sorted(files)}
+    redrawn = [n for n in base if os.path.exists(os.path.join(keydir, "new_%s_0.png" % base[n]))]
+    chunky = sorted(chunky_apply.picked() & files.keys())
+    with ProcessPoolExecutor(6) as pool:   # one at a time this took over a minute
+        files.update(zip(redrawn, pool.map(redraw_build.build, [files[n] for n in redrawn],
+                                           [keydir] * len(redrawn), [base[n] for n in redrawn])))
+        files.update(zip(chunky, pool.map(chunky_apply.apply, [files[n] for n in chunky])))
+    print(f"{len(redrawn)} redrawn (tools/art/sprite-redraw)")
     print(f"{len(chunky)} resized (chunky.txt)")
     print(f"{len(files)} files ({hd} HD, {len(files) - hd} pixel art), "
           f"{sum(map(len, files.values())) / 1e6:.0f} MB")

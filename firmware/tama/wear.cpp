@@ -68,12 +68,17 @@ bool wearSpots(const Sprite &s, uint8_t a, uint8_t f, bool mirrored, WearSpots &
       if (at(x, y)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (x1 < 0) return false;
   const int W = x1 - x0 + 1, H = y1 - y0 + 1;
-  // which way it looks, in the art as stored
+  // side on or facing us, in the art as stored
   long l = 0, r = 0;
   for (int y = y0; y < y0 + H / 2; y++)
     for (int x = x0; x <= x1; x++)
       if (at(x, y)) (x < x0 + W / 2 ? l : r)++;
   int d = l > r * 23 / 20 ? -1 : r > l * 23 / 20 ? 1 : 0;   // 0: facing us
+  // side on, it is known which way (a raised wing or a big tail can outweigh the head);
+  // one that is wider than tall is side on, however even it is
+  bool raisedWings = s.stage == 2 && (s.dex == 372 || s.dex == 376);   // Pegasus and phoenix: tall, but side on
+  if (s.dex == 369) d = 0;                                             // the octopus: wide, but facing us
+  else if (d || raisedWings || W * 10 > H * 11) d = spriteFacesLeft(s, a) ? -1 : 1;
   int headX, brim, headW, eyeX, eyeY, neckX, neckY, neckW;
   // dark pixels with painted pixels all round: eyes, mostly (outlines touch the background)
   auto darkInside = [&](int x, int y) {

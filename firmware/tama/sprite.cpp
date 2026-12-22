@@ -5,6 +5,8 @@
 
 static const size_t MAX_FILE = 3UL * 1024 * 1024;
 
+static bool drawnFacingLeft(int dex, int stage);
+
 bool Sprite::load(int16_t d, uint8_t st) {
   unload();
   if (d < 1 || d > 999 || st > 2) return false;
@@ -20,6 +22,9 @@ bool Sprite::load(int16_t d, uint8_t st) {
   if (!parse(b, size)) { hal_log("[sprite] %s is damaged\n", path); return false; }
   dex = d;
   stage = st;
+  if (drawnFacingLeft(d, st)) {   // its walks are the wrong way round: it would walk backwards
+    SpriteAct t = acts[ACT_WALKL]; acts[ACT_WALKL] = acts[ACT_WALKR]; acts[ACT_WALKR] = t;
+  }
   hal_log("[sprite] loaded %s (%u KB)\n", path, (unsigned)(size / 1024));
   return true;
 }
@@ -221,13 +226,22 @@ void spriteDraw(Canvas &g, const Sprite &s, uint8_t a, uint8_t f, int cx, int gr
   }
 }
 
-// Which way frame 0 of an action looks: the top half of a creature leans toward its head.
+// Every picture faces the way its "walk right" does, and that is right, except these few whose
+// "walk right" is really a walk left (all looked over by eye, 2026-12-22): dex * 3 + stage.
+static bool drawnFacingLeft(int dex, int stage) {
+#define L(d, st) (d) * 3 + (st)
+  static const int16_t LEFT[] = {
+    L(5, 0), L(22, 0), L(41, 0), L(41, 1), L(41, 2), L(80, 0), L(90, 0), L(90, 1), L(90, 2), L(95, 0),
+    L(100, 0), L(100, 1), L(100, 2), L(134, 0), L(171, 1), L(191, 0), L(198, 0), L(222, 1), L(263, 2), L(286, 2)};
+#undef L
+  for (int16_t v : LEFT)
+    if (v == dex * 3 + stage) return true;
+  return false;
+}
+
+// Which way an action looks, as drawn (its two walks are put right as it loads).
 bool spriteFacesLeft(const Sprite &s, uint8_t a) {
-  if (!s.has(a)) return true;
-  const SpriteAct &act = s.acts[a];
-  long l = 0, r = 0;
-  for (int y = 0; y < act.h / 2; y++)
-    for (int x = 0; x < act.w; x++)
-      if (act.data[y * act.w + x] != 0xFF) (x < act.w / 2 ? l : r)++;
-  return l >= r;
+  if (a == ACT_WALKL) return true;
+  if (a == ACT_WALKR) return false;
+  return drawnFacingLeft(s.dex, s.stage);
 }
