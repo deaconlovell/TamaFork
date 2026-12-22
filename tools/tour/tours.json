@@ -1,0 +1,1247 @@
+[
+ {
+  "id": "welcome",
+  "name": "Welcome tour",
+  "when": "The first time it's switched on after a Fresh start",
+  "steps": [
+   {
+    "id": "welcome-1",
+    "shot": "0a-setup-welcome",
+    "face": "excited",
+    "spot": null,
+    "top": false,
+    "key": "click",
+    "do": "Click the knob",
+    "say": "Hi, I'm Dean! Welcome to your new Tama. I'll show you around."
+   },
+   {
+    "id": "welcome-2",
+    "shot": "0a-setup-welcome",
+    "face": "talk",
+    "spot": null,
+    "top": false,
+    "key": "click",
+    "do": "Click to go on",
+    "say": "Rather explore on your own? Hold A to skip any of my tours."
+   },
+   {
+    "id": "welcome-3",
+    "shot": "0b-setup-clock",
+    "face": "talk",
+    "spot": [
+     30,
+     95,
+     226,
+     172
+    ],
+    "top": false,
+    "key": "b",
+    "do": "Press B if it's right",
+    "say": "First, the clock. If it's wrong, click the knob to change it."
+   },
+   {
+    "id": "welcome-4",
+    "shot": "0c-setup-habits",
+    "face": "smile",
+    "spot": [
+     2,
+     50,
+     238,
+     210
+    ],
+    "top": false,
+    "key": "b",
+    "do": "Press B when done",
+    "say": "These are the habits your pet cares about. Turn to one and click to switch it."
+   },
+   {
+    "id": "welcome-5",
+    "shot": "0d-setup-goals",
+    "face": "talk",
+    "spot": [
+     2,
+     50,
+     238,
+     210
+    ],
+    "top": false,
+    "key": "b",
+    "do": "Press B when done",
+    "say": "How much of each is right for you? Click one to change its goal."
+   },
+   {
+    "id": "welcome-6",
+    "shot": "0e-setup-hours",
+    "face": "smile",
+    "spot": [
+     30,
+     85,
+     206,
+     115
+    ],
+    "top": false,
+    "key": "b",
+    "do": "Press B: let's go!",
+    "say": "And these are the hours you're awake. Reminders stay quiet outside them."
+   },
+   {
+    "id": "welcome-7",
+    "shot": "hatch-reveal",
+    "face": "excited",
+    "spot": null,
+    "top": true,
+    "key": "click",
+    "do": "Click to give it a name",
+    "say": "Look who's here! You two have 30 days together."
+   },
+   {
+    "id": "welcome-8",
+    "shot": "name",
+    "face": "think",
+    "spot": [
+     15,
+     170,
+     225,
+     214
+    ],
+    "top": false,
+    "key": "b",
+    "do": "Press B when done",
+    "say": "What's its name? Turn for a letter, click to add it, A to rub one out."
+   },
+   {
+    "id": "welcome-9",
+    "shot": "23a-home-ring",
+    "face": "talk",
+    "spot": [
+     96,
+     88,
+     164,
+     146
+    ],
+    "top": false,
+    "key": "click",
+    "do": "Click for today's list",
+    "say": "This is Home. The cloud shows what your pet would like you to do next."
+   },
+   {
+    "id": "welcome-10",
+    "shot": "2-status",
+    "face": "smile",
+    "spot": [
+     14,
+     90,
+     228,
+     212
+    ],
+    "top": false,
+    "key": "click",
+    "do": "Click to close it",
+    "say": "Your habits for today. When you look after yourself, your pet does well too."
+   },
+   {
+    "id": "welcome-11",
+    "shot": "23a-home-ring",
+    "face": "talk",
+    "spot": null,
+    "top": true,
+    "key": "holdright",
+    "do": "Hold knob, turn right",
+    "say": "Now a trick: hold the knob down while you turn it. Right moves in closer."
+   },
+   {
+    "id": "welcome-12",
+    "shot": "23b-cycle-dash",
+    "face": "smile",
+    "spot": [
+     9,
+     26,
+     232,
+     68
+    ],
+    "top": false,
+    "key": "a",
+    "do": "Press A to go Home",
+    "say": "This is where you check in each day. I'll show you how next time you visit."
+   },
+   {
+    "id": "welcome-13",
+    "shot": "23a-home-ring",
+    "face": "talk",
+    "spot": null,
+    "top": true,
+    "key": "holdleft",
+    "do": "Hold knob, turn left",
+    "say": "Now the other way. Turning left steps back, out of the room."
+   },
+   {
+    "id": "welcome-14",
+    "shot": "12-floorplan",
+    "face": "excited",
+    "spot": [
+     28,
+     90,
+     212,
+     212
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn the knob",
+    "say": "Here's the whole house! Turn to look at each room."
+   },
+   {
+    "id": "welcome-15",
+    "shot": "12-floorplan",
+    "face": "talk",
+    "spot": null,
+    "top": false,
+    "key": "a",
+    "do": "Press A to go Home",
+    "say": "A click takes you into a room. I'll be there the first time you visit each one."
+   },
+   {
+    "id": "welcome-16",
+    "shot": "23a-home-ring",
+    "face": "excited",
+    "spot": null,
+    "top": true,
+    "key": "click",
+    "do": "Click to start",
+    "say": "That's it! Here are 50 coins to get you going. Have fun, you two!"
+   }
+  ]
+ },
+ {
+  "id": "kitchen",
+  "name": "Kitchen",
+  "when": "The first time the Kitchen is opened",
+  "steps": [
+   {
+    "id": "kitchen-1",
+    "shot": "13a-kitchen",
+    "face": "excited",
+    "spot": [
+     30,
+     180,
+     215,
+     256
+    ],
+    "top": true,
+    "key": "turn",
+    "do": "Turn to pick one",
+    "say": "Welcome to the Kitchen! Water, food and coffee are logged here."
+   },
+   {
+    "id": "kitchen-2",
+    "shot": "13a-kitchen",
+    "face": "talk",
+    "spot": [
+     6,
+     256,
+     236,
+     299
+    ],
+    "top": true,
+    "key": "click",
+    "do": "Click to log it",
+    "say": "Had one? Click to log it. This is just practice, so it won't count."
+   },
+   {
+    "id": "kitchen-3",
+    "shot": "13d-kitchen-goal",
+    "face": "smile",
+    "spot": [
+     6,
+     256,
+     236,
+     299
+    ],
+    "top": true,
+    "key": "a",
+    "do": "Press A to undo",
+    "say": "Clicked by mistake? Press A while this bar is showing."
+   },
+   {
+    "id": "kitchen-4",
+    "shot": "13a-kitchen",
+    "face": "think",
+    "spot": null,
+    "top": false,
+    "key": "b",
+    "do": "Press B to edit",
+    "say": "Forgot to log a few? You can fix today's number too."
+   },
+   {
+    "id": "kitchen-5",
+    "shot": "13c-kitchen-edit",
+    "face": "talk",
+    "spot": [
+     14,
+     92,
+     226,
+     213
+    ],
+    "top": false,
+    "key": "click",
+    "do": "Click to save",
+    "say": "Turn to the right number, then click. That's the Kitchen!"
+   }
+  ]
+ },
+ {
+  "id": "bathroom",
+  "name": "Bathroom",
+  "when": "The first time the Bathroom is opened",
+  "steps": [
+   {
+    "id": "bathroom-1",
+    "shot": "14a-bathroom-bathe",
+    "face": "smile",
+    "spot": [
+     30,
+     165,
+     230,
+     256
+    ],
+    "top": true,
+    "key": "turn",
+    "do": "Turn to pick one",
+    "say": "Teeth at the sink, showers in the tub."
+   },
+   {
+    "id": "bathroom-2",
+    "shot": "14a-bathroom-bathe",
+    "face": "excited",
+    "spot": [
+     6,
+     256,
+     236,
+     299
+    ],
+    "top": true,
+    "key": "click",
+    "do": "Click to log it",
+    "say": "Click once you've done it for real. Your pet gets squeaky clean too!"
+   }
+  ]
+ },
+ {
+  "id": "bedroom",
+  "name": "Bedroom",
+  "when": "The first time the Bedroom is opened",
+  "steps": [
+   {
+    "id": "bedroom-1",
+    "shot": "22a-bedroom-menu",
+    "face": "smile",
+    "spot": [
+     104,
+     185,
+     220,
+     256
+    ],
+    "top": true,
+    "key": "click",
+    "do": "Click the bed",
+    "say": "Heading to bed? Tuck your pet in here first."
+   },
+   {
+    "id": "bedroom-2",
+    "shot": "17b-sleep-pick",
+    "face": "talk",
+    "spot": [
+     28,
+     78,
+     216,
+     182
+    ],
+    "top": false,
+    "key": "a",
+    "do": "Press A to go back",
+    "say": "Turn to set how long you'll sleep, then click for good night."
+   },
+   {
+    "id": "bedroom-3",
+    "shot": "22a-bedroom-menu",
+    "face": "talk",
+    "spot": [
+     70,
+     195,
+     108,
+     256
+    ],
+    "top": true,
+    "key": "turn",
+    "do": "Turn to keep looking",
+    "say": "The nightstand opens the wardrobe, for hats and other fine things."
+   },
+   {
+    "id": "bedroom-4",
+    "shot": "15a-bedroom-tidy",
+    "face": "think",
+    "spot": [
+     5,
+     150,
+     60,
+     215
+    ],
+    "top": true,
+    "key": "click",
+    "do": "Click to try it",
+    "say": "The broom is for tidying. Mess piles up here until you've tidied your own place."
+   }
+  ]
+ },
+ {
+  "id": "library",
+  "name": "Library",
+  "when": "The first time the Library is opened",
+  "steps": [
+   {
+    "id": "library-1",
+    "shot": "22c-library-menu",
+    "face": "excited",
+    "spot": [
+     84,
+     54,
+     156,
+     70
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn to look around",
+    "say": "My favourite room! Focus timer, books, music and all your past pets."
+   },
+   {
+    "id": "library-2",
+    "shot": "22c-library-menu",
+    "face": "smile",
+    "spot": [
+     6,
+     256,
+     236,
+     299
+    ],
+    "top": true,
+    "key": "click",
+    "do": "Click to finish",
+    "say": "Click on anything to open it. I'll meet you inside."
+   }
+  ]
+ },
+ {
+  "id": "focus",
+  "name": "Focus timer",
+  "when": "The first time the focus timer is opened",
+  "steps": [
+   {
+    "id": "focus-1",
+    "shot": "18a-focus",
+    "face": "talk",
+    "spot": [
+     22,
+     98,
+     212,
+     134
+    ],
+    "top": false,
+    "key": "click",
+    "do": "Click to start",
+    "say": "Got something to get on with? Start the clock and it counts toward your goal."
+   },
+   {
+    "id": "focus-2",
+    "shot": "18b-focus-running",
+    "face": "smile",
+    "spot": [
+     22,
+     98,
+     212,
+     134
+    ],
+    "top": false,
+    "key": "click",
+    "do": "Click to pause",
+    "say": "Need a break? Click to pause."
+   },
+   {
+    "id": "focus-3",
+    "shot": "18b-focus-running",
+    "face": "talk",
+    "spot": null,
+    "top": false,
+    "key": "hold",
+    "do": "Hold the knob down",
+    "say": "All done? While it's paused, hold the knob to save your time."
+   },
+   {
+    "id": "focus-4",
+    "shot": "18a-focus",
+    "face": "think",
+    "spot": [
+     10,
+     54,
+     166,
+     82
+    ],
+    "top": false,
+    "key": "b",
+    "do": "Press B to switch",
+    "say": "Prefer a countdown? B switches between stopwatch and timer."
+   },
+   {
+    "id": "focus-5",
+    "shot": "18d-timer",
+    "face": "smile",
+    "spot": [
+     22,
+     98,
+     212,
+     134
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn to set minutes",
+    "say": "Choose how long, then click when you're ready."
+   }
+  ]
+ },
+ {
+  "id": "mybooks",
+  "name": "My Books",
+  "when": "The first time My Books is opened",
+  "steps": [
+   {
+    "id": "mybooks-1",
+    "shot": "mybooks",
+    "face": "excited",
+    "spot": [
+     72,
+     58,
+     178,
+     212
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn to pick a book",
+    "say": "Your bookshelf! It holds the books you've borrowed."
+   },
+   {
+    "id": "mybooks-2",
+    "shot": "mybooks",
+    "face": "talk",
+    "spot": [
+     72,
+     58,
+     178,
+     212
+    ],
+    "top": false,
+    "key": "hold",
+    "do": "Hold the knob down",
+    "say": "Click opens a book. Holding returns it. This is practice, so it stays put."
+   },
+   {
+    "id": "mybooks-3",
+    "shot": "mybooks-borrow-tile",
+    "face": "smile",
+    "spot": [
+     72,
+     58,
+     178,
+     212
+    ],
+    "top": false,
+    "key": "click",
+    "do": "Click to browse",
+    "say": "Want something new? The last spot takes you to the big library."
+   }
+  ]
+ },
+ {
+  "id": "browse",
+  "name": "Borrowing books",
+  "when": "The first time the big library is opened",
+  "steps": [
+   {
+    "id": "browse-1",
+    "shot": "browse",
+    "face": "excited",
+    "spot": [
+     6,
+     26,
+     236,
+     212
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn to browse",
+    "say": "So many books! Turn to walk along the shelves."
+   },
+   {
+    "id": "browse-2",
+    "shot": "browse",
+    "face": "talk",
+    "spot": [
+     190,
+     4,
+     238,
+     30
+    ],
+    "top": false,
+    "key": "b",
+    "do": "Press B to sort",
+    "say": "B changes the order they're in."
+   },
+   {
+    "id": "browse-3",
+    "shot": "browse",
+    "face": "think",
+    "spot": [
+     2,
+     2,
+     30,
+     32
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn left to it",
+    "say": "Looking for one in particular? The magnifying glass searches."
+   },
+   {
+    "id": "browse-4",
+    "shot": "browse-detail",
+    "face": "smile",
+    "spot": [
+     8,
+     254,
+     150,
+     292
+    ],
+    "top": true,
+    "key": "click",
+    "do": "Click to finish",
+    "say": "Click a book to read about it, then again to borrow it. It arrives over Wi-Fi."
+   }
+  ]
+ },
+ {
+  "id": "reader",
+  "name": "Reading a book",
+  "when": "The first time a book is opened",
+  "steps": [
+   {
+    "id": "reader-1",
+    "shot": "reader-2-page",
+    "face": "smile",
+    "spot": null,
+    "top": false,
+    "key": "b",
+    "do": "Press B",
+    "say": "Time to read! B turns to the next page."
+   },
+   {
+    "id": "reader-2",
+    "shot": "reader-2-page",
+    "face": "talk",
+    "spot": null,
+    "top": false,
+    "key": "a",
+    "do": "Press A",
+    "say": "And A turns back a page. Your place is always saved."
+   },
+   {
+    "id": "reader-3",
+    "shot": "reader-ruler-lines",
+    "face": "talk",
+    "spot": [
+     2,
+     82,
+     238,
+     124
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn the knob",
+    "say": "Lose your line a lot? Turn the knob and a ruler follows along."
+   },
+   {
+    "id": "reader-4",
+    "shot": "reader-dict-missing",
+    "face": "think",
+    "spot": [
+     2,
+     110,
+     238,
+     298
+    ],
+    "top": true,
+    "key": "click",
+    "do": "Click for the menu",
+    "say": "Clicking opens the menu: dictionary, highlighter, text size and more."
+   },
+   {
+    "id": "reader-5",
+    "shot": "reader-2-page",
+    "face": "smile",
+    "spot": null,
+    "top": false,
+    "key": "holdleft",
+    "do": "Hold knob, turn left",
+    "say": "When you're done, step back out just like leaving a room. Enjoy!"
+   }
+  ]
+ },
+ {
+  "id": "jukebox",
+  "name": "Jukebox",
+  "when": "The first time the jukebox is opened",
+  "steps": [
+   {
+    "id": "jukebox-1",
+    "shot": "29b-picker",
+    "face": "excited",
+    "spot": [
+     34,
+     66,
+     214,
+     212
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn to look through",
+    "say": "Music time! Find songs by playlist, artist or album."
+   },
+   {
+    "id": "jukebox-2",
+    "shot": "29b-picker",
+    "face": "talk",
+    "spot": [
+     34,
+     66,
+     126,
+     106
+    ],
+    "top": false,
+    "key": "click",
+    "do": "Click to open it",
+    "say": "Open a card, pick a song, and the record starts spinning."
+   },
+   {
+    "id": "jukebox-3",
+    "shot": "29d-record",
+    "face": "smile",
+    "spot": null,
+    "top": false,
+    "key": "turn",
+    "do": "Turn for volume",
+    "say": "While it plays, turn for the volume and click to pause."
+   },
+   {
+    "id": "jukebox-4",
+    "shot": "29x-record-menu",
+    "face": "talk",
+    "spot": [
+     28,
+     88,
+     210,
+     212
+    ],
+    "top": false,
+    "key": "b",
+    "do": "Press B for the menu",
+    "say": "Shuffle, repeat and the queue are all in here."
+   },
+   {
+    "id": "jukebox-5",
+    "shot": "29d-record",
+    "face": "smile",
+    "spot": null,
+    "top": false,
+    "key": "hold",
+    "do": "Hold the knob down",
+    "say": "Hold the knob to flip between the record and the cards."
+   }
+  ]
+ },
+ {
+  "id": "bestiary",
+  "name": "Bestiary",
+  "when": "The first time the Bestiary is opened",
+  "steps": [
+   {
+    "id": "bestiary-1",
+    "shot": "27h-bestiary-pets",
+    "face": "smile",
+    "spot": [
+     8,
+     50,
+     232,
+     146
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn to look through",
+    "say": "Every pet you raise gets a page here, so none are forgotten."
+   },
+   {
+    "id": "bestiary-2",
+    "shot": "27j-bestiary-species",
+    "face": "excited",
+    "spot": [
+     8,
+     24,
+     232,
+     48
+    ],
+    "top": false,
+    "key": "b",
+    "do": "Press B to switch",
+    "say": "B shows every creature there is. How many can you meet?"
+   },
+   {
+    "id": "bestiary-3",
+    "shot": "27l-overview-top",
+    "face": "talk",
+    "spot": null,
+    "top": false,
+    "key": "click",
+    "do": "Click to finish",
+    "say": "Click a pet to read its whole story. Two or more, and you can compare them."
+   }
+  ]
+ },
+ {
+  "id": "checkin",
+  "name": "Daily check-in",
+  "when": "The first time a check-in is opened",
+  "steps": [
+   {
+    "id": "checkin-1",
+    "shot": "24a-ck-bleed",
+    "face": "smile",
+    "spot": [
+     6,
+     76,
+     230,
+     212
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn to move",
+    "say": "Ready to check in? There's no wrong answer, and it all stays on this device."
+   },
+   {
+    "id": "checkin-2",
+    "shot": "24b-ck-bleed-light",
+    "face": "talk",
+    "spot": [
+     152,
+     74,
+     230,
+     126
+    ],
+    "top": false,
+    "key": "click",
+    "do": "Click to tick it",
+    "say": "Click whatever fits today. Click again to untick it. This one's just practice."
+   },
+   {
+    "id": "checkin-3",
+    "shot": "24b-ck-bleed-light",
+    "face": "talk",
+    "spot": [
+     152,
+     236,
+     230,
+     292
+    ],
+    "top": true,
+    "key": "click",
+    "do": "Click Next",
+    "say": "Next takes you to the next page. There are only a few."
+   },
+   {
+    "id": "checkin-4",
+    "shot": "24e-ck-pain-card",
+    "face": "think",
+    "spot": null,
+    "top": true,
+    "key": "a",
+    "do": "Press A when done",
+    "say": "Some answers ask a little more. Fill in what you like and leave the rest."
+   },
+   {
+    "id": "checkin-5",
+    "shot": "24f-ck-mood",
+    "face": "smile",
+    "spot": [
+     6,
+     74,
+     236,
+     212
+    ],
+    "top": false,
+    "key": "b",
+    "do": "Press B to save",
+    "say": "Not up for all of it? B saves and finishes from any page."
+   }
+  ]
+ },
+ {
+  "id": "cycle",
+  "name": "Cycle page",
+  "when": "The next time the cycle page is opened",
+  "steps": [
+   {
+    "id": "cycle-1",
+    "shot": "23b-cycle-dash",
+    "face": "talk",
+    "spot": [
+     9,
+     26,
+     232,
+     68
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn to scroll",
+    "say": "Start here each day with a quick check-in."
+   },
+   {
+    "id": "cycle-2",
+    "shot": "24i-past-days",
+    "face": "smile",
+    "spot": [
+     4,
+     64,
+     236,
+     212
+    ],
+    "top": false,
+    "key": "a",
+    "do": "Press A to go back",
+    "say": "Missed a day? Past days lets you fill it in later."
+   },
+   {
+    "id": "cycle-3",
+    "shot": "23b-cycle-dash",
+    "face": "talk",
+    "spot": [
+     8,
+     106,
+     232,
+     212
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn to scroll",
+    "say": "The wheel shows where you are in your cycle. The more you log, the better it gets."
+   },
+   {
+    "id": "cycle-4",
+    "shot": "23d-cycle-dash-patterns",
+    "face": "think",
+    "spot": [
+     4,
+     174,
+     228,
+     294
+    ],
+    "top": true,
+    "key": "click",
+    "do": "Click to finish",
+    "say": "And here are the patterns it spots, so fewer days take you by surprise."
+   }
+  ]
+ },
+ {
+  "id": "outdoors",
+  "name": "Out the front door",
+  "when": "The first time you step outside",
+  "steps": [
+   {
+    "id": "outdoors-1",
+    "shot": "25a3-outdoors-day",
+    "face": "excited",
+    "spot": [
+     28,
+     242,
+     216,
+     294
+    ],
+    "top": true,
+    "key": "turn",
+    "do": "Turn to look around",
+    "say": "Fresh air! The Carnival has games that earn coins. The Market is where they go."
+   },
+   {
+    "id": "outdoors-2",
+    "shot": "25a3-outdoors-day",
+    "face": "smile",
+    "spot": null,
+    "top": false,
+    "key": "click",
+    "do": "Click to go in",
+    "say": "Pick one and click. A takes you back to the house."
+   }
+  ]
+ },
+ {
+  "id": "carnival",
+  "name": "Carnival",
+  "when": "The first time the Carnival is opened",
+  "steps": [
+   {
+    "id": "carnival-1",
+    "shot": "25d-carnival",
+    "face": "excited",
+    "spot": [
+     20,
+     248,
+     232,
+     299
+    ],
+    "top": true,
+    "key": "b",
+    "do": "Press B to spin again",
+    "say": "Step right up! The wheel picks your game. Don't like it? You get one more spin."
+   },
+   {
+    "id": "carnival-2",
+    "shot": "25e-maths-pre",
+    "face": "talk",
+    "spot": [
+     10,
+     236,
+     230,
+     288
+    ],
+    "top": true,
+    "key": "click",
+    "do": "Click to finish",
+    "say": "Each game tells you how to play before it starts. Good luck!"
+   }
+  ]
+ },
+ {
+  "id": "market",
+  "name": "Market",
+  "when": "The first time the Market is opened",
+  "steps": [
+   {
+    "id": "market-1",
+    "shot": "26a-market",
+    "face": "excited",
+    "spot": [
+     8,
+     24,
+     168,
+     66
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn to walk around",
+    "say": "Welcome to the Market! Clothes for your pet, and things for your home."
+   },
+   {
+    "id": "market-2",
+    "shot": "26b-shelf",
+    "face": "talk",
+    "spot": [
+     4,
+     38,
+     126,
+     158
+    ],
+    "top": false,
+    "key": "click",
+    "do": "Click to try it on",
+    "say": "Browse the shelf and click anything you like the look of."
+   },
+   {
+    "id": "market-3",
+    "shot": "26c-try",
+    "face": "smile",
+    "spot": [
+     34,
+     236,
+     206,
+     290
+    ],
+    "top": true,
+    "key": "click",
+    "do": "Put it in the basket",
+    "say": "Very handsome! Into the basket it goes."
+   },
+   {
+    "id": "market-4",
+    "shot": "26d-shelf-basket",
+    "face": "talk",
+    "spot": [
+     196,
+     24,
+     238,
+     50
+    ],
+    "top": false,
+    "key": "b",
+    "do": "Press B for the till",
+    "say": "When you're finished, B takes you to the till."
+   },
+   {
+    "id": "market-5",
+    "shot": "26e-till",
+    "face": "smile",
+    "spot": [
+     4,
+     170,
+     236,
+     294
+    ],
+    "top": true,
+    "key": "a",
+    "do": "Press A to leave",
+    "say": "Click Pay to buy it all. We're only practising, so your coins are safe."
+   }
+  ]
+ },
+ {
+  "id": "wardrobe",
+  "name": "Wardrobe",
+  "when": "The first time the wardrobe is opened",
+  "steps": [
+   {
+    "id": "wardrobe-1",
+    "shot": "26m-wardrobe-adult",
+    "face": "excited",
+    "spot": [
+     6,
+     170,
+     236,
+     294
+    ],
+    "top": true,
+    "key": "turn",
+    "do": "Turn to pick a spot",
+    "say": "Dress-up time! Head, eyes, neck, and something to hold."
+   },
+   {
+    "id": "wardrobe-2",
+    "shot": "26i-wardrobe-eyes",
+    "face": "smile",
+    "spot": [
+     6,
+     74,
+     236,
+     200
+    ],
+    "top": false,
+    "key": "click",
+    "do": "Click to put it on",
+    "say": "Everything you own for that spot is in here."
+   },
+   {
+    "id": "wardrobe-3",
+    "shot": "26i2-fit",
+    "face": "talk",
+    "spot": [
+     6,
+     208,
+     236,
+     296
+    ],
+    "top": true,
+    "key": "b",
+    "do": "Press B for the next",
+    "say": "Hat a bit wonky? Press B in the wardrobe to move, resize or tilt it."
+   }
+  ]
+ },
+ {
+  "id": "decorate",
+  "name": "Decorating",
+  "when": "The first time Decorate is opened",
+  "steps": [
+   {
+    "id": "decorate-1",
+    "shot": "26j2-decorate-right",
+    "face": "excited",
+    "spot": [
+     18,
+     26,
+     216,
+     94
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn to pick a spot",
+    "say": "Let's make it yours! The arrow shows the spot you're on."
+   },
+   {
+    "id": "decorate-2",
+    "shot": "26k-home-decorated",
+    "face": "smile",
+    "spot": null,
+    "top": true,
+    "key": "click",
+    "do": "Click to finish",
+    "say": "Click a spot to put something there. Wallpaper and flooring come last."
+   }
+  ]
+ },
+ {
+  "id": "settings",
+  "name": "Attic (settings)",
+  "when": "The first time the Attic is opened",
+  "steps": [
+   {
+    "id": "settings-1",
+    "shot": "3-settings",
+    "face": "talk",
+    "spot": [
+     12,
+     98,
+     226,
+     212
+    ],
+    "top": false,
+    "key": "turn",
+    "do": "Turn to move",
+    "say": "Mind your head! The Attic is where all the settings live."
+   },
+   {
+    "id": "settings-2",
+    "shot": "3-settings",
+    "face": "smile",
+    "spot": [
+     12,
+     98,
+     226,
+     134
+    ],
+    "top": false,
+    "key": "click",
+    "do": "Click to finish",
+    "say": "Click one to change it. Look for Tutorials to see any of my tours again."
+   }
+  ]
+ },
+ {
+  "id": "skip",
+  "name": "The skip question",
+  "when": "When you hold A during any tour",
+  "steps": [
+   {
+    "id": "skip-1",
+    "shot": "13a-kitchen",
+    "face": "think",
+    "spot": null,
+    "top": false,
+    "key": "ask",
+    "do": "No, keep going|Yes, skip it",
+    "say": "Skip this tour? You can see it again in the Attic, under Tutorials."
+   }
+  ]
+ }
+]

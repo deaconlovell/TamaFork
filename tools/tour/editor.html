@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dean's tours</title>
+<meta name="claude:search" content="A preview and text editor for the guided tours on a pocket virtual pet. Pick a tour, press the on-screen knob and buttons to step through it on a small pixel-art screen, and rewrite what the guide, Dean, says. Shows when a line is too long to fit. Also called a tutorial script editor or onboarding copy editor.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffd04a,#2b1340);--ink:light-dark(#2d1145,#fff3dc);--card:light-dark(#fffaf0,#3a1d54);--line:light-dark(#2d1145,#8a63ad);--soft:light-dark(#6a4a80,#d3bce6);--pink:light-dark(#d42c7e,#ff7cb8);--onpink:light-dark(#fff,#2d1145);--pick:light-dark(#ffe9f4,#5a2a78)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1080px;margin:auto;padding:20px 16px 48px}
+h1,h2{font-family:Fredoka,Nunito,sans-serif;line-height:1.05;margin:0}h1{font-size:34px}h2{font-size:24px}
+header{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:end;justify-content:space-between;margin-bottom:16px}
+header p{margin:4px 0 0}
+label{display:block;font-weight:800;margin:14px 0 4px}
+select,textarea,input[type=text]{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+textarea{resize:vertical}
+button{font:800 15px/1.2 Nunito,sans-serif;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:10px;min-height:44px;padding:8px 12px;cursor:pointer}
+button:hover{background:var(--pick)}
+:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.want{background:var(--pink);color:var(--onpink)}.want:hover{background:var(--pink);filter:brightness(1.1)}
+.top{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:20px 28px;align-items:start}
+.dev{background:#f0509a;border:3px solid #2d1145;border-radius:34px;padding:18px 18px 14px;color:#2d1145}
+canvas{display:block;width:240px;max-width:100%;aspect-ratio:3/4;margin:auto;image-rendering:pixelated;border-radius:8px;outline:6px solid #2d1145;cursor:pointer}
+@media(min-width:900px){canvas{width:288px}}
+.keys{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:20px}
+.keys button{grid-column:span 2;padding:6px 4px;font-size:14px;background:#fffaf0;color:#2d1145;border-color:#2d1145}
+.keys .w3{grid-column:span 3}.keys .w6{grid-column:span 6}.keys .want{background:#ffd04a}
+#tip{min-height:24px;margin:10px 0 0;text-align:center;font-weight:800;font-size:15px}
+.card{background:var(--card);border:3px solid var(--line);border-radius:18px;padding:16px 18px 18px}
+.card label:first-of-type{margin-top:10px}
+.fit{font-size:14px;font-weight:700;margin:4px 0 0;color:var(--soft)}.fit.bad{color:light-dark(#b3141f,#ffa09a)}
+.faces,.row{display:flex;flex-wrap:wrap;gap:8px}
+.faces button{padding:4px;display:grid;justify-items:center;font-size:13px;width:76px}
+.faces img{width:64px;height:70px;image-rendering:pixelated;border-radius:6px}
+[aria-pressed=true]{background:var(--pink);color:var(--onpink)}
+.row{margin-top:16px;align-items:center}
+#all{margin-top:28px}
+ol{list-style:none;margin:12px 0 0;padding:0;border:3px solid var(--line);border-radius:18px;overflow:hidden;background:var(--card)}
+li+li{border-top:2px solid var(--line)}
+li button{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(0,190px);gap:12px;width:100%;text-align:left;border:0;border-radius:0;background:none;font-weight:500;font-size:16px;line-height:1.4;padding:10px 16px}
+li button b{font-weight:800}li [aria-current=true]{background:var(--pick)}li small{font-size:14px;font-weight:700;color:var(--soft)}
+#state{font-weight:800}
+@media(max-width:640px){.top{grid-template-columns:minmax(0,1fr)}li button{grid-template-columns:24px minmax(0,1fr)}li small{grid-column:2}}
+</style></head><body><main>
+<header><div><h1>Dean's tours</h1><p>Press the buttons to play a tour, and change any line as you go.</p></div><div id="state" role="status">Loading</div></header>
+<div class="top">
+ <div class="dev"><canvas id="cv" width="240" height="320" role="img" aria-label="The device's screen"></canvas><p id="tip" aria-live="polite"></p>
+  <div class="keys" id="keys"></div></div>
+ <div><label for="tour" style="margin-top:0">Tour</label><select id="tour"></select><p id="when" style="margin:6px 0 12px"></p>
+  <div class="card"><h2 id="where"></h2>
+   <label for="say">What Dean says</label><textarea id="say" rows="3"></textarea><p class="fit" id="fit"></p>
+   <label for="do" id="dol">Pink button text</label><input type="text" id="do"><p class="fit" id="dofit"></p>
+   <label>Dean's face</label><div class="faces" id="faces"></div>
+   <label for="note">Note for Claude (optional)</label><input type="text" id="note" placeholder="Add a step after this one, move the highlight...">
+   <div class="row"><button id="prev">Back</button><button id="next">Next</button><button id="undo">Put back the original</button></div>
+  </div></div>
+</div>
+<section id="all"><header style="margin:0"><h2 id="allh"></h2><button id="copy">Copy all the text</button></header><ol id="list"></ol></section>
+</main>
+<script>{
+const $=i=>document.getElementById(i),K={turnleft:'Turn left',click:'Click',turnright:'Turn right',holdleft:'Hold + turn left',holdright:'Hold + turn right',a:'A',hold:'Hold knob',b:'B',skip:'Hold A (skip)'};
+const FACES=['excited','smile','talk','think'],INK='#281040',CREAM='#fff6e2',GOLD='#ffd046',PINK='#f05096';
+let D,F,T,ti=0,si=0,asking=false,askSel=0,edits={},db=null,ready=false,img={},timers={},busy={},tipT;
+const steps=()=>T[ti].steps,cur=()=>steps()[si],val=s=>({say:s.say,do:s.do,face:s.face,note:'',...edits[s.id]});
+const clean=t=>String(t).replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-').replace(/…/g,'...').replace(/[^\x20-\x7e]/g,'?');
+const wide=t=>[...t].reduce((n,c)=>n+F.w[c.charCodeAt(0)-32],0);
+function wrap(t,w){const out=[];let l='';for(const a of clean(t).split(/\s+/).filter(Boolean)){const n=l?l+' '+a:a;if(l&&wide(n)>w){out.push(l);l=a}else l=n}if(l)out.push(l);return out}
+const g=$('cv').getContext('2d');g.imageSmoothingEnabled=false;
+function text(t,x,y,c){g.fillStyle=c;for(const ch of clean(t)){const i=ch.charCodeAt(0)-32,w=F.w[i];for(let r=0;r<14;r++)for(let k=0;k<w;k++){const n=r*w+k;if(F.b[F.o[i]+(n>>3)]>>(7-(n&7))&1)g.fillRect(x+k,y+r,1,1)}x+=w}}
+function box(x,y,w,h,r,f,s){g.beginPath();g.roundRect(x,y,w,h,r);g.fillStyle=f;g.fill();if(s){g.strokeStyle=s;g.lineWidth=2;g.stroke()}}
+function pic(src){if(!img[src]){const i=img[src]=new Image;i.onload=draw;i.src=D.pics[src]}return img[src].complete&&img[src].naturalWidth?img[src]:null}
+function face(n,x,y){g.fillStyle=GOLD;g.fillRect(x-1,y-1,66,72);const f=pic('faces/'+n+'.png');if(f)g.drawImage(f,x,y)}
+function draw(){
+ if(!T)return;const s=cur(),v=val(s),sh=pic('shots/'+s.shot+'.png'),ask=asking||s.key==='ask';
+ g.fillStyle='#000';g.fillRect(0,0,240,320);if(sh)g.drawImage(sh,0,0);
+ g.fillStyle=s.spot||ask?'rgba(0,0,0,.62)':'rgba(0,0,0,.35)';g.fillRect(0,0,240,320);
+ if(s.spot&&!ask){const[a,b,c,d]=s.spot;if(sh)g.drawImage(sh,a,b,c-a,d-b,a,b,c-a,d-b);g.beginPath();g.roundRect(a-1.5,b-1.5,c-a+3,d-b+3,5);g.strokeStyle=GOLD;g.lineWidth=3;g.stroke()}
+ if(ask){const q=T.find(t=>t.id==='skip').steps[0],w=val(q),ls=wrap(w.say,122);box(15,85,210,152,8,CREAM,INK);face(w.face,24,94);ls.forEach((l,i)=>text(l,98,93+i*14,INK));
+  w.do.split('|').forEach((l,i)=>{box(24,172+i*28,192,22,6,i===askSel?GOLD:'#ecdcf0',INK);text(l,34,176+i*28,INK)});return}
+ const y=s.top?26:215;box(4,y+3,232,78,8,INK);box(4,y,232,78,8,CREAM,INK);face(v.face,9,y+4);
+ wrap(v.say,150).forEach((l,i)=>text(l,80,y+2+i*14,INK));
+ box(78,y+59,153,16,6,PINK);text(v.do,84,y+60,'#fff');
+}
+function fits(){const s=cur(),v=val(s),ask=s.key==='ask',n=wrap(v.say,ask?122:150).length,m=ask?5:4;
+ $('fit').textContent=n>m?`Too long: ${n} lines, and only ${m} fit. Trim a few words.`:`${n} of ${m} lines used`;$('fit').className='fit'+(n>m?' bad':'');
+ const d=v.do.split('|').some(x=>wide(clean(x))>(ask?172:140));$('dofit').textContent=d?'Too long for the button. Trim a word.':ask?'Two choices, with | between them':'';$('dofit').className='fit'+(d?' bad':'')}
+function list(){const o=$('list');o.replaceChildren(...steps().map((s,i)=>{const v=val(s),l=document.createElement('li'),b=document.createElement('button');b.append(...[['b',i+1],['span',v.say],['small',v.do.replace('|',' / ')]].map(([t,x])=>{const e=document.createElement(t);e.textContent=x;return e}));b.setAttribute('aria-current',i===si);b.onclick=()=>go(i);l.append(b);return l}))}
+function show(fill=true){const s=cur(),v=val(s);$('tour').value=ti;$('when').textContent=T[ti].when+'.';$('where').textContent=`Step ${si+1} of ${steps().length}`;$('allh').textContent=T[ti].name+': every line';
+ if(fill)for(const k of['say','do','note'])if($(k).value!==v[k])$(k).value=v[k];
+ $('dol').textContent=s.key==='ask'?'The two choices':'Pink button text';
+ for(const b of $('faces').children)b.setAttribute('aria-pressed',b.dataset.f===v.face);
+ for(const b of $('keys').children){const k=b.dataset.k;b.className=(b.dataset.w||'')+(!asking&&(k===s.key||s.key==='turn'&&k.startsWith('turn'))?' want':'')}
+ $('prev').disabled=!ti&&!si;fits();list();draw();try{localStorage.setItem('tour-at',s.id)}catch{}}
+function go(i){si=i;asking=false;tip('');show()}
+function tip(t){clearTimeout(tipT);$('tip').textContent=t;if(t)tipT=setTimeout(()=>$('tip').textContent='',3500)}
+function step(d){if(si+d>=0&&si+d<steps().length)return go(si+d);const t=ti+d;if(t<0||t>=T.length)return tip(d>0?"That's every tour!":'');ti=t;go(d>0?0:steps().length-1);if(d>0)tip('Next tour: '+T[ti].name)}
+function press(k){const s=cur(),q=asking||s.key==='ask';
+ if(q){if(k.startsWith('turn')){askSel=1-askSel;return draw()}if(k==='click'||k==='a'){const yes=k==='click'&&askSel;askSel=0;if(!asking)return tip(yes?'The tour would end here':'The tour would carry on');asking=false;if(yes){si=steps().length-1;show();return tip('Skipped: the tour ends here')}show();return tip('Back to the tour')}return tip('Turn to choose, then click')}
+ if(k==='skip'){asking=true;askSel=0;return show()}
+ if(k===s.key||s.key==='turn'&&k.startsWith('turn'))step(1);else tip('Dean waits for: '+val(s).do)}
+function status(t){$('state').textContent=t}
+function keep(){try{localStorage.setItem('tour-edits',JSON.stringify(edits))}catch{}}
+async function push(id){clearTimeout(timers[id]);delete timers[id];if(!db||!ready){status('Saved in this browser only');return}
+ if(busy[id]){busy[id]=2;return}busy[id]=1;status('Saving');
+ try{await db.doc('lines/'+id).set({...edits[id],id});const dr=drafts();delete dr[id];saveDrafts(dr);status('All changes saved')}catch(e){status('Not saved: check your connection');timers[id]=setTimeout(()=>push(id),8000)}
+ const again=busy[id]===2;delete busy[id];if(again)push(id)}
+function drafts(){try{return JSON.parse(localStorage.getItem('tour-drafts')||'{}')}catch{return{}}}
+function saveDrafts(d){try{localStorage.setItem('tour-drafts',JSON.stringify(d))}catch{}}
+function change(o){const s=cur();edits[s.id]={...val(s),...o};keep();const d=drafts();d[s.id]=edits[s.id];saveDrafts(d);status('Saving');clearTimeout(timers[s.id]);timers[s.id]=setTimeout(()=>push(s.id),700);show(false)}
+function flush(){for(const id in timers)push(id)}
+async function start(){
+ D=await(await fetch('data.json')).json();F=D.font;T=D.tours;
+ try{edits=JSON.parse(localStorage.getItem('tour-edits')||'{}');const at=localStorage.getItem('tour-at');T.forEach((t,i)=>t.steps.forEach((s,j)=>{if(s.id===at){ti=i;si=j}}))}catch{}
+ T.forEach((t,i)=>$('tour').add(new Option(t.name,i)));
+ $('tour').onchange=e=>{ti=+e.target.value;go(0)};
+ for(const[k,n]of Object.entries(K)){const b=document.createElement('button');b.textContent=n;b.dataset.k=k;if(k.startsWith('hold')&&k!=='hold')b.dataset.w='w3';if(k==='skip')b.dataset.w='w6';b.onclick=()=>press(k);$('keys').append(b)}
+ for(const f of FACES){const b=document.createElement('button'),i=new Image;i.src=D.pics['faces/'+f+'.png'];i.alt='';b.dataset.f=f;b.append(i,f);b.onclick=()=>{change({face:f});show(false)};$('faces').append(b)}
+ for(const k of['say','do','note'])$(k).oninput=e=>change({[k]:e.target.value});
+ $('cv').onclick=()=>{const k=cur().key;asking||k==='ask'?press('click'):step(1)};$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+ $('undo').onclick=()=>{const s=cur();change({say:s.say,do:s.do,face:s.face,note:''});show()};
+ $('copy').onclick=async()=>{const t=T.map(t=>'## '+t.name+'\n'+t.steps.map((s,i)=>{const v=val(s);return`${i+1}. ${v.say}\n   [${v.do}]${v.note?'\n   Note: '+v.note:''}`}).join('\n')).join('\n\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied'}catch{$('copy').textContent="Couldn't copy"}setTimeout(()=>$('copy').textContent='Copy all the text',2000)};
+ addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>document.hidden&&flush());
+ addEventListener('claude:export',e=>e.detail.setRows('#list',T.flatMap(t=>t.steps.map((s,i)=>{const v=val(s);return{Tour:t.name,Step:i+1,Dean:v.say,Button:v.do,Note:v.note}}))));
+ show();
+ const wait=setTimeout(()=>{if(!ready)status('Saving in this browser only for now')},10000);
+ db=await window.claude?.use?.('db');if(!db){clearTimeout(wait);status('Saving in this browser only');return}
+ db.collection('lines').limit(1000).onSnapshot(sn=>{
+  const mine=drafts(),got={};sn.docs.forEach(d=>got[d.id]=d.data());
+  if(sn.metadata?.fromCache&&!ready)return;
+  edits={...got,...mine};keep();clearTimeout(wait);
+  if(!ready){ready=true;status('All changes saved');for(const id in mine)push(id)}
+  const typing=['say','do','note'].includes(document.activeElement?.id);show(!typing)
+ },()=>status('Saving in this browser only for now'))}
+start().catch(()=>status("The tours didn't load. Reload the page."))
+}</script></body></html>
