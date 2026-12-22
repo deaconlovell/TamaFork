@@ -55,7 +55,7 @@ void app_block_sleep(bool on);  // the focus timer keeps the screen on
 // Development switch: 1 = never sleep on its own, and "Screen off" only turns the backlight off
 // (the chip stays awake, so USB flashing and the serial monitor always work). Set 0 for real use.
 #ifndef TAMA_NO_SLEEP
-#define TAMA_NO_SLEEP 1
+#define TAMA_NO_SLEEP 0
 #endif
 
 Screen *app_top();

@@ -15,6 +15,7 @@
 #include "library.h"
 #include "sound.h"
 #include "tour.h"
+#include "batlog.h"
 
 static InputDecoder input;
 static Screen *stack[8];
@@ -295,6 +296,7 @@ void app_setup() {
   netBegin();
   musicSyncBegin();
   tourBegin();
+  batLogBegin();
   zoomLevels[0] = scrFloorPlan;
   zoomLevels[1] = scrHome;
   zoomLevels[2] = scrCycle;
@@ -328,6 +330,7 @@ void app_loop() {
 
   if (asleep) {
     readClock(t);  // the day, habits and the pet's bedtime timer go on with the screen off
+    batLogTick(now, timeOk, false);
     if (netDue(now, timeOk, t)) {   // the internet's clock and weather, while nobody's looking (spec 20)
       bool clockSet = false;
       netSync(now, timeOk, clockSet);
@@ -350,6 +353,7 @@ void app_loop() {
 
   readClock(t);
   readBattery(t);
+  batLogTick(now, timeOk, true);
 
   if (wakeGuard) {
     // Drop everything until all buttons have been let go for a moment.

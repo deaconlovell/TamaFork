@@ -402,3 +402,12 @@ reading page itself stays as it was.
 - The lines are in `tools/tour/make_tours.py` (it checks they fit and writes `tour_data.h`); each step's control and condition is in
   `tour.cpp`; the portraits come from `tools/art/guide/make_guide.py`.
 - Found on the way: the jukebox remembered a card's place even when its list had become shorter, and could open nothing. Fixed.
+
+137. **Ready for everyday use: sleep is on** (Ber: the last step). `TAMA_NO_SLEEP` is 0.
+- Dark for a moment, the board goes into light sleep, waking each minute for the clock, habits and the nightly syncs, and at once for
+  any control. The display panel now sleeps with it (it drew power even with the backlight off); it takes 0.12 s to come back.
+- Plugged into a computer only the screen goes off, so it can always be reached (Ber: for debugging). The chip's USB doesn't pick
+  up by itself after a real sleep, so waking reconnects it; plugged in while asleep, it notices within 5 minutes, usually one. A wall charger isn't seen as charging: it sleeps as usual.
+- **The battery's diary** (`batlog.cpp`): a line an hour, and one when plugged in, unplugged or started up, five days' worth, in the
+  board's flash. Serial `batlog` prints it, `batlog clear` empties it. It isn't shown on the device.
+- Serial `nap N` really sleeps for N seconds even on USB, and reports, to check sleep from afar.

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string>
 #include "tour.h"
+#include "batlog.h"
 #include "app.h"
 #include "emu_hal.h"
 #include "input.h"
@@ -5277,6 +5278,39 @@ static void testFreshStart() {
   fs::remove_all("fresh_card", ec);
 }
 
+// ---------------------------------------------------------------- the battery's diary (decision 137)
+static void testBatLog() {
+  int pct = emu.batteryPct;
+  bool chg = emu.charging;
+  batLogClear();
+  hal_data_write("/batlog.bin", "x", 1);
+  emu.charging = true; emu.batteryPct = 90;
+  batLogBegin();
+  DateTime t = {2026, 12, 22, 22, 5, 0};
+  auto at = [&](int h, int mi) { t.h = (int8_t)h; t.mi = (int8_t)mi; };
+  batLogTick(t, false, true);                    // no clock yet: nothing
+  CHECK(batLogCount() == 0);
+  batLogTick(t, true, true);
+  CHECK(batLogCount() == 1 && batLogAt(0).flags == (BAT_USB | BAT_BOOT) && batLogAt(0).pct == 90);
+  at(22, 7); emu.charging = false;
+  emu.manualMs += 5000; batLogTick(t, true, true);    // unplugged
+  CHECK(batLogCount() == 2 && batLogAt(1).flags == 0 && batLogAt(1).awakeS == 5);
+  emu.manualMs += 8000; batLogTick(t, true, false);   // the screen goes off, and is looked at once
+  at(22, 10); emu.manualMs += 60000; batLogTick(t, true, false);
+  batLogTick(t, true, true); emu.manualMs += 3000; batLogTick(t, true, false);
+  CHECK(batLogCount() == 2);
+  at(23, 0); emu.batteryPct = 88; batLogTick(t, true, false);
+  CHECK(batLogCount() == 3 && batLogAt(2).pct == 88 && batLogAt(2).awakeS == 11 && batLogAt(2).wakes == 1);
+  batLogBegin();                                 // it's all there after a restart, which is noted
+  CHECK(batLogCount() == 3);
+  batLogTick(t, true, true);
+  CHECK(batLogCount() == 4 && batLogAt(3).flags == BAT_BOOT);
+  for (int i = 0; i < 200; i++) { at(i % 24, 0); batLogTick(t, true, false); }
+  CHECK(batLogCount() == 120);
+  batLogPrint();
+  emu.batteryPct = pct; emu.charging = chg;
+}
+
 // ---------------------------------------------------------------- Dean's tours (decision 136)
 // waits for that step to be on the screen, takes its picture, and checks a wrong input does nothing
 static bool tourAt(int id, int k) {
@@ -5669,6 +5703,7 @@ int main(int argc, char **argv) {
   testFreshStart();
   testTextBox();
   testCheckinImport();
+  testBatLog();
   testTours();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);

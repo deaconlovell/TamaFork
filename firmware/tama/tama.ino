@@ -10,6 +10,9 @@
 #include "pet.h"
 #include "habits.h"
 #include "checkin_ui.h"
+#include "batlog.h"
+void hw_nap(uint32_t seconds);
+void hw_nap_last();
 #include "games.h"
 #include "wallet.h"
 #include "screens.h"
@@ -31,6 +34,8 @@ static void help() {
       "  zs+ | zs- | zend                       a click of hold + turn, and letting go\n"
       "  time YYYY-MM-DD HH:MM:SS                set the clock\n"
       "  sleep                                   screen off now\n"
+      "  nap N                                   really sleep N seconds, even on USB, and report\n"
+      "  batlog | batlog clear                   the battery's diary, an hour a line\n"
       "  pet | pet day N | pet new | name X      the pet\n"
       "  mood NAME | mood none                   happy sad angry anxious calm excited tired bored\n"
       "                                          grateful stressed loved meh\n"
@@ -181,6 +186,10 @@ static void handle(String s) {
     app_dirty();
   } else if (s == "help") help();
   else if (s == "sleep") app_sleep_now();
+  else if (s == "batlog") batLogPrint();
+  else if (s == "batlog clear") { batLogClear(); Serial.println("[bat] cleared"); }
+  else if (s == "nap") hw_nap_last();
+  else if (s.startsWith("nap ")) { app_sleep_now(); hw_nap((uint32_t)constrain(s.substring(4).toInt(), 1, 120)); }
   else if (s == "state") {
     char tm[24] = "not set";
     if (app_time_ok()) dtFormatTime(app_now(), true, tm, sizeof tm, true);

@@ -351,6 +351,9 @@ Debounce in software (around 5 ms for buttons; the encoder uses a quadrature sta
   Music playback also prevents light sleep that would interrupt audio (the screen may still turn off).
   **[TBD]** whether audio keeps playing with the screen off. Suggested: yes.
 
+- **Built (decision 137):** light sleep with the display panel asleep too, a 60 s timer and every control as wake sources; only the
+  screen goes off while plugged into a computer (Ber: so it can be debugged). The battery's hourly diary: serial `batlog`.
+
 ### 6.4 Bedroom sleep (user-initiated)
 - Bedroom → Put to sleep → duration picker (15-minute steps, 15 min to 12 h, default = last used, or 8 h
   the first time) → click to confirm → about 1 s animation of the pet going to bed → fade to black → sleep.

@@ -70,9 +70,8 @@ In the reader (docs/ereader.md §6.1) A and B turn pages, click opens its menu, 
   local (the emulator's `sdcard/`, gitignored): never commit them.
 - Ber often works remotely, away from the board. To see its real screen: `python3 tools/remote/screen.py --port COM3 [cw click ...]`
   (from MSYS2) saves a PNG, optionally after pretend button presses; opening the port restarts the board. Its serial
-  `help` lists commands (`books`, `browse`, `read ID`, `booksync`, `msync`, `state`, ...). Firmware has sleep off for
-  development (`TAMA_NO_SLEEP` in app.h): turning it back on is the **last** step of development (Ber), with the
-  battery-life and nightly-sync checks.
+  `help` lists commands (`books`, `browse`, `read ID`, `booksync`, `msync`, `state`, ...). Sleep is on (decision 137): on a
+  computer's USB only the screen goes dark; `nap N` tests real sleep, `batlog` prints the battery's hourly diary.
 - Internal RAM is tight (~120 KB free): big buffers go in PSRAM (malloc'd, not static), or the board crash-loops on boot
   (decision 121). Tests must pin the clock (`emu.rtcFixed`): a test on the PC's real date broke when the test pet grew up.
 - Dean's tours (decision 136): lines in `tools/tour/make_tours.py` (writes `tour_data.h`), what each step waits for in `tour.cpp`.

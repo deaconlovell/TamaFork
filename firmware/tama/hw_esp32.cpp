@@ -18,6 +18,8 @@
 #include "freertos/idf_additions.h"
 #include "driver/gpio.h"
 #include "soc/gpio_reg.h"
+#include "soc/usb_serial_jtag_struct.h"
+#include "esp_system.h"
 #include "hal.h"
 
 // The screen's SPI clock. 80 MHz roughly halves the time to send a frame; 40 MHz is the safe fallback.
@@ -81,7 +83,14 @@ void hal_present() {
     memcpy(shown + y0 * SCREEN_W, fb + y0 * SCREEN_W, ROW * (y1 - y0));
   }
 }
-void hal_backlight(uint8_t level) { ledcWrite(PIN_LCD_BL, level * 1023 / 255); }
+// The panel itself sleeps too once the board does (its picture memory stays): it uses several mA even when dark.
+static bool panelOff = false;
+static uint32_t darkAt = 0;
+void hal_backlight(uint8_t level) {
+  if (level && panelOff) { panel->displayOn(); panelOff = false; }   // (120 ms to come back)
+  if (!level) darkAt = millis();
+  ledcWrite(PIN_LCD_BL, level * 1023 / 255);
+}
 uint32_t hal_millis() { return millis(); }
 uint32_t hal_random(uint32_t n) { return n ? esp_random() % n : 0; }  // hardware random numbers
 
@@ -455,12 +464,17 @@ bool sdSerialCommand(const String &line) {
 }
 
 // ---------------------------------------------------------------- sleep
-bool hal_idle_sleep() {
-  // Plugged into a computer: stay awake (screen still off) so USB keeps working
-  // and the board can be flashed without waking it first.
-  if (Serial.isPlugged()) { delay(20); return false; }
+// The chip's USB doesn't pick up again after a real sleep: let go of the line for a moment, as if unplugged,
+// so the computer finds it afresh.
+static void usbAgain() {
+  USB_SERIAL_JTAG.conf0.dp_pullup = 0;
+  USB_SERIAL_JTAG.conf0.pad_pull_override = 1;
+  delay(20);
+  Serial.begin(115200);   // (puts the line's pull-up back)
+}
 
-  // The screen is dark already. Wake on any button, any turn of the knob, or after 60 s.
+static bool lightSleep(uint32_t seconds) {
+  // The screen is dark already. Wake on any button, any turn of the knob, or after a while.
   const gpio_num_t buttons[] = {(gpio_num_t)PIN_BTN_A, (gpio_num_t)PIN_BTN_B, (gpio_num_t)PIN_ENC_SW};
   const gpio_num_t knob[] = {(gpio_num_t)PIN_ENC_A, (gpio_num_t)PIN_ENC_B};
   detachInterrupt(PIN_ENC_A);
@@ -474,7 +488,10 @@ bool hal_idle_sleep() {
     gpio_wakeup_enable(p, gpio_get_level(p) ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);
   }
   esp_sleep_enable_gpio_wakeup();
-  esp_sleep_enable_timer_wakeup(60ULL * 1000000ULL);
+  esp_sleep_enable_timer_wakeup(seconds * 1000000ULL);
+  // these keep their level: the backlight dark, the screen and the card off the bus
+  for (int p : {PIN_LCD_BL, PIN_LCD_CS, PIN_SD_CS}) gpio_sleep_sel_dis((gpio_num_t)p);
+  if (!panelOff) { panel->displayOff(); panelOff = true; }
   Serial.flush();
 
   esp_light_sleep_start();  // ---- stops here until something happens ----
@@ -484,7 +501,53 @@ bool hal_idle_sleep() {
   for (gpio_num_t p : knob) gpio_wakeup_disable(p);
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
   encAttach();
+  if (cause == ESP_SLEEP_WAKEUP_GPIO) usbAgain();
   return cause == ESP_SLEEP_WAKEUP_GPIO;
+}
+
+bool hal_idle_sleep() {
+  // Plugged into a computer: stay awake (screen still off) so USB keeps working
+  // and the board can be flashed without waking it first.
+  if (Serial.isPlugged()) { delay(20); return false; }
+  if (audioWanted && millis() - darkAt < 6000) { delay(5); return false; }   // let the sound fade and switch off
+  bool input = lightSleep(60);
+  // Plugged in while asleep? USB can't tell by itself, so on the minute's wake-up ask the computer to look again,
+  // and stay awake if one answers. Half a second each time costs battery: only when the voltage has jumped (it's
+  // being charged), or every fifth minute.
+  static int lastMv = 0, quiet = 0;
+  int mv = hal_battery_mv();
+  bool jumped = lastMv && mv > lastMv + 25;
+  lastMv = mv;
+  if (!input && (jumped || ++quiet >= 5)) {
+    quiet = 0;
+    usbAgain();
+    for (int i = 0; i < 50 && !Serial.isPlugged() && !hal_buttons(); i++) delay(10);
+    if (Serial.isPlugged()) Serial.println("[sleep] a computer is there: only the screen stays off");
+  }
+  return input;
+}
+
+// The serial command `nap N`: really sleep, though plugged in, and say how it went. (USB drops out meanwhile.)
+void hw_nap(uint32_t seconds) {
+  uint32_t t0 = millis();
+  DateTime a = {}, b = {};
+  hal_rtc_read(a);
+  bool input = lightSleep(seconds);
+  hal_rtc_read(b);
+  uint32_t slept = millis() - t0;
+  char t[180] = {};
+  snprintf(t, sizeof t, "slept %u ms, %u s by the clock chip, woken by %s; internal RAM %u free, card %s", (unsigned)slept,
+           (unsigned)(dtSecs(b) - dtSecs(a)), input ? "a control" : "the timer",
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), SD.exists("/animals") ? "ok" : "NOT READABLE");
+  prefs.putBytes("nap", t, sizeof t);   // kept, in case USB doesn't come back: `nap` says it again
+  if (!input) usbAgain();
+  delay(4000);   // (the computer takes a moment to find it)
+  Serial.printf("[nap] %s\n", t);
+}
+void hw_nap_last() {
+  char t[180] = {};
+  if (prefs.getBytesLength("nap") == sizeof t) prefs.getBytes("nap", t, sizeof t);
+  Serial.printf("[nap] last: %s\n", t[0] ? t : "none");
 }
 
 // ---------------------------------------------------------------- Wi-Fi (spec 20.1: on only while syncing)
@@ -655,6 +718,7 @@ void hal_begin() {
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 1500) delay(10);
   Serial.println("\n=== Ber's ESP32 Tama: core ===");
+  Serial.printf("[start] reason %d (1 power on, 3 restart, 4 crash, 5-7 watchdog, 9 power dipped, 11 USB)\n", (int)esp_reset_reason());
 
   for (int p : {PIN_ENC_A, PIN_ENC_B, PIN_ENC_SW, PIN_BTN_A, PIN_BTN_B}) pinMode(p, INPUT_PULLUP);
   encAttach();
