@@ -211,7 +211,8 @@ offset is the next page's start. Previous page is the hard part. Suggested appro
 - In dictionary / highlighter mode, picture pages are skipped over by the word cursor.
 
 ### 6.3 Reader menu (click)
-A list over the page (rotate to move, click to choose, A = close the menu):
+**[Look: decision 135]** Chunky rows with an icon each, on a purple panel with a pink sign, six at a time; the setting is on
+the right. A list over the page (rotate to move, click to choose, A = close the menu):
 
 | Item | What it does |
 |---|---|
@@ -295,6 +296,9 @@ the About screen). Layout:
 
 ## 7. Library → Books screens
 
+**[Look: decision 135]** These screens are the "night library": the books stand on shelves as covers, and a card below says
+what the chosen one is. What the controls do is unchanged; the lists drawn below are the original plan.
+
 Library main menu: Focus Timer / **Books** / Music. Books opens **My Books**:
 
 ```
@@ -307,7 +311,8 @@ MY BOOKS            2 / 3
 - Long click on a book = **Return** (same flow as in §7.2).
 
 ### 7.1 Browse (the catalog)
-- Rows of 60×90 thumbnail + title, author, `~N h` (words ÷ 250 wpm ÷ 60) (kept, Ber, decision 127). Three rows per
+- **[CHANGED: decision 135]** Two shelves of three 60×90 covers; Search is the magnifier at the top left (one turn before the
+  first book), Refresh catalog the last tile. Books on the Tama have a green "On Tama" ribbon. Was: rows of 60×90 thumbnail + title, author, `~N h` (words ÷ 250 wpm ÷ 60) (kept, Ber, decision 127). Three rows per
   screen. Books already on the Tama show a ✓.
 - Rotate = scroll (accelerate on fast turns). **B = sort** (Title / Author / Newest) in this screen. **Long click =
   letter jump** (rotate through A–Z, click to jump). Optional **Search** row at the top using the character picker

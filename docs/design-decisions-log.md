@@ -378,3 +378,13 @@ Tama's cycle learning can start from.
 133), so Attic → Settings → Fresh start leaves the whole `/checkin` folder in the board's flash alone: every day, its answers,
 and so everything the cycle learning knows. The Bestiary and the rest still go. The reminder time and the fertile-window switch
 are settings, and go back to as-new. Sociable's tile now has the two cats; Impulsive keeps the red button (Ber's picks).
+
+135. **The book screens are a night library** (Ber: they were "sterile, bland and boring"; picked from three looks). Only the
+reading page itself stays as it was.
+- My Books: the books stand on a shelf in a purple and pink arch, the chosen one large in a gold frame, with its title, author
+  and progress on a card. Borrow a book is the last tile. The Library: two shelves of three covers, search top left, the order top right.
+- Book details, borrowing, returning, trading, questions, messages and The End have the same signs, cards and buttons. The menus
+  inside a book are rows with coloured icons, over the page so changes to the font or colours still show above them.
+- With a dark reading theme (Night, Low light, or a custom dark page) all of it goes dark too: no bright screen at night.
+- Titles are in the device's pixel font, which has no accents (é shows as e, as in the jukebox). The reading page keeps them.
+- `bookui.h` has the pieces; the backdrop and icons are made by `tools/art/books/make_books.py`.

@@ -2769,6 +2769,14 @@ static void testMyBooks() {
   CHECK(app_top() == scrMyBooks && myBooksCount() == 2);
   CHECK(myBooksPercent(0) == -1 && myBooksPercent(1) == -1);
   shot("mybooks-new");
+  // the look with the dark reading colours (decision 135)
+  for (int th : {THEME_NIGHT, THEME_LOW}) {
+    readerPrefs.theme = th;
+    app_inject(EV_B); run(20); shot(th == THEME_NIGHT ? "mybooks-night" : "mybooks-low");
+  }
+  readerPrefs.theme = THEME_DAY;
+  turn(2); run(200); shot("mybooks-borrow-tile");
+  turn(-2); run(200);
   // read the second a little: it comes first after
   turn(1);
   app_inject(EV_CLICK); run(50);
@@ -2879,6 +2887,9 @@ static void testBrowse() {
   slowTurn(1);
   CHECK(browseSelected() == 0);
   shot("browse");
+  readerPrefs.theme = THEME_NIGHT; turn(1); run(700); turn(-1); run(50); shot("browse-night");
+  readerPrefs.theme = THEME_DAY; turn(1); run(700); turn(-1); run(700);
+  CHECK(browseSelected() == 0);
   // sorting
   press(BTN_B);
   CHECK(browseOrder() == CAT_AUTHOR && !strcmp(browseShownId(0), "c0ffee000005"));

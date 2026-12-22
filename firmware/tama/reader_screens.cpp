@@ -17,6 +17,7 @@
 #include "notes.h"
 #include "dict.h"
 #include "readerui.h"
+#include "bookui.h"
 #include "reader.h"
 #include "screens.h"
 #include "tfn.h"
@@ -507,7 +508,7 @@ class ReaderScreen : public Screen {
       g.print(fonts.ok() ? "This book couldn't be opened." : "No reader fonts on the card.");
       return;
     }
-    if (ending) { drawEnd(g, t); return; }
+    if (ending) { drawEnd(g); return; }
     if (page.picture >= 0) {
       g.fillScreen(t.pictureBg);
       if (!drawPicture(g)) {
@@ -517,7 +518,7 @@ class ReaderScreen : public Screen {
         g.print("(a picture)");
       }
     } else {
-      if (mode == ENTRY) { drawEntry(g, t); if (msgUntil) drawMsg(g, t); return; }
+      if (mode == ENTRY) { drawEntry(g, t); if (msgUntil) bkToast(g, 40, msg); return; }
       g.fillScreen(t.bg);
       drawHighlights(g, t);
       drawRuler(g, t);
@@ -527,14 +528,14 @@ class ReaderScreen : public Screen {
       if (notes.markOn(page.start, page.end) >= 0) drawRibbon(g, t);
     }
     switch (mode) {
-      case MENU: case LIST: drawList(g, t); break;
-      case PERCENT: drawPercent(g, t); break;
-      case COLOUR: drawColour(g, t); break;
-      case INFO: drawInfo(g, t); break;
-      case CONFIRM: if (confirmFrom == LIST) drawList(g, t); drawConfirm(g, t); break;
+      case MENU: case LIST: drawList(g); break;
+      case PERCENT: drawPercent(g); break;
+      case COLOUR: drawColour(g); break;
+      case INFO: drawInfo(g); break;
+      case CONFIRM: if (confirmFrom == LIST) drawList(g); drawConfirm(g); break;
       default: break;
     }
-    if (msgUntil) drawMsg(g, t);
+    if (msgUntil) bkToast(g, 40, msg);
   }
 
   // for tests
@@ -706,7 +707,7 @@ class ReaderScreen : public Screen {
     if (e != EV_CLICK) return true;
     switch (sel) {
       case M_DICT:
-        if (!dict.ok() && !dict.open()) { say("The dictionary isn't on the card yet.\nIt comes with the next sync."); break; }
+        if (!dict.ok() && !dict.open()) { say("The dictionary isn't here yet.\nIt comes with the next sync."); break; }
         startPick(P_DICT);
         break;
       case M_HIGHLIGHT: startPick(P_HL_START); break;
@@ -784,7 +785,7 @@ class ReaderScreen : public Screen {
           if (mark) {
             const Bookmark &k = notes.marks[m];
             cleanAnchor(k.anchor, words, sizeof words);
-            snprintf(b, sizeof b, "Ch %d \xC2\xB7 %u%% \xC2\xB7 %s", book.chapterAt(k.pos) + 1,
+            snprintf(b, sizeof b, "Ch %d, %u%%: %s", book.chapterAt(k.pos) + 1,
                      (unsigned)((uint64_t)k.pos * 100 / (book.textLen ? book.textLen : 1)), words);
             listRef.push_back(m++);
           } else {
@@ -838,7 +839,7 @@ class ReaderScreen : public Screen {
     snprintf(b, sizeof b, "Side margins: %d px", l.margin); items.push_back(b);
     snprintf(b, sizeof b, "Line spacing: %d.%d", l.spacing10 / 10, l.spacing10 % 10); items.push_back(b);
     items.push_back(l.indent ? "Indent paragraphs: on" : "Indent paragraphs: off");
-    items.push_back(l.paraSpace ? "Space between paragraphs: on" : "Space between paragraphs: off");
+    items.push_back(l.paraSpace ? "Paragraph gaps: on" : "Paragraph gaps: off");
     count = items.size();
   }
   static void cleanAnchor(const char *a, char *out, size_t n) {   // the anchor as plain words
@@ -1203,145 +1204,156 @@ class ReaderScreen : public Screen {
     }
   }
 
-  // A panel on the lower part of the screen, so the page above shows the changes as they're made
-  void panel(Canvas &g, const ReaderTheme &t, int y0) {
-    uint16_t bg = rgb565Mix(t.bg, t.text, 1);
-    g.fillRoundRect(4, y0, SCREEN_W - 8, SCREEN_H - y0 - 4, 8, bg);
-    g.drawRoundRect(4, y0, SCREEN_W - 8, SCREEN_H - y0 - 4, 8, rgb565Mix(t.bg, t.text, 5));
-  }
   // too long: cut with an ellipsis, or sliding when live (decision 132)
   void text(Canvas &g, int x, int y, const char *s, uint16_t c, int maxW = SCREEN_W, bool live = false) {
     if (live) uiTextLive(g, ui(), x, y, s, c, maxW); else uiText(g, ui(), x, y, s, c, maxW);
   }
 
-  void drawList(Canvas &g, const ReaderTheme &t) {
-    const Tfn &f = ui();
-    int row = f.line + 6, rows = count < 8 ? (count < 3 ? 3 : count) : 8;
-    int y0 = SCREEN_H - 4 - (rows + 1) * row - 10;
-    panel(g, t, y0);
-    const char *head = mode == MENU ? book.title : title;
-    text(g, 14, y0 + 6 + f.ascent, head, rgb565Mix(t.bg, t.text, 9), SCREEN_W - 14);
+  // Panels sit on the lower part of the screen, so the page above shows the changes as they're made (bookui.h)
+  static int menuIcon(int i) {
+    static const int8_t I[] = {BI_DICT, BI_PEN, BI_RIBBON, BI_RULER, BI_MARKS, BI_CHAPTERS, BI_PERCENT, BI_FONT, BI_SIZE,
+                               BI_LAYOUT, BI_COLOURS, BI_PICTURE, BI_FOCUS, BI_INFO, BI_CLOSE};
+    return i < (int)sizeof I ? I[i] : BI_NONE;
+  }
+  void drawList(Canvas &g) {
+    int rows = count < BK_ROWS ? count : BK_ROWS;
+    int y0 = bkPanel(g, mode == MENU ? book.title : title, rows * BK_ROW + 1);
     if (sel < top) top = sel;
     if (sel >= top + rows) top = sel - rows + 1;
-    for (int i = 0; i < rows && top + i < count; i++) {
-      int y = y0 + 8 + row * (i + 1);
-      bool on = top + i == sel;
-      if (on) {
-        g.fillRect(8, y, SCREEN_W - 16, row, t.ruler);
-        g.fillRect(8, y, 3, row, t.cursor);
+    bool menu = mode == MENU;
+    for (int r = 0; r < rows && top + r < count; r++) {
+      int i = top + r;
+      BkRow row;
+      char label[96], num[8];
+      const char *value = nullptr;
+      snprintf(label, sizeof label, "%s", items[i].c_str());
+      if (menu || kind == L_LAYOUT) {   // "Font: Literata": the setting on the right
+        if (char *c = strstr(label, ": ")) { *c = 0; value = c + 2; }
       }
-      bool current = (kind == L_COLOURS && mode == LIST && top + i == (readerPrefs.theme == THEME_CUSTOM ? THEME_PRESETS : readerPrefs.theme));
-      if (mode == LIST && kind == L_CUSTOM) {
-        g.fillRect(SCREEN_W - 34, y + 3, 18, row - 6, readerPrefs.custom[top + i]);
-        g.drawRect(SCREEN_W - 34, y + 3, 18, row - 6, t.text);
+      if (menu) row.icon = menuIcon(i);
+      else switch (kind) {
+        case L_CHAPTERS:
+          snprintf(num, sizeof num, "%d", i + 1);
+          row.hasChip = true; row.chip = num; row.chipFill = bkIconColour(i % 13);
+          row.check = i == book.chapterAt(page.start);
+          break;
+        case L_MARKS: row.icon = listRef[i] >= 0 ? BI_RIBBON : BI_PEN; break;
+        case L_FONT: row.icon = BI_FONT; row.check = faces[i] == readerPrefs.face; break;
+        case L_SIZE: row.icon = BI_SIZE; row.check = sizes[i] == fonts.px; break;
+        case L_LAYOUT: row.icon = i == 0 ? BI_LAYOUT : i == 1 ? BI_SIZE : BI_CHAPTERS; break;
+        case L_COLOURS: {   // a little page in the theme's colours
+          bool own = i == THEME_PRESETS && readerPrefs.customSet;
+          if (i < THEME_PRESETS || own) {
+            row.hasChip = true; row.chip = "A";
+            row.chipFill = own ? readerPrefs.custom[1] : READER_THEMES[i].bg;
+            row.chipText = own ? readerPrefs.custom[0] : READER_THEMES[i].text;
+          } else row.icon = i == THEME_PRESETS ? BI_COLOURS : BI_PEN;
+          row.check = i == (readerPrefs.theme == THEME_CUSTOM ? THEME_PRESETS : readerPrefs.theme);
+          break;
+        }
+        case L_CUSTOM: row.hasChip = true; row.chip = ""; row.chipFill = readerPrefs.custom[i]; break;
       }
-      text(g, 16, y + 3 + f.ascent, items[top + i].c_str(), t.text, SCREEN_W - (kind == L_CUSTOM ? 40 : current ? 30 : 14), on);
-      if (current) text(g, SCREEN_W - 26, y + 3 + f.ascent, "\xE2\x80\xA2", t.cursor);   // a dot by the one in use
+      bkRow(g, y0 + r * BK_ROW, i == sel, label, value, row);
     }
-    if (count > rows) {   // where in the list
-      int h = rows * row, bar = h * rows / count, by = y0 + 8 + row + (h - bar) * top / (count - rows);
-      g.fillRect(SCREEN_W - 9, by, 2, bar, rgb565Mix(t.bg, t.text, 6));
-    }
+    bkScroll(g, SCREEN_W - 13, y0, rows * BK_ROW - 2, top, rows, count);
+    if (!menu && kind == L_MARKS) drawKeys(g, "turn", "pick", "click", "go", "hold", "delete", "A", "back");
+    else if (!menu && kind == L_CHAPTERS) drawKeys(g, "turn", "pick", "click", "go", "A", "back");
+    else drawKeys(g, "turn", "pick", "click", "choose", "A", "back");
   }
 
-  void drawConfirm(Canvas &g, const ReaderTheme &t) {
-    const Tfn &f = ui();
-    int y = 120;
-    g.fillRoundRect(20, y, SCREEN_W - 40, f.line * 2 + 24, 8, t.text);
-    text(g, 32, y + 8 + f.ascent, confirmFrom == READ ? "Remove this highlight?" : confirmIx >= 0 ? "Delete this bookmark?" : "Delete this highlight?", t.bg);
-    text(g, 32, y + 14 + f.line + f.ascent, "click = yes   A = no", rgb565Mix(t.text, t.bg, 11));
+  void drawConfirm(Canvas &g) {
+    bkAsk(g, confirmFrom == READ ? "Remove this highlight?" : confirmIx >= 0 ? "Delete this bookmark?" : "Delete this highlight?", "yes", "no");
   }
 
-  void drawPercent(Canvas &g, const ReaderTheme &t) {
-    const Tfn &f = ui(), &big = fonts.style(TFN_B);
-    int y0 = SCREEN_H - 110;
-    panel(g, t, y0);
-    text(g, 14, y0 + 8 + f.ascent, "Go to", rgb565Mix(t.bg, t.text, 9));
+  void drawPercent(Canvas &g) {
+    const BookSkin &k = bookSkin();
+    int y0 = bkPanel(g, "Go to", 76);
+    bkCard(g, 13, y0, SCREEN_W - 27, 72, k.card);
     char b[16];
     snprintf(b, sizeof b, "%d%%", percent);
-    tfnDraw(g, big, (SCREEN_W * 16 - big.width16(b, strlen(b))) / 2, y0 + 50, b, strlen(b), t.text);
-    int x0 = 20, w = SCREEN_W - 40, y = y0 + 64;
-    g.fillRect(x0, y, w, 6, t.ruler);
-    g.fillRect(x0, y, w * percent / 100, 6, t.cursor);
-    text(g, 14, SCREEN_H - 12, "turn, then click", rgb565Mix(t.bg, t.text, 7));
+    textAt(g, (SCREEN_W - textW(b, 2)) / 2, y0 + 12, 2, k.text, b);
+    int x0 = 24, w = SCREEN_W - 48, x = x0 + 4 + (w - 8) * percent / 100;
+    bkBar(g, x0, y0 + 37, w, percent);
+    g.fillCircle(x, y0 + 41, 7, k.ink);
+    g.fillCircle(x, y0 + 41, 5, k.sel);
+    uint32_t at = percent >= 100 ? book.textLen - 1 : (uint32_t)((uint64_t)book.textLen * percent / 100);
+    const TbkChapter &c = book.chapter(book.chapterAt(at));
+    char ch[96];
+    if (c.title[0]) snprintf(ch, sizeof ch, "%s", c.title); else snprintf(ch, sizeof ch, "Chapter %d", book.chapterAt(at) + 1);
+    bkText(g, 22, y0 + 56, SCREEN_W - 45, k.dim, ch, true, TA_CENTRE);
+    drawKeys(g, "turn", "move", "click", "go", "A", "back");
   }
 
-  void drawInfo(Canvas &g, const ReaderTheme &t) {
-    const Tfn &f = ui();
-    int y0 = SCREEN_H - 150;
-    panel(g, t, y0);
+  void drawInfo(Canvas &g) {
+    const BookSkin &k = bookSkin();
+    int y = bkPanel(g, "Book info", 122);
+    bkCard(g, 13, y, SCREEN_W - 27, 118, k.card);
     char b[128];
-    int y = y0 + 8 + f.ascent, step = f.line + 4;
-    text(g, 14, y, book.title, t.text, SCREEN_W - 12, true); y += step;
-    text(g, 14, y, book.author, rgb565Mix(t.bg, t.text, 10), SCREEN_W - 12, true); y += step + 4;
+    bkText(g, 24, y + 11, SCREEN_W - 48, k.text, book.title, true, TA_CENTRE);
+    bkText(g, 24, y + 26, SCREEN_W - 48, k.dim, book.author, true, TA_CENTRE);
     unsigned mins = (book.words + 125) / 250;   // at 250 words a minute
-    if (mins < 60) snprintf(b, sizeof b, "%u words \xC2\xB7 about %u min", (unsigned)book.words, mins ? mins : 1);
-    else snprintf(b, sizeof b, "%u words \xC2\xB7 about %u h", (unsigned)book.words, (mins + 30) / 60);
-    text(g, 14, y, b, t.text); y += step;
-    snprintf(b, sizeof b, "%u%% read \xC2\xB7 chapter %d of %d", (unsigned)((uint64_t)page.start * 100 / book.textLen),
-             book.chapterAt(page.start) + 1, book.chapters());
-    text(g, 14, y, b, t.text); y += step;
-    snprintf(b, sizeof b, "%d bookmarks \xC2\xB7 %d highlights", (int)notes.marks.size(), (int)notes.highlights.size());
-    text(g, 14, y, b, t.text);
+    auto line = [&](int i, int icon, const char *s) {
+      bkChip(g, 24, y + 42 + i * 24, bkIconColour(icon), icon);
+      bkText(g, 50, y + 48 + i * 24, SCREEN_W - 74, k.text, s, true);
+    };
+    if (mins < 60) snprintf(b, sizeof b, "%u min, %u words", mins ? mins : 1, (unsigned)book.words);
+    else snprintf(b, sizeof b, "%u h, %u words", (mins + 30) / 60, (unsigned)book.words);
+    line(0, BI_CLOCK, b);
+    snprintf(b, sizeof b, "%d%% read, chapter %d of %d", pagePercent(), book.chapterAt(page.start) + 1, book.chapters());
+    line(1, BI_CHAPTERS, b);
+    snprintf(b, sizeof b, "%d bookmark%s, %d highlight%s", (int)notes.marks.size(), notes.marks.size() == 1 ? "" : "s",
+             (int)notes.highlights.size(), notes.highlights.size() == 1 ? "" : "s");
+    line(2, BI_MARKS, b);
+    drawKeys(g, "A", "back");
   }
 
-  void drawColour(Canvas &g, const ReaderTheme &t) {
+  void drawColour(Canvas &g) {
     const Tfn &f = ui();
-    int y0 = SCREEN_H - 168;
-    panel(g, t, y0);
+    const BookSkin &k = bookSkin();
+    int y0 = bkPanel(g, COLOUR_NAMES[colourIx], 146);
+    bkCard(g, 13, y0, SCREEN_W - 27, 142, k.card);
     uint16_t c = readerPrefs.custom[colourIx];
-    char b[64];
-    snprintf(b, sizeof b, "%s", COLOUR_NAMES[colourIx]);
-    text(g, 14, y0 + 8 + f.ascent, b, rgb565Mix(t.bg, t.text, 9));
-    // the swatches
-    int sy = y0 + 30;
+    // the swatches, two rows of eight
     for (int i = 0; i < 16; i++) {
-      int x = 14 + i * 13;
-      g.fillRect(x, sy, 11, 14, SWATCHES[i]);
-      g.drawRect(x, sy, 11, 14, field == 0 && i == swatch ? t.cursor : rgb565Mix(t.bg, t.text, 4));
-      if (field == 0 && i == swatch) g.drawRect(x - 1, sy - 1, 13, 16, t.cursor);
+      int x = 21 + (i % 8) * 25, y = y0 + 8 + (i / 8) * 20;
+      bool on = field == 0 && i == swatch;
+      if (on) g.fillRoundRect(x - 2, y - 2, 25, 20, 5, k.accent);
+      g.fillRoundRect(x, y, 21, 16, 4, k.ink);
+      g.fillRoundRect(x + 1, y + 1, 19, 14, 3, SWATCHES[i]);
     }
     // the channels
-    int vals[3] = {c >> 11, (c >> 5) & 63, c & 31}, maxv[3] = {31, 63, 31};
+    const int vals[3] = {c >> 11, (c >> 5) & 63, c & 31}, maxv[3] = {31, 63, 31};
     const char *nm[3] = {"R", "G", "B"};
+    const uint16_t chan[3] = {RGB565(235, 80, 90), RGB565(80, 180, 90), RGB565(80, 130, 240)};
+    char b[8];
     for (int i = 0; i < 3; i++) {
-      int y = sy + 24 + i * 20;
-      if (field == i + 1) g.fillRect(8, y - 2, SCREEN_W - 16, 18, t.ruler);
-      snprintf(b, sizeof b, "%s %d", nm[i], vals[i]);
-      text(g, 16, y + f.ascent - 1, b, t.text);
-      g.fillRect(70, y + 5, 120, 4, rgb565Mix(t.bg, t.text, 3));
-      g.fillRect(70, y + 5, 120 * vals[i] / maxv[i], 4, t.cursor);
+      int y = y0 + 49 + i * 21;
+      bool on = field == i + 1;
+      if (on) g.fillRoundRect(18, y, 158, 20, 6, k.sel);
+      bkChip(g, 20, y, chan[i], BI_NONE, nm[i]);
+      bkBar(g, 45, y + 5, 100, 100 * vals[i] / maxv[i]);
+      snprintf(b, sizeof b, "%d", vals[i]);
+      bkText(g, 150, y + 7, 24, on ? k.selText : k.text, b);
     }
-    g.fillRect(SCREEN_W - 40, sy + 24, 24, 56, c);
-    g.drawRect(SCREEN_W - 40, sy + 24, 24, 56, t.text);
+    g.fillRoundRect(182, y0 + 50, 38, 60, 7, k.ink);
+    g.fillRoundRect(184, y0 + 52, 34, 56, 6, c);
     // the preview: text on the background with a highlighted word
-    const uint16_t *k = readerPrefs.custom;
-    int py = sy + 88;
-    g.fillRect(14, py, SCREEN_W - 28, f.line + 8, k[1]);
+    const uint16_t *own = readerPrefs.custom;
+    int py = y0 + 114;
+    g.fillRect(20, py, SCREEN_W - 41, f.line + 6, own[1]);
     const char *w1 = "Text with a ", *w2 = "highlighted", *w3 = " word";
-    int x16 = 20 * 16, by = py + 4 + f.ascent;
-    x16 = tfnDraw(g, f, x16, by, w1, strlen(w1), k[0]);
+    int x16 = 26 * 16, by = py + 3 + f.ascent;
+    x16 = tfnDraw(g, f, x16, by, w1, strlen(w1), own[0]);
     int hw = f.width16(w2, strlen(w2));
-    g.fillRect(x16 / 16 - 1, py + 3, hw / 16 + 2, f.line + 2, k[2]);
-    x16 = tfnDraw(g, f, x16, by, w2, strlen(w2), k[0]);
-    tfnDraw(g, f, x16, by, w3, strlen(w3), k[0]);
-    text(g, 14, SCREEN_H - 12, "click: next  hold: keep  A: undo", rgb565Mix(t.bg, t.text, 7));
+    g.fillRect(x16 / 16 - 1, py + 2, hw / 16 + 2, f.line + 2, own[2]);
+    x16 = tfnDraw(g, f, x16, by, w2, strlen(w2), own[0]);
+    tfnDraw(g, f, x16, by, w3, strlen(w3), own[0]);
+    drawKeys(g, "click", "next", "hold", "keep", "A", "undo");
   }
 
   void say(const char *m) {
     snprintf(msg, sizeof msg, "%s", m);
     msgUntil = hal_millis() + (strchr(m, '\n') ? 3000 : 1800);
-  }
-  void drawMsg(Canvas &g, const ReaderTheme &t) {
-    const Tfn &f = ui();
-    const char *nl = strchr(msg, '\n');   // one line or two
-    int n1 = nl ? nl - msg : strlen(msg), n2 = nl ? strlen(nl + 1) : 0;
-    int w1 = f.width16(msg, n1), w2 = nl ? f.width16(nl + 1, n2) : 0;
-    int w = (w1 > w2 ? w1 : w2) / 16 + 20, lines = nl ? 2 : 1;
-    int x = (SCREEN_W - w) / 2, y = 40;
-    g.fillRoundRect(x, y, w, f.line * lines + 10, 6, t.text);
-    tfnDraw(g, f, (SCREEN_W * 16 - w1) / 2, y + 5 + f.ascent, msg, n1, t.bg);
-    if (nl) tfnDraw(g, f, (SCREEN_W * 16 - w2) / 2, y + 5 + f.line + f.ascent, nl + 1, n2, t.bg);
   }
 
   bool drawPicture(Canvas &g) {
@@ -1358,25 +1370,34 @@ class ReaderScreen : public Screen {
     return good;
   }
 
-  void drawEnd(Canvas &g, const ReaderTheme &t) {
-    g.fillScreen(t.bg);
-    const Tfn &b = fonts.style(TFN_B), &i = fonts.style(TFN_I);
-    const char *end = "The End";
-    tfnDraw(g, b, (SCREEN_W * 16 - b.width16(end, strlen(end))) / 2, 120, end, strlen(end), t.text);
-    char line[140];
-    snprintf(line, sizeof line, "You finished %s!", book.title);
-    int w = i.width16(line, strlen(line));
-    if (w > (SCREEN_W - 20) * 16) { snprintf(line, sizeof line, "You finished it!"); w = i.width16(line, strlen(line)); }
-    tfnDraw(g, i, (SCREEN_W * 16 - w) / 2, 160, line, strlen(line), t.text);
-    const Tfn &f = footer.ok() ? footer : i;
-    if (reward > 0) snprintf(line, sizeof line, "+%d coins", reward);
-    else if (reward == 0) snprintf(line, sizeof line, "No coins this time: that was quicker than reading pace");
-    else line[0] = 0;
-    if (line[0]) {
-      w = f.width16(line, strlen(line));
-      if (w > (SCREEN_W - 20) * 16) { snprintf(line, sizeof line, "No coins: too quick"); w = f.width16(line, strlen(line)); }
-      tfnDraw(g, f, (SCREEN_W * 16 - w) / 2, 200, line, strlen(line), reward > 0 ? RGB565(214, 160, 30) : rgb565Mix(t.bg, t.text, 9));
-    }
+  void drawEnd(Canvas &g) {
+    const BookSkin &k = bookSkin();
+    bkBack(g);
+    bkSign(g, 8, "The End");
+    bkShelf(g, 194);
+    std::vector<uint16_t> px;
+    bool has = uiLoadThumb(openId, px);
+    bkCover(g, has ? px.data() : nullptr, 60, 90, 75, 54, 3, true, openId, book.title);
+    static const uint8_t STARS[][2] = {{30, 70}, {48, 112}, {22, 150}, {52, 168}};   // and mirrored
+    for (auto &s : STARS)
+      for (int m = 0; m < 2; m++) {
+        int x = m ? SCREEN_W - 1 - s[0] : s[0], y = s[1], r = (s[1] & 2) ? 5 : 7;
+        g.fillRect(x - r, y, 2 * r + 1, 1, k.sel);
+        g.fillRect(x, y - r, 1, 2 * r + 1, k.sel);
+        g.fillRect(x - 1, y - 1, 3, 3, k.light == 16 ? col::WHITE : k.selText);
+      }
+    bkCard(g, 10, 212, SCREEN_W - 20, 76, k.card);
+    bkText(g, 20, 221, SCREEN_W - 40, k.dim, "You finished", false, TA_CENTRE);
+    bkText(g, 20, 237, SCREEN_W - 40, k.text, book.title, true, TA_CENTRE);
+    if (reward > 0) {
+      char line[32];
+      snprintf(line, sizeof line, "+%d coins", reward);
+      int w = bkTextW(line);
+      bkPill(g, (SCREEN_W - w - 40) / 2, 258, w + 40, "", k.sel, k.selText);
+      drawCoin(g, (SCREEN_W - w - 40) / 2 + 14, 267, 6);
+      bkText(g, (SCREEN_W - w - 40) / 2 + 26, 263, w + 2, k.selText, line);
+    } else if (reward == 0) bkText(g, 20, 262, SCREEN_W - 40, k.dim, "No coins: too quick to be read", true, TA_CENTRE);
+    drawKeys(g, "click", "done", "A", "last page");
   }
 };
 
@@ -1434,33 +1455,30 @@ class MyBooksScreen : public Screen {
 
   void enter() override {
     readerPrefsLoad();
-    titleFont.load("/books/fonts/literata-b-18.tfn");
-    small.load("/books/fonts/atkinson-r-14.tfn");
+    lift = 0;
     shelfStale = false;
     asking = false;
     scan();
     if (sel > (int)shelf.size()) sel = 0;
     msgUntil = 0;
   }
-  void leave() override {
-    titleFont.unload();
-    small.unload();
-  }
   bool animate(uint32_t now) override {
-    if (shelfStale) { shelfStale = false; scan(); sel = top = 0; return true; }   // back from the reader
+    if (shelfStale) { shelfStale = false; scan(); sel = 0; return true; }   // back from the reader
+    bool moved = false;
+    if (lift) { int l = 7 - (int)(now - liftAt) / 20; lift = l < 0 || l > 7 ? 0 : l; moved = true; }
     if (msgUntil && now >= msgUntil) { msgUntil = 0; return true; }
-    return false;
+    return moved;
   }
   bool event(Ev e) override {
-    if (shelfStale) { shelfStale = false; scan(); sel = top = 0; }
+    if (shelfStale) { shelfStale = false; scan(); sel = 0; }
     if (asking) {   // "Return this book?"
       if (e == EV_CLICK) { asking = false; libTaskStart("", "", shelf[sel].id, shelf[sel].title); }
       else if (e == EV_A) asking = false;
       return true;
     }
     int n = shelf.size() + 1;   // and the Borrow row
-    if (e == EV_CW) { if (sel < n - 1) sel++; return true; }
-    if (e == EV_CCW) { if (sel > 0) sel--; return true; }
+    if (e == EV_CW) { if (sel < n - 1) { sel++; hop(); } return true; }
+    if (e == EV_CCW) { if (sel > 0) { sel--; hop(); } return true; }
     if (e == EV_A || e == EV_ZOOM_OUT) { app_pop(); return true; }
     if (e == EV_CLICK) {
       if (sel == (int)shelf.size()) browseOpen();
@@ -1472,47 +1490,54 @@ class MyBooksScreen : public Screen {
   }
 
   void draw(Canvas &g) override {
-    if (shelfStale) { shelfStale = false; scan(); sel = top = 0; }
-    const ReaderTheme &t = readerTheme();
-    g.fillScreen(t.bg);
-    const Tfn &tf = titleFont.ok() ? titleFont : small;
-    uint16_t dim = rgb565Mix(t.bg, t.text, 9);
-    // the heading: My Books, and how many of how many
-    label(g, tf, 10, 6 + tf.ascent, "My Books", t.text);
+    if (shelfStale) { shelfStale = false; scan(); sel = 0; }
+    const BookSkin &k = bookSkin();
+    bkBack(g);
+    bkSign(g, 6, "My Books");
     char b[48];
-    snprintf(b, sizeof b, "%d / %d", (int)shelf.size(), readerMaxBooks);
-    label(g, small, SCREEN_W - 10 - small.width16(b, strlen(b)) / 16, 6 + tf.ascent, b, dim);
-    g.drawFastHLine(10, HEAD - 3, SCREEN_W - 20, rgb565Mix(t.bg, t.text, 3));
-    int n = shelf.size() + 1, rows = 3;
-    if (sel < top) top = sel;
-    if (sel >= top + rows) top = sel - rows + 1;
-    for (int i = 0; i < rows && top + i < n; i++) {
-      int y = HEAD + i * ROW, k = top + i;
-      bool on = k == sel;
-      if (k == (int)shelf.size()) { drawBorrow(g, t, y, on); break; }
-      drawBook(g, t, tf, shelf[k], y, on);
+    snprintf(b, sizeof b, "%d/%d", (int)shelf.size(), readerMaxBooks);
+    int pw = bkTextW(b) + 12;
+    bkPill(g, SCREEN_W - 4 - pw, 10, pw, b, k.card, k.text);
+    // the chosen one big in the middle of the shelf, its neighbours either side
+    int n = shelf.size() + 1;
+    bkShelf(g, SHELF);
+    if (sel > 0) drawOnShelf(g, sel - 1, 8, 2, false, 0);
+    if (sel < n - 1) drawOnShelf(g, sel + 1, 172, 2, false, 0);
+    drawOnShelf(g, sel, 75, 3, true, lift);
+    if (n > 1 && n <= 11)   // where along the shelf
+      for (int i = 0; i < n; i++) {
+        int x = SCREEN_W / 2 - (n - 1) * 5 + i * 10;
+        g.fillCircle(x, SHELF + 5, i == sel ? 3 : 2, i == sel ? k.sel : k.ink);
+      }
+    // what it is
+    bkCard(g, 10, SHELF + 18, SCREEN_W - 20, 66, k.card);
+    int y = SHELF + 26;
+    if (sel == (int)shelf.size()) {
+      bkText(g, 20, y, SCREEN_W - 40, k.text, "Borrow a book", true, TA_CENTRE);
+      bkText(g, 20, y + 17, SCREEN_W - 40, k.dim, shelf.empty() ? "No books on the Tama yet:" : "See what else there is", true, TA_CENTRE);
+      bkText(g, 20, y + 34, SCREEN_W - 40, k.dim, shelf.empty() ? "pick one from the library" : "in the library", true, TA_CENTRE);
+    } else {
+      const ShelfBook &bk = shelf[sel];
+      bkText(g, 20, y, SCREEN_W - 40, k.text, bk.title, true);
+      bkText(g, 20, y + 16, SCREEN_W - 40, k.dim, bk.author, true);
+      if (bk.finished) snprintf(b, sizeof b, "Finished");
+      else if (bk.percent < 0) snprintf(b, sizeof b, "New");
+      else snprintf(b, sizeof b, "%d%%", bk.percent);
+      int w = bkTextW(b);
+      bkText(g, SCREEN_W - 20 - w, y + 35, w + 2, k.text, b);
+      bkBar(g, 20, y + 34, SCREEN_W - 40 - w - 8, bk.finished ? 100 : bk.percent);
     }
-    if (shelf.empty()) label(g, small, 14, HEAD + ROW / 2 + 40 + small.ascent, "No books on the Tama yet.", dim);
-    if (n > rows) {   // where in the list
-      int h = SCREEN_H - HEAD - 4, bar = h * rows / n, by = HEAD + (h - bar) * top / (n - rows);
-      g.fillRect(SCREEN_W - 4, by, 2, bar, rgb565Mix(t.bg, t.text, 5));
-    }
+    if (sel == (int)shelf.size()) drawKeys(g, "turn", "pick", "click", "browse", "A", "back");
+    else drawKeys(g, "turn", "pick", "click", "read", "hold", "return", "A", "back");
     if (asking && sel < (int)shelf.size()) {
       const ShelfBook &b = shelf[sel];
-      int y = 80, h = 130;
-      g.fillRoundRect(14, y, SCREEN_W - 28, h, 10, t.text);
       char q[200];
       if (b.finished) snprintf(q, sizeof q, "Return %s to the library?", b.title);
       else if (b.percent > 0) snprintf(q, sizeof q, "You're %d%% through %s. Return it to the library?", b.percent, b.title);
       else snprintf(q, sizeof q, "Return %s to the library? You haven't started it.", b.title);
-      uiLines(g, small, 26, y + 12 + small.ascent, q, t.bg, SCREEN_W - 24, 5);
-      uiText(g, small, 26, y + h - 12, "click: return it   A: keep it", rgb565Mix(t.text, t.bg, 10), SCREEN_W);
+      bkAsk(g, q, "return it", "keep it");
     }
-    if (msgUntil) {
-      int w = small.width16(msg, strlen(msg)) / 16 + 20, x = (SCREEN_W - w) / 2;
-      g.fillRoundRect(x, 140, w, small.line + 10, 6, t.text);
-      label(g, small, x + 10, 145 + small.ascent, msg, t.bg);
-    }
+    if (msgUntil) bkToast(g, 40, msg);
   }
 
   // for tests
@@ -1521,10 +1546,12 @@ class MyBooksScreen : public Screen {
   int percentAt(int i) const { return i < (int)shelf.size() ? shelf[i].percent : -2; }
 
  private:
-  static const int HEAD = 34, ROW = 95;
+  static const int SHELF = 206;   // the plank the books stand on
   std::vector<ShelfBook> shelf;
-  Tfn titleFont, small;
-  int sel = 0, top = 0;
+  int sel = 0;
+  int lift = 0;             // the newly chosen book hops up and settles (px)
+  uint32_t liftAt = 0;
+  void hop() { lift = 7; liftAt = hal_millis(); }
   bool asking = false;
   char msg[64];
   uint32_t msgUntil = 0;
@@ -1577,54 +1604,13 @@ class MyBooksScreen : public Screen {
     shelf.swap(next);
   }
 
-  void label(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW = SCREEN_W, bool live = false) {
-    if (live) uiTextLive(g, f, x, y, s, c, maxW); else uiText(g, f, x, y, s, c, maxW);
-  }
-  // A title over at most two lines, broken between words
-  int titleLines(Canvas &g, const Tfn &f, int x, int y, const char *s, uint16_t c, int maxW, bool live = false) {
-    return uiLines(g, f, x, y, s, c, maxW, 2, live);
-  }
-
-  void drawBook(Canvas &g, const ReaderTheme &t, const Tfn &tf, const ShelfBook &b, int y, bool on) {
-    if (on) {
-      g.fillRect(4, y + 1, SCREEN_W - 10, ROW - 2, t.ruler);
-      g.fillRect(4, y + 1, 3, ROW - 2, t.cursor);
-    }
-    int cx = 12, cy = y + 3;
-    if (b.thumb.size()) {
-      int ox = cx + (60 - b.tw) / 2, oy = cy + (90 - b.th) / 2;
-      for (int yy = 0; yy < b.th; yy++)
-        for (int xx = 0; xx < b.tw; xx++) g.drawPixel(ox + xx, oy + yy, b.thumb[yy * b.tw + xx]);
-    } else {   // no cover: a plain one with the initial
-      g.fillRect(cx, cy, 60, 89, rgb565Mix(t.bg, t.text, 3));
-      char ini[5] = {b.title[0], 0};
-      label(g, tf, cx + 24, cy + 52, ini, t.bg);
-    }
-    int x = 80, ty = y + 6 + tf.ascent;
-    int lines = titleLines(g, tf, x, ty, b.title, t.text, SCREEN_W - 8, on);
-    uint16_t dim = rgb565Mix(t.bg, t.text, 10);
-    label(g, small, x, ty + lines * tf.line + 2, b.author, dim, SCREEN_W - 8, on);
-    // how far: a bar and a number
-    int by = y + ROW - 18;
-    char p[24];
-    if (b.finished) snprintf(p, sizeof p, "Finished");
-    else if (b.percent < 0) snprintf(p, sizeof p, "New");
-    else snprintf(p, sizeof p, "%d%%", b.percent);
-    int pw = small.width16(p, strlen(p)) / 16;
-    int bw = SCREEN_W - 14 - x - pw - 8;
-    g.fillRect(x, by - 4, bw, 4, rgb565Mix(t.bg, t.text, on ? 4 : 2));
-    int pct = b.finished ? 100 : b.percent < 0 ? 0 : b.percent;
-    g.fillRect(x, by - 4, bw * pct / 100, 4, t.cursor);
-    label(g, small, SCREEN_W - 14 - pw, by, p, dim);
-  }
-
-  void drawBorrow(Canvas &g, const ReaderTheme &t, int y, bool on) {
-    int h = 44;
-    if (on) g.fillRoundRect(10, y + 8, SCREEN_W - 20, h, 8, t.ruler);
-    g.drawRoundRect(10, y + 8, SCREEN_W - 20, h, 8, on ? t.cursor : rgb565Mix(t.bg, t.text, 5));
-    const char *s = "+  Borrow a book";
-    const Tfn &f = small;
-    label(g, f, (SCREEN_W - f.width16(s, strlen(s)) / 16) / 2, y + 8 + (h + f.ascent) / 2 - 2, s, t.text);
+  // Book i (or the Borrow tile after the last) in a 60 x 90 place times scale2 halves, standing on the shelf
+  void drawOnShelf(Canvas &g, int i, int x, int scale2, bool on, int up) {
+    int w = 60 * scale2 / 2, h = 90 * scale2 / 2, y = SHELF - h - (on ? 5 : 0) - up;
+    if (i == (int)shelf.size()) { bkTile(g, x, y, w, h, on, BI_PLUS); return; }
+    const ShelfBook &b = shelf[i];
+    if (b.thumb.empty()) { bkCover(g, nullptr, 60, 90, x, y, scale2, on, b.id, b.title); return; }
+    bkCover(g, b.thumb.data(), b.tw, b.th, x + (w - b.tw * scale2 / 2) / 2, y + h - b.th * scale2 / 2, scale2, on, b.id, b.title);
   }
 };
 

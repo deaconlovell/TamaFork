@@ -3,12 +3,14 @@
 // where Ber left off. A failure says why and changes nothing (a half download carries on the next time).
 #include <stdio.h>
 #include <string.h>
+#include <vector>
 #include "app.h"
 #include "hal.h"
 #include "library.h"
 #include "net.h"
 #include "reader.h"
 #include "readerui.h"
+#include "bookui.h"
 #include "screens.h"
 #include "tfn.h"
 
@@ -30,8 +32,7 @@ class LibTaskScreen : public Screen {
     snprintf(rTitle, sizeof rTitle, "%s", returnTitle);
   }
   void enter() override {
-    title.load("/books/fonts/literata-b-18.tfn");
-    small.load("/books/fonts/atkinson-r-14.tfn");
+    coverId[0] = 0;
     state = WORKING;
     drawn = false;
     done = total = 0;
@@ -40,8 +41,7 @@ class LibTaskScreen : public Screen {
     shownAt = 0;
   }
   void leave() override {
-    title.unload();
-    small.unload();
+    std::vector<uint16_t>().swap(cover);
   }
 
   bool animate(uint32_t now) override {
@@ -57,28 +57,28 @@ class LibTaskScreen : public Screen {
   }
 
   void draw(Canvas &g) override {
-    const ReaderTheme &t = readerTheme();
-    g.fillScreen(t.bg);
-    const Tfn &tf = title.ok() ? title : small;
-    uint16_t dim = rgb565Mix(t.bg, t.text, 9);
-    const char *head = state == FAILED ? (bId[0] ? "Couldn't borrow" : "Couldn't return")
-                     : bId[0] ? "Borrowing" : "Returning";
-    uiText(g, small, 20, 70, head, dim, SCREEN_W - 20);
-    uiLines(g, tf, 20, 70 + small.line + tf.ascent, bId[0] ? bTitle : rTitle, t.text, SCREEN_W - 20, 3);
-    int y = 190;
+    const BookSkin &k = bookSkin();
+    const char *id = bId[0] ? bId : rId, *name = bId[0] ? bTitle : rTitle;
+    if (strcmp(coverId, id)) {   // (drawn many times during a download: the cover is read once)
+      snprintf(coverId, sizeof coverId, "%s", id);
+      if (!uiLoadThumb(id, cover)) cover.clear();
+    }
+    bkBack(g);
+    bkSign(g, 8, state == FAILED ? "Oh no!" : state == DONE ? (bId[0] ? "Borrowed!" : "Returned!") : bId[0] ? "Borrowing" : "Returning");
+    bkShelf(g, 190);
+    bkCover(g, cover.empty() ? nullptr : cover.data(), 60, 90, 75, 50, 3, true, id, name);
+    int lines = bkCountLines(SCREEN_W - 44, state == WORKING ? line : msg, 4);
+    int h = 30 + (state == WORKING ? 14 + (total ? 14 : 0) : lines * 14), y = 206;
+    bkCard(g, 10, y, SCREEN_W - 20, h, k.card);
+    bkText(g, 22, y + 9, SCREEN_W - 44, k.text, name, true, TA_CENTRE);
     if (state == WORKING) {
-      uiText(g, small, 20, y, line, t.text, SCREEN_W - 20);
-      if (total) {
-        g.fillRect(20, y + 12, SCREEN_W - 40, 6, rgb565Mix(t.bg, t.text, 2));
-        g.fillRect(20, y + 12, (int)((uint64_t)(SCREEN_W - 40) * done / total), 6, t.cursor);
-      }
-      uiText(g, small, 20, SCREEN_H - 12, "Hold A to stop", rgb565Mix(t.bg, t.text, 6), SCREEN_W);
+      bkText(g, 22, y + 25, SCREEN_W - 44, k.dim, line, false, TA_CENTRE);
+      if (total) bkBar(g, 22, y + 40, SCREEN_W - 44, (int)((uint64_t)100 * done / total));
+      drawKeys(g, "A", "hold to stop");
       drawn = true;
-    } else if (state == DONE) {
-      uiLines(g, small, 20, y, msg, t.text, SCREEN_W - 20, 3);
     } else {
-      uiLines(g, small, 20, y, msg, t.text, SCREEN_W - 20, 5);
-      uiText(g, small, 20, SCREEN_H - 12, "click: OK", rgb565Mix(t.bg, t.text, 6), SCREEN_W);
+      bkLines(g, 22, y + 25, SCREEN_W - 44, k.dim, msg, 4, true, TA_CENTRE);
+      if (state == DONE && bId[0]) drawKeys(g, "click", "read"); else drawKeys(g, "click", "ok");
     }
   }
 
@@ -92,7 +92,8 @@ class LibTaskScreen : public Screen {
   char bId[13], bTitle[96], rId[13], rTitle[96];
   char line[64], msg[140];
   uint32_t done = 0, total = 0, shownAt = 0;
-  Tfn title, small;
+  char coverId[13] = "";
+  std::vector<uint16_t> cover;
   static LibTaskScreen *self;
 
   static bool progress(uint32_t d, uint32_t t) {   // the screen, every half second
