@@ -75,6 +75,8 @@ In the reader (docs/ereader.md §6.1) A and B turn pages, click opens its menu, 
   battery-life and nightly-sync checks.
 - Internal RAM is tight (~120 KB free): big buffers go in PSRAM (malloc'd, not static), or the board crash-loops on boot
   (decision 121). Tests must pin the clock (`emu.rtcFixed`): a test on the PC's real date broke when the test pet grew up.
+- Dean's tours (decision 136): lines in `tools/tour/make_tours.py` (writes `tour_data.h`), what each step waits for in `tour.cpp`.
+  A screen that changes its controls may need its tour changed too: `testTours` plays them all.
 - Ber is new to this: explain wiring and flashing steps plainly, and keep changes small and testable.
 
 ## Build order (details in docs/SPEC.md §26)

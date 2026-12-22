@@ -4,6 +4,7 @@
 #include <string.h>
 #include <math.h>
 #include "ui.h"
+#include "app.h"
 
 static const int N = SCREEN_W * SCREEN_H;
 static uint16_t *picOld = nullptr, *picNew = nullptr;
@@ -30,6 +31,7 @@ void transStart(TransKind k, int cx, int cy) {
     picNew = (uint16_t *)hal_big_alloc(N * 2);
   }
   if (!picOld || !picNew) return;  // no memory: screens just change
+  app_undraw_tour();   // Dean isn't part of the picture
   memcpy(picOld, hal_canvas().getFramebuffer(), N * 2);
   kind = k;
   zx = cx < 0 ? 0 : cx >= SCREEN_W ? SCREEN_W - 1 : cx;

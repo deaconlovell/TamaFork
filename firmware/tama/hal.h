@@ -35,6 +35,7 @@ bool hal_charging();        // USB power present (approximation: see hw_esp32.cp
 // Small saved records (NVS on the board, a file in the emulator)
 size_t hal_load(const char *key, void *buf, size_t len);  // bytes read, 0 if none
 void hal_save(const char *key, const void *buf, size_t len);
+inline bool hal_practice = false;   // Dean's tours: saves (here and hal_data_write) are dropped, it's only practice
 
 // The SD card (FAT32). Files are loaded whole into PSRAM.
 bool hal_sd_ok();

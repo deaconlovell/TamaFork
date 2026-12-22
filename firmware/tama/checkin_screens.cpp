@@ -181,6 +181,20 @@ struct CheckinScreen : Screen {
     buildSteps();
     buildTiles();
   }
+  int tourState() override { return doneAt ? -1 : pop >= 0; }
+  int tourSel() override { return tiles[focus].kind == T_NEXT; }
+  bool tourSpot(int &x0, int &y0, int &x1, int &y1) override {
+    if (!tourSel()) return false;
+    x0 = X0 + focus % COLS * (TW + GAP) - 4; y0 = GRID_Y + (focus / COLS - top) * (TH + GAP) - 4;
+    x1 = x0 + TW + 8; y1 = y0 + TH + 8;
+    return true;
+  }
+  void tourDo(int what) override {
+    if (what == TOUR_RESET) begin(day);
+    else if (what == 0 && tourSel()) { focus--; keepVisible(); }
+    else if (what == 1) { focus = nTiles - 1; keepVisible(); }
+    else if (what == 2) { ckSet(c, CK_CRAMPS, true); openPop(CK_CRAMPS, false); }
+  }
   void buildSteps() {
     nSteps = 0;
     steps[nSteps++] = ST_BLEED;
@@ -509,6 +523,7 @@ struct CheckinScreen : Screen {
   }
 } checkinScreen;
 
+Screen *scrCheckin = &checkinScreen;
 void checkinOpen(int32_t day) {
   checkinScreen.begin(day);
   app_push(&checkinScreen);
@@ -552,6 +567,7 @@ struct PastDaysScreen : Screen {
     drawKeys(g, "click", "open", "A", "back");
   }
 } pastDays;
+Screen *scrPastDays = &pastDays;
 
 // ---------------------------------------------------------------- the dashboard (spec 13.1)
 struct CycleScreen : Screen {
@@ -564,6 +580,8 @@ struct CycleScreen : Screen {
   CycleScreen() : Screen("Cycle") {}
   bool coversScreen() const override { return true; }
   void enter() override { sel = 0; scroll = 0; tipIdx = 0; tipAt = 0; }
+  int tourState() override { return checkinTodayDay() < 0 ? 9 : 0; }
+  void tourDo(int what) override { static const uint8_t AT[4] = {C_CHECKIN, C_PAST, C_TODAY, C_PATTERNS}; if (what >= 0) sel = AT[what]; }
   int count() const { return cycleCfg().fertility ? C_COUNT : C_COUNT - 1; }
   int cardH(int k) const {
     int32_t today = checkinTodayDay();

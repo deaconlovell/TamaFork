@@ -65,6 +65,7 @@ bool itemOwned(int id);
 bool itemBuy(int id);
 // Puts it on / in the room: wear it, use the colourway, or place decor (in its first
 // free fitting spot, else the first fitting spot). False if not owned.
+void itemLend(ItemKind slot);          // practice (tours): something of this kind to wear, if none is owned; not saved
 bool itemUse(int id);
 bool itemInUse(int id);
 void itemTakeOff(ItemKind slot);       // IK_HEAD .. IK_HELD

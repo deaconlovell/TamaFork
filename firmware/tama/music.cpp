@@ -196,6 +196,7 @@ static int cmpName(const Playlist &a, const Playlist &b) {
   }
 }
 
+bool musicHasSongs() { return hal_file_exists("/music/playlists.json"); }
 bool musicLoad() {
   if (!lists) lists = (Playlist *)hal_big_alloc(sizeof(Playlist) * MAX_PLAYLISTS);
   nLists = 0;

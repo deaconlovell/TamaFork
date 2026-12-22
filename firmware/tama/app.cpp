@@ -14,6 +14,7 @@
 #include "musicsync.h"
 #include "library.h"
 #include "sound.h"
+#include "tour.h"
 
 static InputDecoder input;
 static Screen *stack[8];
@@ -95,8 +96,11 @@ void app_home() {
   setZoom(1);
 }
 
+void app_jump(int level) { app_home(); setZoom(level); }
+
 void app_sleep_now() {
   if (asleep) return;
+  tourSleep();   // practice is put back before anything runs with the screen off
   asleep = true;
   sleepQuiet = false;
   hal_backlight(0);
@@ -249,11 +253,8 @@ static void readBattery(uint32_t t) {
 static bool backdropOn;
 bool app_backdrop() { return backdropOn; }
 
-static void render() {
-  Canvas &g = hal_canvas();
-  if (transBusy() && !transWantsPicture()) {  // a transition between two kept pictures
-    if (transDraw(g, hal_millis())) { hal_present(); dirty = false; return; }
-  }
+static bool deanDrawn = false;   // he is on the canvas now
+static void drawTop(Canvas &g) {
   Screen *top = app_top();
   // inside a room opened from the dollhouse, its menus sit over the room, dimmed
   backdropOn = depth > 1 && stack[0] == scrFloorPlan && stack[1]->houseRoom() >= 0 && !zoomBusy();
@@ -263,6 +264,17 @@ static void render() {
   top->draw(g);
   textCheckEnd(top->title);
   if (top->showHud()) drawHud(g);
+  deanDrawn = false;
+}
+void app_undraw_tour() { if (deanDrawn && depth) drawTop(hal_canvas()); }
+
+static void render() {
+  Canvas &g = hal_canvas();
+  if (transBusy() && !transWantsPicture()) {  // a transition between two kept pictures
+    if (transDraw(g, hal_millis())) { hal_present(); dirty = false; return; }
+  }
+  drawTop(g);
+  if (tourShowing() || tourAsking()) { tourDraw(g); deanDrawn = true; }
   if (transWantsPicture()) {  // the screen we are going to: keep it, and show the first step instead
     transKeep(g);
     transDraw(g, hal_millis());
@@ -282,6 +294,7 @@ void app_setup() {
   checkinLoad();
   netBegin();
   musicSyncBegin();
+  tourBegin();
   zoomLevels[0] = scrFloorPlan;
   zoomLevels[1] = scrHome;
   zoomLevels[2] = scrCycle;
@@ -302,7 +315,7 @@ void app_loop() {
   uint32_t t = hal_millis();
   int clicks = hal_enc_take();
   uint8_t raw = hal_buttons();
-  input.rich = !asleep && app_top() && app_top()->richButtons();
+  input.rich = !asleep && app_top() && (app_top()->richButtons() || tourWantsRich());
   input.update(t, clicks, raw);
   bool activity = clicks != 0 || raw != 0;
   musicService();   // the music reads ahead from the card, screen on or off
@@ -352,9 +365,12 @@ void app_loop() {
         dirty = true;
         if (!playerActive() || settings.jukeAll) { app_home(); continue; }   // in the jukebox with music on: stay, and use the press
       }
+      e = tourFilter(e);   // during a tour, only what its step is about
+      if (e == EV_NONE) continue;
       bool knob = e == EV_ZOOM_STEP_IN || e == EV_ZOOM_STEP_OUT || e == EV_ZOOM_END;
       if (transBusy() && !knob) transEnd();  // skip to the new screen, then act on it
       dispatch(e);
+      tourAfter();
       if (transBusy() && zoomBusy()) transEnd();  // the knob carried on to the dollhouse zoom
       if (asleep) { input.clear(); return; }
     }
@@ -375,6 +391,7 @@ void app_loop() {
     if (musicSyncDue(now, timeOk, t)) { app_sleep_now(); return; }
   }
   if (timeOk && walletHabitsUpdate()) dirty = true;  // a log just now: its coins show at once
+  tourTick(t, timeOk);
   if (hudAnimating(t)) dirty = true;
   if (app_top()->animate(t)) dirty = true;
   if (transBusy()) dirty = true;

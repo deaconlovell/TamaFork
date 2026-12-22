@@ -25,6 +25,7 @@ struct Song {
 };
 
 // ---- the library
+bool musicHasSongs();         // is there a song list on the card?
 bool musicLoad();                 // reads playlists.json (again); false = no music on the card
 int musicPlaylistCount();
 const Playlist &musicPlaylist(int i);   // "Tree Sap" (Ber's master playlist), "All songs", then by name

@@ -59,6 +59,9 @@ class BrowseScreen : public Screen {
     return false;
   }
 
+  int tourState() override { return refreshing ? -1 : !have || lst.empty() ? 2 : mode == LIST ? 0 : mode == DETAIL ? 1 : 3; }
+  void tourDo(int what) override { if (what == 1 && mode == LIST) { sel = 1; top = 0; } }
+
   bool event(Ev e) override {
     if (refreshing) return true;
     if (!have) {

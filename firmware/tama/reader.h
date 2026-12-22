@@ -80,6 +80,7 @@ bool readerHasSize(const char *face, int size);       // its regular style at th
 int readerNearestSize(const char *face, int want);
 const ReaderTheme &readerTheme();   // the theme in use (a preset, or the custom colours)
 
+bool readerFirstBook(char id[13]);         // a book on the Tama, if there is one
 bool readerOpen(const char *id);          // opens /books/lib/<id>.tbk at its saved page
 uint32_t readerSavedPos(const char *id);  // where it was left (0 if never opened)
 struct Page;

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include "tour.h"
 #include "app.h"
 #include "emu_hal.h"
 #include "input.h"
@@ -353,7 +354,7 @@ static void testApp() {
 
   // About shows the version and the card; Reset asks first (No is the default), then resets
   openSettings();
-  turn(13);                        // to "About"
+  turn(14);                        // to "About"
   press(BTN_PUSH);
   run(400);
   shot("6f-about");
@@ -5276,7 +5277,352 @@ static void testFreshStart() {
   fs::remove_all("fresh_card", ec);
 }
 
+// ---------------------------------------------------------------- Dean's tours (decision 136)
+// waits for that step to be on the screen, takes its picture, and checks a wrong input does nothing
+static bool tourAt(int id, int k) {
+  for (uint32_t t = 0; t < 8000 && !(tourNow() == id && tourStep() == k && tourShowing()); t += 20) run(20);
+  bool ok = tourNow() == id && tourStep() == k && tourShowing();
+  if (!ok) printf("  tour %d step %d: on tour %d step %d, showing %d, screen %s\n", id, k, tourNow(), tourStep(), tourShowing(), app_top()->title);
+  run(60);
+  char n[40];
+  snprintf(n, sizeof n, "tour-%02d-%02d", id, k + 1);
+  shot(n);
+  return ok;
+}
+static bool tourOver(int id) { run(100); return tourNow() != id && tourSeen(id) && !hal_practice; }
+static void twist(int n) { turn(n); run(900); }   // turn, and the moment's rest
+static void holdTurn(int n) { zoom(n); run(1000); }
+
+static void testTours() {
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emu.sdPath = "sdcard";
+  emuClearStore();
+  hal_rtc_write(DateTime{2026, 12, 25, 9, 0, 0});
+  tourAuto = true;
+  app_setup();
+  run(200);
+  // ---- the welcome
+  CHECK(tourAutoOn() && app_top() == scrSetup && tourAt(TOUR_WELCOME, 0));
+  press(BTN_B); turn(2);                         // not what it asked for
+  CHECK(tourStep() == 0 && app_top()->tourState() == 0);
+  press(BTN_PUSH);
+  CHECK(tourAt(TOUR_WELCOME, 1));
+  press(BTN_PUSH);
+  CHECK(tourAt(TOUR_WELCOME, 2));
+  press(BTN_PUSH);                               // the clock is wrong: Dean steps aside
+  CHECK(app_top() == scrSetClock && !tourShowing());
+  for (int i = 0; i < 5; i++) press(BTN_PUSH);
+  CHECK(tourAt(TOUR_WELCOME, 2));
+  press(BTN_B);
+  CHECK(tourAt(TOUR_WELCOME, 3));
+  press(BTN_A);                                  // back a page, and on again
+  CHECK(tourAt(TOUR_WELCOME, 2));
+  press(BTN_B);
+  CHECK(tourAt(TOUR_WELCOME, 3));
+  press(BTN_B);
+  CHECK(tourAt(TOUR_WELCOME, 4));
+  press(BTN_B);
+  CHECK(tourAt(TOUR_WELCOME, 5));
+  press(BTN_B);
+  run(200);
+  CHECK(app_top() == scrHatch && !tourShowing());   // the egg hatches without him
+  CHECK(tourAt(TOUR_WELCOME, 6));
+  press(BTN_PUSH);
+  CHECK(app_top() == scrName && tourAt(TOUR_WELCOME, 7));
+  press(BTN_B);                                  // no name yet
+  CHECK(tourAt(TOUR_WELCOME, 7));
+  press(BTN_PUSH); turn(1); press(BTN_PUSH); press(BTN_A);
+  press(BTN_B);
+  CHECK(tourAt(TOUR_WELCOME, 8) && !strcmp(petName(), "A") && !walletCoins());
+  press(BTN_PUSH);
+  CHECK(app_top() == scrStatus && tourAt(TOUR_WELCOME, 9));
+  press(BTN_PUSH);
+  CHECK(app_top() == scrHome && tourAt(TOUR_WELCOME, 10));
+  holdTurn(-1);                                  // the wrong way: nothing
+  CHECK(app_top() == scrHome && tourAt(TOUR_WELCOME, 10));
+  // the screen goes off here: he is still there after
+  app_sleep_now(); run(300);
+  CHECK(!tourShowing());
+  press(BTN_B); run(500);
+  CHECK(tourAt(TOUR_WELCOME, 10));
+  holdTurn(1);
+  CHECK(app_top() == scrCycle && tourAt(TOUR_WELCOME, 11));
+  press(BTN_A);
+  CHECK(app_top() == scrHome && tourAt(TOUR_WELCOME, 12));
+  holdTurn(1);
+  CHECK(app_top() == scrHome);
+  holdTurn(-1);
+  CHECK(app_top() == scrFloorPlan && tourAt(TOUR_WELCOME, 13));
+  twist(4);
+  CHECK(tourAt(TOUR_WELCOME, 14));
+  press(BTN_PUSH);
+  CHECK(app_top() == scrFloorPlan);              // a room only later
+  press(BTN_A);
+  CHECK(tourAt(TOUR_WELCOME, 15));
+  CHECK(walletCoins() == 0);
+  press(BTN_PUSH);
+  CHECK(tourOver(TOUR_WELCOME) && app_top() == scrHome && walletCoins() == 50);
+  run(1500);
+  CHECK(walletCoins() == 50 && tourNow() == -1);
+
+  // ---- the Kitchen: log, undo, put right; nothing of it stays
+  app_jump(0); habitRoomOpen(habitRoomSlotOf(0));
+  CHECK(tourAt(TOUR_KITCHEN, 0) && hal_practice);
+  twist(2);
+  CHECK(tourAt(TOUR_KITCHEN, 1));
+  press(BTN_PUSH);
+  CHECK(tourAt(TOUR_KITCHEN, 2));
+  run(6000);                                     // the undo bar waits for as long as it takes
+  CHECK(tourAt(TOUR_KITCHEN, 2));
+  press(BTN_A);
+  CHECK(app_top() == scrHabitRoom && tourAt(TOUR_KITCHEN, 3));
+  press(BTN_B);
+  CHECK(tourAt(TOUR_KITCHEN, 4));
+  turn(3); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_KITCHEN, 5));
+  int logged = 0;
+  for (int h = 0; h < HABIT_COUNT; h++) logged += habitToday((HabitID)h);
+  CHECK(logged == 3);
+  press(BTN_PUSH);
+  CHECK(tourOver(TOUR_KITCHEN) && app_top() == scrHabitRoom);
+  run(1500);
+  logged = 0;
+  for (int h = 0; h < HABIT_COUNT; h++) logged += habitToday((HabitID)h);
+  CHECK(logged == 0 && walletCoins() == 50);
+  press(BTN_PUSH); run(100);                     // for real now
+  CHECK(habitToday(HABIT_WATER) == 1);
+  // only the first time
+  app_home(); run(100); app_jump(0); habitRoomOpen(habitRoomSlotOf(0)); run(1500);
+  CHECK(tourNow() == -1);
+
+  // ---- skipping: hold A, a question, No, then Yes
+  app_jump(0); habitRoomOpen(habitRoomSlotOf(1));
+  CHECK(tourAt(TOUR_BATHROOM, 0));
+  twist(1);
+  CHECK(tourAt(TOUR_BATHROOM, 1));
+  press(BTN_PUSH);
+  CHECK(tourAt(TOUR_BATHROOM, 2) && (habitToday(HABIT_SHOWER) == 1 || habitToday(HABIT_TEETH) == 1));
+  holdA();
+  CHECK(tourAsking());
+  shot("tour-skip");
+  press(BTN_PUSH);                               // No, keep going
+  CHECK(!tourAsking() && tourAt(TOUR_BATHROOM, 2));
+  holdA(); press(BTN_A);                         // A is no as well
+  CHECK(!tourAsking() && tourAt(TOUR_BATHROOM, 2));
+  holdA(); turn(1);
+  shot("tour-skip-yes");
+  press(BTN_PUSH);
+  CHECK(tourOver(TOUR_BATHROOM) && !habitToday(HABIT_SHOWER) && !habitToday(HABIT_TEETH) && app_top() == scrHabitRoom);
+  // left alone half-way (the screen goes off): put back, and it comes again
+  CHECK(!tourReplay(TOUR_BATHROOM) && tourAt(TOUR_BATHROOM, 0));
+  twist(1); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_BATHROOM, 2));
+  app_sleep_now(); run(100);
+  CHECK(!hal_practice && tourNow() == -1 && !habitToday(HABIT_SHOWER) && !habitToday(HABIT_TEETH));
+  press(BTN_B); run(500);
+  // the whole of it, from the Attic
+  uint32_t shower = habitLastTs(HABIT_SHOWER);
+  CHECK(!tourReplay(TOUR_BATHROOM) && tourAt(TOUR_BATHROOM, 0));
+  twist(1); press(BTN_PUSH); CHECK(tourAt(TOUR_BATHROOM, 2));
+  run(5000); CHECK(app_top() == scrHabitRoom);
+  press(BTN_A); CHECK(tourAt(TOUR_BATHROOM, 3));
+  press(BTN_B); CHECK(tourAt(TOUR_BATHROOM, 4));
+  turn(2); press(BTN_PUSH);
+  CHECK(tourOver(TOUR_BATHROOM) && habitLastTs(HABIT_SHOWER) == shower);
+
+  // ---- the Bedroom: nobody is put to bed
+  app_jump(0); habitRoomOpen(habitRoomSlotOf(2));
+  CHECK(tourAt(TOUR_BEDROOM, 0));
+  press(BTN_PUSH);
+  CHECK(app_top() == scrSleepPick && tourAt(TOUR_BEDROOM, 1));
+  turn(2); press(BTN_PUSH);
+  CHECK(app_top() == scrSleepPick && !petAsleep());
+  press(BTN_A);
+  CHECK(tourAt(TOUR_BEDROOM, 2));
+  twist(1);
+  CHECK(tourAt(TOUR_BEDROOM, 3));
+  press(BTN_PUSH); CHECK(tourAt(TOUR_BEDROOM, 4));
+  press(BTN_A); CHECK(tourAt(TOUR_BEDROOM, 5));
+  press(BTN_B); CHECK(tourAt(TOUR_BEDROOM, 6));
+  turn(4); press(BTN_PUSH);
+  CHECK(tourOver(TOUR_BEDROOM) && !habitToday(HABIT_TIDY));
+
+  // ---- the wardrobe, with things lent for it
+  app_push(scrWardrobe);
+  CHECK(tourAt(TOUR_WARDROBE, 0));
+  twist(2); CHECK(tourAt(TOUR_WARDROBE, 1));
+  press(BTN_PUSH); turn(1); run(100);
+  CHECK(app_top() == scrPick && tourShowing());
+  shot("tour-16-02b");
+  press(BTN_PUSH); CHECK(tourAt(TOUR_WARDROBE, 2));
+  press(BTN_B); CHECK(app_top() == scrFit && tourAt(TOUR_WARDROBE, 3));
+  turn(2); press(BTN_A);
+  CHECK(tourOver(TOUR_WARDROBE) && app_top() == scrWardrobe);
+  for (int k = 0; k < WEAR_SLOTS; k++) CHECK(!itemWorn((ItemKind)k));
+
+  // ---- the Library, the timer, the Bestiary
+  app_jump(0); app_push(scrLibrary);
+  CHECK(tourAt(TOUR_LIBRARY, 0)); twist(4);
+  CHECK(tourAt(TOUR_LIBRARY, 1)); press(BTN_PUSH);
+  CHECK(tourOver(TOUR_LIBRARY) && app_top() == scrLibrary);
+  app_push(scrFocus);
+  CHECK(tourAt(TOUR_FOCUS, 0)); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_FOCUS, 1)); run(70000); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_FOCUS, 2)); longPress();
+  CHECK(habitToday(HABIT_FOCUS) == 1 && tourAt(TOUR_FOCUS, 3)); press(BTN_B);
+  CHECK(tourAt(TOUR_FOCUS, 4)); twist(3);
+  CHECK(tourOver(TOUR_FOCUS) && habitToday(HABIT_FOCUS) == 0 && app_top() == scrFocus);
+  app_pop(); app_push(scrBestiary);
+  CHECK(tourAt(TOUR_BESTIARY, 0)); twist(2);
+  CHECK(tourAt(TOUR_BESTIARY, 1)); press(BTN_B);
+  CHECK(tourAt(TOUR_BESTIARY, 2)); press(BTN_PUSH);
+  CHECK(tourOver(TOUR_BESTIARY));
+
+  // ---- the cycle page and a practice check-in
+  int32_t day = checkinTodayDay();
+  app_jump(2);
+  CHECK(tourAt(TOUR_CYCLE, 0)); twist(1);
+  CHECK(tourAt(TOUR_CYCLE, 1)); press(BTN_PUSH);
+  CHECK(app_top() == scrPastDays && tourAt(TOUR_CYCLE, 2)); press(BTN_A);
+  CHECK(tourAt(TOUR_CYCLE, 3)); twist(1);
+  for (int k = 4; k < 7; k++) { CHECK(tourAt(TOUR_CYCLE, k)); press(BTN_PUSH); }
+  CHECK(tourAt(TOUR_CYCLE, 7)); press(BTN_PUSH);
+  CHECK(tourOver(TOUR_CYCLE) && app_top() == scrCycle);
+  CheckIn c;
+  CHECK(!checkinGet(day, c));
+  checkinOpen(day);
+  CHECK(tourAt(TOUR_CHECKIN, 0)); twist(3);
+  CHECK(tourAt(TOUR_CHECKIN, 1)); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_CHECKIN, 2)); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_CHECKIN, 3)); turn(2); press(BTN_PUSH); press(BTN_A);
+  CHECK(tourAt(TOUR_CHECKIN, 4)); press(BTN_B);
+  CHECK(checkinGet(day, c));
+  run(2500);
+  CHECK(tourOver(TOUR_CHECKIN) && app_top() == scrCycle && !checkinGet(day, c) && petMood() == MOOD_NONE);
+  // skipped half-way: the ticks don't stay on the page either
+  CHECK(!tourReplay(TOUR_CHECKIN) && tourAt(TOUR_CHECKIN, 0));
+  twist(3); press(BTN_PUSH); CHECK(tourAt(TOUR_CHECKIN, 2)); press(BTN_PUSH); CHECK(tourAt(TOUR_CHECKIN, 3));
+  holdA(); turn(1); press(BTN_PUSH);
+  CHECK(tourOver(TOUR_CHECKIN) && app_top() == scrCheckin && app_top()->tourState() == 0);
+  press(BTN_B); run(2500);
+  CHECK(checkinGet(day, c) && !ckHas(c, CK_CRAMPS) && !c.flow);
+  checkinErase(day);
+
+  // ---- out of the front door
+  app_jump(0); app_push(scrOutdoor);
+  CHECK(tourAt(TOUR_OUTDOORS, 0)); twist(-2);
+  CHECK(tourAt(TOUR_OUTDOORS, 1)); press(BTN_PUSH);
+  CHECK(tourOver(TOUR_OUTDOORS) && app_top() == scrCarnival);
+  CHECK(tourAt(TOUR_CARNIVAL, 0)); press(BTN_B);
+  CHECK(app_top()->tourState() == -1 && tourAt(TOUR_CARNIVAL, 1)); press(BTN_PUSH); run(100);
+  CHECK(tourOver(TOUR_CARNIVAL) && app_top() != scrCarnival);
+  app_jump(0); app_push(scrOutdoor); app_push(scrMarket);
+  CHECK(tourAt(TOUR_MARKET, 0)); twist(3);
+  CHECK(tourAt(TOUR_MARKET, 1)); press(BTN_PUSH); run(100);
+  CHECK(app_top() == scrShelf && tourShowing());
+  turn(2); run(60); shot("tour-15-02b"); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_MARKET, 2)); press(BTN_PUSH);
+  CHECK(cartCount() == 1 && tourAt(TOUR_MARKET, 3)); press(BTN_B);
+  CHECK(tourAt(TOUR_MARKET, 4)); press(BTN_PUSH);
+  CHECK(app_top() == scrTill && walletCoins() == 51);   // (50, and the glass of water)
+  press(BTN_A);
+  CHECK(tourOver(TOUR_MARKET) && app_top() == scrMarket && cartCount() == 0 && walletCoins() == 51);
+
+  // ---- decorating, the Attic, the list of them
+  app_jump(1); app_push(scrDecorate);
+  CHECK(tourAt(TOUR_DECORATE, 0)); twist(3);
+  CHECK(tourAt(TOUR_DECORATE, 1)); press(BTN_PUSH);
+  CHECK(tourOver(TOUR_DECORATE) && app_top() == scrDecorate);
+  app_jump(0); app_push(scrSettings);
+  CHECK(tourAt(TOUR_SETTINGS, 0)); twist(3);
+  CHECK(tourAt(TOUR_SETTINGS, 1)); press(BTN_PUSH);
+  CHECK(tourOver(TOUR_SETTINGS) && app_top() == scrSettings);
+  app_push(scrTutorials); run(300); shot("tutorials");
+  turn(1); press(BTN_PUSH);                      // the welcome again: from Home, no setup, no more money
+  CHECK(tourAt(TOUR_WELCOME, 8));
+  uint32_t had = walletCoins();
+  press(BTN_PUSH); CHECK(tourAt(TOUR_WELCOME, 9)); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_WELCOME, 10)); holdTurn(1); CHECK(tourAt(TOUR_WELCOME, 11)); press(BTN_A);
+  CHECK(tourAt(TOUR_WELCOME, 12)); holdTurn(-1); CHECK(tourAt(TOUR_WELCOME, 13)); twist(4);
+  CHECK(tourAt(TOUR_WELCOME, 14)); press(BTN_A); CHECK(tourAt(TOUR_WELCOME, 15)); shot("tour-00-16-again"); press(BTN_PUSH);
+  CHECK(tourOver(TOUR_WELCOME) && walletCoins() == had);
+  app_jump(0); app_push(scrSettings); app_push(scrTutorials);
+
+  // ---- books and music, from the test card
+  emu.sdPath = "tests/sd";
+  const char *why = tourReplay(TOUR_MYBOOKS);
+  CHECK(!why && tourAt(TOUR_MYBOOKS, 0));
+  int books = myBooksCount();
+  CHECK(books >= 1);
+  twist(1); twist(-1);
+  CHECK(tourAt(TOUR_MYBOOKS, 1)); press(BTN_PUSH);
+  CHECK(app_top() == scrMyBooks); longPress(); run(100); shot("tour-06-02b");
+  CHECK(tourAt(TOUR_MYBOOKS, 2) && myBooksCount() == books);
+  press(BTN_PUSH);
+  CHECK(tourOver(TOUR_MYBOOKS) && app_top() == scrBrowse);
+  CHECK(tourAt(TOUR_BROWSE, 0)); twist(5);
+  for (int k = 1; k < 4; k++) { CHECK(tourAt(TOUR_BROWSE, k)); press(BTN_PUSH); }
+  CHECK(tourAt(TOUR_BROWSE, 4)); press(BTN_B);
+  CHECK(tourAt(TOUR_BROWSE, 5)); turn(-1);
+  CHECK(tourAt(TOUR_BROWSE, 6)); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_BROWSE, 7)); press(BTN_PUSH);
+  CHECK(tourOver(TOUR_BROWSE) && app_top() == scrBrowse);
+  CHECK(!tourReplay(TOUR_READER) && tourAt(TOUR_READER, 0));
+  press(BTN_B); CHECK(tourAt(TOUR_READER, 1));
+  press(BTN_A); CHECK(tourAt(TOUR_READER, 2)); turn(3); run(100); shot("tour-08-03b"); run(900);
+  CHECK(tourAt(TOUR_READER, 3)); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_READER, 4)); press(BTN_A);
+  CHECK(tourAt(TOUR_READER, 5)); holdTurn(1); CHECK(app_top() == scrReader); holdTurn(-1);
+  CHECK(tourOver(TOUR_READER) && app_top() == scrMyBooks);
+  CHECK(!tourReplay(TOUR_JUKEBOX) && tourAt(TOUR_JUKEBOX, 0)); twist(3);
+  CHECK(tourAt(TOUR_JUKEBOX, 1)); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_JUKEBOX, 2)); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_JUKEBOX, 3)); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_JUKEBOX, 4)); press(BTN_PUSH); run(500);
+  turn(1); run(300); turn(1); run(300); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_JUKEBOX, 5)); twist(3);
+  CHECK(tourAt(TOUR_JUKEBOX, 6)); press(BTN_B);
+  CHECK(tourAt(TOUR_JUKEBOX, 7)); press(BTN_A);
+  CHECK(tourAt(TOUR_JUKEBOX, 8)); longPress();
+  run(1000);
+  CHECK(tourOver(TOUR_JUKEBOX) && app_top() == scrMusic);
+  playerStop();
+  // nothing to show: it says why
+  emu.sdPath = "tests/none";
+  app_jump(0); app_push(scrSettings); app_push(scrTutorials);
+  CHECK(tourReplay(TOUR_JUKEBOX) && tourReplay(TOUR_READER) && tourReplay(TOUR_BROWSE) && app_top() == scrTutorials);
+  emu.sdPath = "sdcard";
+  for (int i = 0; i < TOUR_COUNT; i++) CHECK(tourSeen(i));
+
+  // ---- the welcome skipped in the middle of setup: setup goes on without him, the money still comes
+  emuClearStore();
+  hal_rtc_write(DateTime{2026, 12, 25, 9, 0, 0});
+  app_setup(); run(200);
+  CHECK(tourAt(TOUR_WELCOME, 0));
+  holdA(); turn(1); press(BTN_PUSH);
+  CHECK(tourNow() == -1 && app_top() == scrSetup);
+  onboard(); run(300);
+  CHECK(app_top() == scrHome && walletCoins() == 50);
+  // a pet from before the tours: none of them
+  emuClearStore();
+  tourAuto = false;
+  app_setup(); onboard();
+  hal_save("tours", "", 0);
+  tourAuto = true;
+  app_setup(); run(200);
+  app_jump(0); habitRoomOpen(habitRoomSlotOf(0)); run(1000);
+  CHECK(!tourAutoOn() && tourNow() == -1 && walletCoins() == 0);
+  tourSetAuto(true);                             // unless they are switched on in the Attic
+  CHECK(tourAt(TOUR_KITCHEN, 0) && walletCoins() == 0);
+  tourSleep();
+  tourAuto = false;
+  app_home(); run(50);
+}
+
 int main(int argc, char **argv) {
+  tourAuto = false;   // no tours of their own accord: testTours turns them on
   if (argc > 1) shots = argv[1];
   bool films = argc > 2 && !strcmp(argv[2], "films");
   testCalendar();
@@ -5323,6 +5669,7 @@ int main(int argc, char **argv) {
   testFreshStart();
   testTextBox();
   testCheckinImport();
+  testTours();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

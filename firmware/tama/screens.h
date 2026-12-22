@@ -14,6 +14,10 @@ extern Screen *scrHabits;     // Settings > Habits: the list
 extern Screen *scrHabitEdit;  // one habit: on/off, reminders, how much or how often
 extern Screen *scrHabitRoom;  // Kitchen, Bathroom, Living Room: log habits
 const char *habitRoomName();  // which of them is open
+int habitRoomSlot();          // ...as its place in the house
+int habitRoomSlotOf(int k);   // 0 Kitchen, 1 Bathroom, 2 Bedroom
+void habitRoomOpen(int slot);
+extern Screen *scrTutorials;  // Attic > Tutorials: Dean's tours again
 extern Screen *scrBedroom, *scrSleepPick, *scrGoodnight;  // put the pet to bed
 extern Screen *scrSetup;                                  // the very first time (spec 8.1)
 extern Screen *scrLibrary, *scrFocus;
@@ -26,6 +30,7 @@ extern Screen *scrFontTest;    // the e-reader's fonts, every size, style and th
 extern Screen *scrFarewell;    // a pet that moved out says goodbye (spec 11.6)                     // the focus timer
 
 // The fly-in/fly-out between the dollhouse (t = 0) and Home (t = 1).
+void homeBubbleRect(int &x0, int &y0, int &x1, int &y1);   // the thought cloud on Home
 void homePetHead(int &x, int &y);         // where the pet's head is on Home (the dive into it)
 void zoomTransition(bool in);              // the whole way, gliding
 void zoomShow(float t);                    // held at t (a step of the knob)

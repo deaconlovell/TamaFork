@@ -388,3 +388,17 @@ reading page itself stays as it was.
 - With a dark reading theme (Night, Low light, or a custom dark page) all of it goes dark too: no bright screen at night.
 - Titles are in the device's pixel font, which has no accents (é shows as e, as in the jukebox). The reading page keeps them.
 - `bookui.h` has the pieces; the backdrop and icons are made by `tools/art/books/make_books.py`.
+
+136. **Dean's tours** (Ber): after a Fresh start, a guide called Dean shows how everything works. Ber wrote the lines and chose the rules.
+- **The welcome** goes with the first setup, then Home, today's list, the knob held and turned (in to the check-in page, out to the
+  floor plan) and back Home. It ends with 50 starting coins, paid once, also if it was skipped.
+- **Nineteen more**, each the first time its room or app is opened. Games keep their own instructions.
+- **Done for real:** a step waits for the actual control; any other does nothing (Dean's button flashes). The rest of the screen is
+  dimmed and the thing he means stays bright. A zoom step takes only the direction it names.
+- **Practice only:** nothing done in a room's tour is saved (`hal_practice` drops saves; what was saved is read again at the end).
+- **Skip:** hold A, then a question (No is the default). A tour left half-way, or cut off by the screen going dark, comes again next time.
+- **Attic → Tutorials** plays any of them again, and has a switch for whether they start by themselves. That is on only after a
+  Fresh start (or on a new device): a pet already living here isn't interrupted.
+- The lines are in `tools/tour/make_tours.py` (it checks they fit and writes `tour_data.h`); each step's control and condition is in
+  `tour.cpp`; the portraits come from `tools/art/guide/make_guide.py`.
+- Found on the way: the jukebox remembered a card's place even when its list had become shorter, and could open nothing. Fixed.

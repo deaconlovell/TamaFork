@@ -190,7 +190,7 @@ size_t hal_load(const char *key, void *buf, size_t len) {
   if (prefs.getBytesLength(key) != len) return 0;
   return prefs.getBytes(key, buf, len);
 }
-void hal_save(const char *key, const void *buf, size_t len) { prefs.putBytes(key, buf, len); }
+void hal_save(const char *key, const void *buf, size_t len) { if (!hal_practice) prefs.putBytes(key, buf, len); }
 
 // ---------------------------------------------------------------- SD card
 // On the same SPI bus as the LCD. Everything runs on one thread, so the canvas
@@ -256,6 +256,7 @@ void hal_data_wipe(const char *keepDir) {
 void hal_restart() { Serial.flush(); delay(300); ESP.restart(); }
 
 bool hal_data_write(const char *path, const void *buf, size_t len) {
+  if (hal_practice) return true;
   if (!ffatOk) return false;
   // write beside it, then swap, so a power cut never leaves half a file
   String tmp = String(path) + ".new";

@@ -461,6 +461,7 @@ bool ShelfScreen::event(Ev e) {
 struct MarketScreen : Screen {
   const char *music() const override { return "market"; }
   int sel = 0;
+  void tourDo(int what) override { if (what >= 0) sel = what; }
   static const int N = SC_COUNT + 1;    // the shelves, then the till
   MarketScreen() : Screen("Market") {}
   bool coversScreen() const override { return true; }
@@ -752,6 +753,7 @@ struct DecorateScreen : Screen {
   }
 } decorateScreen;
 
-Screen *scrMarket = &marketScreen;
+Screen *scrMarket = &marketScreen, *scrShelf = &shelfScreen, *scrTry = &tryScreen, *scrTill = &tillScreen;
+Screen *scrPick = &pickScreen, *scrFit = &fitScreen;
 Screen *scrWardrobe = &wardrobeScreen;
 Screen *scrDecorate = &decorateScreen;

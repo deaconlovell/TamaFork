@@ -114,6 +114,7 @@ size_t hal_load(const char *key, void *buf, size_t len) {
   return len;
 }
 void hal_save(const char *key, const void *buf, size_t len) {
+  if (hal_practice && strcmp(key, "emu_rtc")) return;
   storeRead();
   store[key] = std::vector<uint8_t>((const uint8_t *)buf, (const uint8_t *)buf + len);
   storeWrite();
@@ -128,6 +129,7 @@ size_t hal_data_read(const char *path, void *buf, size_t len) {
   return n;
 }
 bool hal_data_write(const char *path, const void *buf, size_t len) {
+  if (hal_practice) return true;
   storeRead();
   store[std::string("file:") + path] = std::vector<uint8_t>((const uint8_t *)buf, (const uint8_t *)buf + len);
   storeWrite();

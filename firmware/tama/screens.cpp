@@ -1,3 +1,4 @@
+#include "tour.h"
 #include "screens.h"
 #include "reading.h"
 #include "reader.h"
@@ -419,6 +420,7 @@ struct HomeScreen : Screen {
       if (habitMessy()) drawMessOverlay(g);
       // while it pulls a need face, the cloud shows the need behind that face
       HabitID need = act == habitFaceAction() ? habitFaceNeed() : habitTopNeed();
+      if (need == HABIT_NONE && tourBubble()) need = HABIT_WATER;   // Dean is explaining the cloud
       if (need != HABIT_NONE && act != ACT_SLEEP) drawBubble(g, (int)x, need);
       else if (act != ACT_SLEEP && !petAsleep()) {
         int icon = cloudIcon(lastT);
@@ -444,6 +446,11 @@ struct HomeScreen : Screen {
 // Where the pet's head is on Home, for the dive into it (spec 5.5, Ber's "into the creature's head").
 // It looks at the creature's picture as Home shows it now: up from the feet to the first empty row
 // (above that is only a mood icon), then the middle of its top rows, which is the head or the ears.
+void homeBubbleRect(int &x0, int &y0, int &x1, int &y1) {
+  int cx = (int)homeScreen.x + 50;
+  if (cx + 34 > SCREEN_W) cx = SCREEN_W - 34;
+  x0 = cx - 34; x1 = cx + 34; y0 = HomeScreen::GROUND - 170; y1 = HomeScreen::GROUND - 112;
+}
 void homePetHead(int &x, int &y) {
   x = (int)homeScreen.x;
   y = HUD_H + HOME_FEET - 40;  // the egg
@@ -588,6 +595,7 @@ struct HatchScreen : Screen {
   bool zoomable() const override { return false; }
   void enter() override { t0 = 0; lastKey = -1; }
   bool revealed() const { return t >= CLEAR_MS; }
+  int tourState() override { return revealed(); }
   bool event(Ev e) override {
     if (e == EV_CLICK && revealed()) {
       petHatchShown();
@@ -1153,6 +1161,10 @@ struct HabitRoomScreen : Screen {
     toastOn = editing = false;
     fxH = HABIT_NONE;
   }
+  int tourState() override { return !n ? 9 : editing ? 2 : toastOn && !undone ? 1 : 0; }
+  void tourDo(int what) override {   // the Bedroom: 0 the bed, 1 the nightstand, 2 the broom
+    if (what == TOUR_RESET) enter(); else if (what < n) sel = what;
+  }
   int total() const { return n; }
   bool onDeco() const { return n && ex[sel] != EX_NONE; }   // on a bubble that goes somewhere
   bool returns() const { return room != R_KITCHEN; }  // one log and done
@@ -1228,6 +1240,7 @@ struct HabitRoomScreen : Screen {
       if (now - fxAt > FX_MS) fxH = HABIT_NONE;
       redraw = true;
     }
+    if (toastOn && !undone && tourPractising() && now - toastAt > TOAST_MS / 3) toastAt = now - TOAST_MS / 3;   // Dean is explaining it: it waits
     if (toastOn && now - toastAt > TOAST_MS) {
       toastOn = false;
       redraw = true;
@@ -1472,6 +1485,8 @@ struct FocusScreen : Screen {
   FocusScreen() : Screen("Focus") {}
   uint32_t elapsed() const { return acc + (running ? hal_millis() - startedAt : 0); }
   bool fresh() const { return !running && acc == 0; }
+  int tourState() override { return confirmExit ? 9 : running ? 1 : acc ? 2 : timerMode ? 3 : 0; }
+  void tourDo(int what) override { if (what == TOUR_RESET) { reset(); timerMode = false; doneMin = -1; } }
   void start() { startedAt = hal_millis(); running = true; app_block_sleep(true); }
   void pause() { acc = elapsed(); running = false; app_block_sleep(false); }
   void reset() { running = false; acc = 0; confirmExit = false; app_block_sleep(false); }
@@ -1596,6 +1611,7 @@ struct LibraryScreen : Screen {
   int houseRoom() const override { return R_LIBRARY; }
   int backdropDim() const override { return 0; }
   void enter() override { sel = 0; editing = false; view.reset(); }
+  int tourState() override { return editing; }
   bool animate(uint32_t now) override { return view.tick(now); }
   bool event(Ev e) override {
     if (editing) {
@@ -2142,6 +2158,40 @@ struct FreshScreen : Screen {
   }
 } freshScreen;
 
+// ---------------------------------------------------------------- Attic > Tutorials (decision 136)
+struct TutorialsScreen : Screen {
+  static const int COUNT = 1 + TOUR_COUNT;   // the switch, then every tour
+  int sel = 0;
+  const char *why = nullptr;   // why a tour can't be given now, over the rows
+  WoodSign sign{COUNT, 30, 0};
+  TutorialsScreen() : Screen("Tutorials") {}
+  int backdropDim() const override { return 90; }
+  void enter() override { sel = 0; why = nullptr; sign.reset(); }
+  bool animate(uint32_t now) override { return sign.animate(now, sel); }
+  bool event(Ev e) override {
+    if (e == EV_CW || e == EV_CCW) { sel = (sel + COUNT + (e == EV_CW ? 1 : -1)) % COUNT; why = nullptr; return true; }
+    if (e != EV_CLICK) return false;
+    if (!sel) { tourSetAuto(!tourAutoOn()); return true; }
+    why = tourReplay(sel - 1);
+    return true;
+  }
+  void draw(Canvas &g) override {
+    if (!app_backdrop()) drawBackdrop(g, R_ATTIC, backdropDim());
+    int y = sign.begin(g, "Tutorials", "Take any tour again");
+    sign.row(g, y, 0, sel == 0, false, "In new rooms", tourAutoOn() ? "On" : "Off");
+    for (int i = 0; i < TOUR_COUNT; i++)
+      sign.row(g, y += sign.rowH, i + 1, sel == i + 1, false, TOUR_NAMES[i], ">");
+    sign.foot(g, y + sign.rowH, nullptr, nullptr);
+    if (why) {
+      g.fillRoundRect(20, 140, SCREEN_W - 40, 34, 6, INK);
+      g.fillRoundRect(21, 141, SCREEN_W - 42, 32, 5, rgb565(255, 246, 226));
+      textCentre(g, 153, 1, INK, why);
+    }
+    drawKeys(g, "turn", "move", "click", sel ? "take it" : "on / off", "A", "back");
+  }
+} tutorialsScreen;
+Screen *scrTutorials = &tutorialsScreen;
+
 // ---------------------------------------------------------------- Attic > Cycle (spec 12.2, 12.3, 13.1)
 struct CycleSettingsScreen : Screen {
   enum { FERTILE, REMIND, HISTORY, COUNT };
@@ -2676,6 +2726,14 @@ struct JukeboxScreen : Screen {
   bool zoomable() const override { return false; }
   bool richButtons() const override { return true; }   // A on release, hold A + turn, hold B (decision 103)
   bool picking() const { return camTo > 0; }
+  int tourState() override { return !have ? 4 : cam != camTo ? -1 : menuOn ? 3 : picking() ? 0 : playerActive() ? 1 : 2; }
+  int tourSel() override { return level; }
+  void tourDo(int what) override {
+    if (what < 0) return;
+    menuOn = false;
+    slideTo(true);
+    go(L_MAIN, what == 1 && musicPlaylistCount() <= (allList >= 0 ? 1 : 0) ? M_SONGS : M_LISTS);
+  }
 
   int count() const {
     switch (level) {
@@ -2689,7 +2747,12 @@ struct JukeboxScreen : Screen {
     }
   }
   int rowOff() const { return level == L_SEARCH ? 1 : 0; }   // search: the letter wheel is the first row
-  void go(Level l, int s) { level = l; sel = s; letterAt = 0; scroll = target(); }
+  void go(Level l, int s) {   // the place remembered may be past the end now: a sync can shorten a list
+    level = l;
+    sel = s < count() ? s : 0;
+    letterAt = 0;
+    scroll = target();
+  }
   void enter() override {
     have = musicLoad();
     allList = -1;
@@ -3462,7 +3525,7 @@ struct BooksSettingsScreen : Screen {
 // ---------------------------------------------------------------- Settings
 struct SettingsScreen : Screen {
   const char *music() const override { return "attic"; }
-  enum { NAME, HABITS, BRIGHT, SOUND, MUSIC, JUKE, SLEEP, BKEY, CLOCK, SETTIME, WIFI, CYCLE, BOOKS, ABOUT, RESET, FRESH, COUNT };
+  enum { NAME, HABITS, BRIGHT, SOUND, MUSIC, JUKE, SLEEP, BKEY, CLOCK, SETTIME, WIFI, CYCLE, BOOKS, TUTORIALS, ABOUT, RESET, FRESH, COUNT };
   int sel = 0;
   bool editing = false;
   SettingsScreen() : Screen("Attic: Settings") {}
@@ -3513,6 +3576,7 @@ struct SettingsScreen : Screen {
       else if (sel == HABITS) app_push(&habitListScreen);
       else if (sel == CYCLE) app_push(&cycleSettingsScreen);
       else if (sel == BOOKS) app_push(&booksSettingsScreen);
+      else if (sel == TUTORIALS) app_push(scrTutorials);
       else if (sel == ABOUT) app_push(&aboutScreen);
       else if (sel == RESET) app_push(&resetScreen);
       else if (sel == FRESH) app_push(&freshScreen);
@@ -3545,6 +3609,7 @@ struct SettingsScreen : Screen {
     sign.row(g, y += R, WIFI, sel == WIFI, false, "Wi-Fi", netHasWifi() ? netSsid() : "off >");
     sign.row(g, y += R, CYCLE, sel == CYCLE, false, "Cycle", ">");
     sign.row(g, y += R, BOOKS, sel == BOOKS, false, "Books", ">");
+    sign.row(g, y += R, TUTORIALS, sel == TUTORIALS, false, "Tutorials", ">");
     sign.row(g, y += R, ABOUT, sel == ABOUT, false, "About", ">");
     sign.row(g, y += R, RESET, sel == RESET, false, "Reset settings", ">");
     sign.row(g, y += R, FRESH, sel == FRESH, false, "Fresh start", ">");
@@ -3633,6 +3698,7 @@ struct SetupScreen : Screen {
   SetupScreen() : Screen("Setup") {}
   bool showHud() const override { return false; }
   bool zoomable() const override { return false; }
+  int tourState() override { return page; }
   void enter() override { page = WELCOME; sel = 0; editing = false; }
   void go(int p) { page = p; sel = 0; editing = false; }
   int enabledList(HabitID *out) const {
@@ -3811,4 +3877,7 @@ Screen *scrGoodnight = &goodnightScreen;
 Screen *scrLibrary = &libraryScreen;
 Screen *scrFocus = &focusScreen;
 Screen *scrSetup = &setupScreen;
+int habitRoomSlot() { return habitRoomScreen.room; }
+int habitRoomSlotOf(int k) { return k == 0 ? R_KITCHEN : k == 1 ? R_BATHROOM : R_BEDROOM; }
+void habitRoomOpen(int slot) { habitRoomScreen.room = (Room)slot; app_push(&habitRoomScreen); }
 const char *habitRoomName() { return ROOM_NAMES[habitRoomScreen.room]; }

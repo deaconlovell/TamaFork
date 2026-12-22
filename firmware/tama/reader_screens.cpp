@@ -300,6 +300,13 @@ struct SavedSpot { uint32_t pos; uint32_t textLen; char anchor[33]; };
 static char openId[13];
 static bool shelfStale = false;   // a book was read: My Books lists them again
 
+bool readerFirstBook(char id[13]) {
+  id[0] = 0;
+  hal_list("/books/lib", [](const char *name, bool isDir, uint32_t, void *u) {
+    if (!isDir && strlen(name) == 16 && !strcmp(name + 12, ".tbk")) snprintf((char *)u, 13, "%.12s", name);
+  }, id);
+  return id[0] != 0;
+}
 bool readerOpen(const char *id) {
   char path[48];
   snprintf(path, sizeof path, "/books/lib/%s.tbk", id);
@@ -462,6 +469,7 @@ class ReaderScreen : public Screen {
     free(pic); pic = nullptr;
   }
 
+  int tourState() override { return !ok || ending ? 2 : mode == READ ? 0 : mode == MENU ? 1 : 2; }
   bool event(Ev e) override {
     bool r = handle(e);
     if (ok) readingInput(page.start, ending ? 100 : pagePercent());   // (nothing once the reader has closed)
@@ -1453,6 +1461,12 @@ class MyBooksScreen : public Screen {
   bool coversScreen() const override { return true; }
   const char *music() const override { return ""; }
 
+  int tourState() override { return asking ? 1 : 0; }
+  void tourDo(int what) override {
+    if (what == 0) { if (sel == (int)shelf.size()) sel = 0; }
+    else if (what == 1) { if (sel != (int)shelf.size()) { sel = shelf.size(); hop(); } }
+    else if (what == 2) say("Returned! (Just practice)");
+  }
   void enter() override {
     readerPrefsLoad();
     lift = 0;

@@ -446,6 +446,8 @@ struct CarnivalScreen : Screen {
   GameID result = G_MATHS;
   uint32_t spinAt = 0;
   bool spinning = false, rerolled = false;
+  int tourState() override { return spinning ? -1 : 0; }
+  void tourDo(int) override { rerolled = false; }   // the tour's spin was on the house
   int startIdx = 0, steps = 0;
   CarnivalScreen() : Screen("Carnival") {}
 

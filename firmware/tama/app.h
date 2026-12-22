@@ -8,6 +8,7 @@
 #include "hal.h"
 #include "input.h"
 
+const int TOUR_RESET = -1;
 struct Screen {
   const char *title;
   explicit Screen(const char *t) : title(t) {}
@@ -29,6 +30,12 @@ struct Screen {
   // the music of the screen below it.
   virtual const char *music() const { return nullptr; }
   virtual bool wantsPress() const { return false; }     // gets EV_PRESS (the knob going down)   // draws every pixel: no need to clear first
+  // For Dean's tours (tour.cpp, which names the numbers): what the screen is doing (-1: still moving),
+  // what is chosen on it, and setting it up for a step. TOUR_RESET: practice is over, start clean.
+  virtual int tourState() { return 0; }
+  virtual int tourSel() { return 0; }
+  virtual void tourDo(int what) { (void)what; }
+  virtual bool tourSpot(int &x0, int &y0, int &x1, int &y1) { return false; }   // what to light up, if the step doesn't say
 };
 
 void app_setup();
@@ -39,6 +46,8 @@ void app_push(Screen *s);
 void app_pop();
 void app_home();
 void app_zoom_to(int level);   // 0 floor plan, 1 Home, 2 forms: as the hold-and-turn zoom, flown
+void app_jump(int level);      // straight to a zoom level, everything else closed (no flying)
+void app_undraw_tour();       // the screen as it is without Dean on it (a transition is about to start from it)
 void app_dirty();        // redraw on the next loop
 void app_sleep_now();
 void app_block_sleep(bool on);  // the focus timer keeps the screen on

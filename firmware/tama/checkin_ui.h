@@ -3,6 +3,7 @@
 #include "app.h"
 #include "checkin.h"
 
+extern Screen *scrCheckin, *scrPastDays;
 extern Screen *scrCycle;      // zoomed in: the cycle dashboard
 extern Screen *scrCkHistory;  // Attic > Cycle > History: the month calendar
 

@@ -444,6 +444,9 @@ The HUD is hidden during onboarding.
 8. **Name your pet**: character picker (§8.3).
 9. **Done**: the Home screen.
 
+**Dean's welcome tour [NEW: decision 136]** goes along with this on a new device or after a Fresh start, and on to Home, the status
+list, the check-in page and the floor plan. At its end (or if it's skipped, once Home) 50 starting coins are paid, once.
+
 ### 8.2 New pet after the end of a cycle
 Name only: new egg → hatch → species reveal → name → Home. Habits, goals, settings, coins, room items,
 highscores and the Bestiary all carry over.
@@ -849,6 +852,7 @@ Main list (rotate to scroll, click to edit, A = back to Floor Plan / back to the
 | About | Info | Firmware version, credits (Tamanimals and its chain), battery voltage |
 - The original BLE "Manual Sync" screen (Doc 2 §4.15) is **on hold** along with the phone app.
 
+- **Tutorials [NEW: decision 136]**: a switch for tours in new rooms, and a list to play any of them again.
 - **Fresh start [CHANGED: decision 130]**: the last row. Wipes the pet, Bestiary, coins, items, habits, scores,
   settings and reading history; keeps every check-in (all the cycle data; decision 134), Wi-Fi, the sync settings, the songs and
   the books; restarts into first-time setup.
@@ -917,6 +921,10 @@ See §20.3. **[TBD]** location.
 
 ### 14.17 Onboarding screens
 See §8. The HUD is hidden.
+
+**Tours [NEW: decision 136].** Each room and app has a short tour by Dean the first time it's opened. A step waits for the real
+control and ignores others; the screen is dimmed but for what he's showing. Nothing done in a room's tour is saved. Hold A = skip,
+after a question. Games keep their own instructions.
 
 ### 14.18 Sync status (music)
 - Shown when Ber chooses "Sync now", or on the next screen-on after a nightly sync.

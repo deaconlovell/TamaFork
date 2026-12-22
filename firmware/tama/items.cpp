@@ -356,6 +356,16 @@ bool itemBuy(int id) {
   return true;
 }
 
+void itemLend(ItemKind slot) {
+  int first = 0;
+  for (auto &it : ITEMS) {
+    if (it.kind != slot) continue;
+    if (itemOwned(it.id)) return;
+    if (!first) first = it.id;
+  }
+  own(first);
+}
+
 bool itemFits(int id, DecorSpot s) {
   const Item *it = itemById(id);
   if (!it || s >= SPOT_COUNT) return false;
