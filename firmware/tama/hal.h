@@ -45,9 +45,9 @@ void *hal_big_alloc(size_t n);  // a big buffer that lives for good (PSRAM on th
 bool hal_file_exists(const char *path);
 
 // Fresh start (decision 130): forget every small saved record except the ones named, and every file
-// in the board's flash (below); then restart.
+// in the board's flash (below) except those in the folder keepDir ("/checkin"); then restart.
 void hal_saved_reset(const char *const *keep, int n);
-void hal_data_wipe();
+void hal_data_wipe(const char *keepDir);
 void hal_restart();
 
 // Ber's own data that must outlive the SD card (check-ins): the board's flash FAT partition.

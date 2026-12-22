@@ -373,3 +373,8 @@ Tama's cycle learning can start from.
 - Two new tiles, **Sociable** (Social, a happy feeling) and **Impulsive** (Self-image, no feeling). They are at the end of
   the item table, because saved check-ins hold item numbers. Icons: PixelLab.
 - Strengths from an app that only says mild / moderate / severe become 2 / 5 / 8 on the pain dial.
+
+134. **Fresh start keeps the check-ins** (Ber). The cycle data takes months to build up (and part of it came from another app,
+133), so Attic → Settings → Fresh start leaves the whole `/checkin` folder in the board's flash alone: every day, its answers,
+and so everything the cycle learning knows. The Bestiary and the rest still go. The reminder time and the fertile-window switch
+are settings, and go back to as-new. Sociable's tile now has the two cats; Impulsive keeps the red button (Ber's picks).

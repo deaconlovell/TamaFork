@@ -142,9 +142,11 @@ void hal_saved_reset(const char *const *keep, int n) {
   }
   storeWrite();
 }
-void hal_data_wipe() {
+void hal_data_wipe(const char *keepDir) {
   storeRead();
-  for (auto it = store.begin(); it != store.end();) it = it->first.rfind("file:", 0) == 0 ? store.erase(it) : std::next(it);
+  std::string keep = std::string("file:") + keepDir + "/";
+  for (auto it = store.begin(); it != store.end();)
+    it = it->first.rfind("file:", 0) == 0 && it->first.rfind(keep, 0) != 0 ? store.erase(it) : std::next(it);
   storeWrite();
 }
 void hal_restart() { emu.restarts++; }   // the tests start the parts again themselves

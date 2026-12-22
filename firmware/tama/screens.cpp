@@ -2099,7 +2099,7 @@ struct ResetScreen : Screen {
 } resetScreen;
 
 // ---------------------------------------------------------------- Attic > Fresh start (decision 130)
-// Everything as new except Wi-Fi, the sync settings, the songs and the books. Asked twice, "No" first both times.
+// Everything as new except the check-ins, Wi-Fi, the sync settings, the songs and the books. Asked twice, "No" first both times.
 struct FreshScreen : Screen {
   int sel = 0, step = 0;   // step 0: what it does; 1: sure?; 2: wiping
   bool shown = false;      // "Starting fresh..." is on the screen: wipe on the next frame
@@ -2136,7 +2136,7 @@ struct FreshScreen : Screen {
                       : sign.begin(g, "Are you sure?", "This can't be undone");
     sign.row(g, y, 0, sel == 0, false, "No, keep everything", nullptr);
     sign.row(g, y + sign.rowH, 1, sel == 1, false, step == 0 ? "Yes, start fresh" : "Yes, wipe it all", nullptr);
-    if (step == 0) sign.foot(g, y + 2 * sign.rowH, "Kept: Wi-Fi, songs, books", "Gone: pet, coins, habits, reading");
+    if (step == 0) sign.foot(g, y + 2 * sign.rowH, "Kept: cycle, Wi-Fi, songs, books", "Gone: pet, coins, habits, reading");
     else sign.foot(g, y + 2 * sign.rowH, who, "Coins, items, habits too");
     drawKeys(g, "turn", "choose", "click", "ok", "A", "back");
   }

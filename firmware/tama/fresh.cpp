@@ -15,7 +15,7 @@ static void collectNotes(const char *name, bool isDir, uint32_t, void *user) {
 void freshStartWipe() {
   playerStop();
   hal_saved_reset(KEEP, sizeof KEEP / sizeof KEEP[0]);   // settings, pet, coins, items, habits, scores, reading spots
-  hal_data_wipe();                                        // check-ins and the Bestiary
+  hal_data_wipe("/checkin");                              // the Bestiary; the check-ins stay (decision 134)
   // reading history on the card: progress and reader settings, sessions, paid-for books, notes
   static const char *const FILES[] = {"/books/state.json", "/books/state.json.part", "/books/sessions.json",
                                       "/books/sessions.json.part", "/books/rewarded.txt"};
@@ -23,7 +23,7 @@ void freshStartWipe() {
   std::vector<std::string> notes;
   hal_list("/books/lib", collectNotes, &notes);
   for (auto &n : notes) hal_fremove(("/books/lib/" + n).c_str());
-  hal_log("[fresh] wiped: kept Wi-Fi, the sync settings, the songs and the books\n");
+  hal_log("[fresh] wiped: kept the check-ins, Wi-Fi, the sync settings, the songs and the books\n");
 }
 
 void freshStart() {

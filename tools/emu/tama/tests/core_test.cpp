@@ -5130,7 +5130,6 @@ static void testEmoji() {
   fs::remove_all("emoji_card", ec);
 }
 
-// Attic > Fresh start (decision 130): everything goes but Wi-Fi, the sync settings, the songs and the books.
 // Decision 132: long text slides in its box when picked, and ends in ".." when not.
 static void testTextBox() {
   printf("-- text box\n");
@@ -5197,6 +5196,7 @@ static void testCheckinImport() {
   checkinClearAll();
 }
 
+// Attic > Fresh start (decision 130): everything goes but the check-ins, Wi-Fi, the sync settings, the songs and the books.
 static void testFreshStart() {
   namespace fs = std::filesystem;
   std::error_code ec;
@@ -5219,7 +5219,11 @@ static void testFreshStart() {
   walletReset(); itemsReset();
   walletEarn(500, "test");
   CHECK(itemBuy(1) && itemUse(1));
-  hal_data_write("/checkin/9800.bin", "x", 1);
+  hal_data_write("/bestiary/9800.bin", "x", 1);
+  int32_t ckDay = dayNumber(2025, 6, 1);
+  char ckl[64];
+  snprintf(ckl, sizeof ckl, "2025-06-01 2 0 %d,%d:5", CK_ACNE, CK_HEADACHE);
+  CHECK(checkinImportLine(ckl, ckDay + 30) == 1);
   hal_save("bpabcdef123456", "spot", 4);
   hal_save("wifi", "home-net", 8);
   hal_save("msync", "server", 6);
@@ -5241,7 +5245,14 @@ static void testFreshStart() {
   CHECK(hal_load("wifi", b, 8) == 8 && !memcmp(b, "home-net", 8));      // kept
   CHECK(hal_load("msync", b, 6) == 6);
   CHECK(!hal_load("bpabcdef123456", b, 4) && !hal_load("settings", b, sizeof settings) && !hal_load("items", b, 1));
-  CHECK(!hal_data_read("/checkin/9800.bin", b, 1));
+  CHECK(!hal_data_read("/bestiary/9800.bin", b, 1));
+  // every check-in and its answers stay (decision 134), as the next start-up reads them
+  checkinLoad();
+  CheckIn ck;
+  CheckInMore cm;
+  CHECK(checkinGet(ckDay, ck) && ck.flow == 2 && ckHas(ck, CK_ACNE) && ckHas(ck, CK_HEADACHE));
+  CHECK(checkinGetMore(ckDay, cm) && ckDetail(cm, CK_HEADACHE) && ckDetail(cm, CK_HEADACHE)->sev == 5);
+  checkinErase(ckDay);
   CHECK(fs::exists("fresh_card/books/lib/abcdef123456.tbk") && fs::exists("fresh_card/books/catalog.json"));
   CHECK(fs::exists("fresh_card/music/tracks/ab/song.mp3") && fs::exists("fresh_card/music/tracks.tsv"));
   CHECK(!fs::exists("fresh_card/books/lib/abcdef123456.notes.json") && !fs::exists("fresh_card/books/state.json"));

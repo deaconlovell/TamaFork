@@ -232,8 +232,8 @@ void hal_saved_reset(const char *const *keep, int n) {
   for (int i = 0; i < n; i++)
     if (!kept[i].empty()) prefs.putBytes(keep[i], kept[i].data(), kept[i].size());
 }
-// every file and folder under dir (the names first, then the removing, so the listing isn't disturbed)
-static void ffatWipe(const char *dir) {
+// every file and folder under dir, except the folder `keep` (the names first, then the removing, so the listing isn't disturbed)
+static void ffatWipe(const char *dir, const char *keep) {
   std::vector<String> files, dirs;
   File d = FFat.open(dir);
   if (!d || !d.isDirectory()) return;
@@ -244,11 +244,12 @@ static void ffatWipe(const char *dir) {
   }
   d.close();
   for (auto &p : files) FFat.remove(p);
-  for (auto &p : dirs) { ffatWipe(p.c_str()); FFat.rmdir(p); }
+  for (auto &p : dirs)
+    if (p != keep) { ffatWipe(p.c_str(), keep); FFat.rmdir(p); }
 }
-void hal_data_wipe() {
+void hal_data_wipe(const char *keepDir) {
   if (!ffatOk) return;
-  ffatWipe("/");
+  ffatWipe("/", keepDir);
   FFat.mkdir("/checkin");
   FFat.mkdir("/bestiary");
 }
