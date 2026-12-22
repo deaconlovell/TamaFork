@@ -47,6 +47,12 @@ void checkinClearAll();                               // tests (memory only)
 void checkinErase(int32_t day);                       // as if that day was never checked in (serial console)
 // the strongest feeling (spec 12.3), MOOD_NONE if none; with answers, a strong item counts more than a slight one
 PetMood checkinFeeling(const CheckIn &c, const CheckInMore *more = nullptr);
+// Bringing in days from another app (decision 133): only ever adds. A day already checked in keeps its own
+// bleeding, discharge and answers, and gains the items it didn't have. Returns 0 = nothing new, 1 = a new day, 2 = added to.
+int checkinMerge(int32_t day, const CheckIn &c, const CheckInMore *more);
+// One line of an import: "2026-10-06 FLOW DISCHARGE ITEM[:STRENGTH],ITEM..." (item numbers, or - for none).
+// As checkinMerge, or -1 if the line isn't right (nothing is saved). No days after `today`.
+int checkinImportLine(const char *line, int32_t today);
 uint32_t checkinVersion();                            // changes whenever any check-in is saved
 
 // ------------------------------------------------------------- learning (spec 13.2)

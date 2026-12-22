@@ -6,8 +6,8 @@
 #define CK_FLOW_COUNT 6
 #define CK_DIS_COUNT 6
 #define CK_CAT_COUNT 24
-#define CK_ITEM_COUNT 151
-#define CK_ICON_COUNT 199
+#define CK_ITEM_COUNT 153
+#define CK_ICON_COUNT 201
 
 enum CkScreen : uint8_t { CK_SCR_BLEED, CK_SCR_BODY, CK_SCR_MIND };
 struct CkChoice { const char *label, *full; uint8_t icon; };
@@ -211,6 +211,8 @@ enum : uint8_t {
   CK_PTSD,
   CK_EATING,
   CK_PMEBIP,
+  CK_SOCIABLE,
+  CK_IMPULSIVE,
 };
 static const CkItem CK_ITEMS[] = {
   {"Clots", "Blood clots", 0, 36, 255},
@@ -364,6 +366,8 @@ static const CkItem CK_ITEMS[] = {
   {"PTSD", "PTSD", 23, 184, 255},
   {"Eating", "Eating disorders", 23, 185, 255},
   {"Bipolar", "Bipolar disorder", 23, 186, 255},
+  {"Sociable", "Feeling sociable or wanting company", 19, 187, 0},
+  {"Impulsive", "Feeling impulsive or acting without thinking", 18, 188, 255},
 };
 #define CK_Q_COUNT 16
 enum CkQKind : uint8_t { CKQ_SEV, CKQ_DIAL, CKQ_ONE, CKQ_MANY };
@@ -539,18 +543,20 @@ static const uint8_t CK_ITEM_QS[][4] = {
   {1, 255, 255, 255},  // ptsd
   {1, 255, 255, 255},  // eating
   {1, 255, 255, 255},  // pmebip
+  {1, 255, 255, 255},  // sociable
+  {1, 255, 255, 255},  // impulsive
 };
 enum : uint8_t {
-  CKI_NEXT = 187,
-  CKI_SAVE = 188,
-  CKI_CHECKIN = 189,
-  CKI_PASTDAYS = 190,
-  CKI_NUDGE = 191,
-  CKI_PH_MENSTRUAL = 192,
-  CKI_PH_FOLLICULAR = 193,
-  CKI_PH_OVULATORY = 194,
-  CKI_PH_LUTEAL = 195,
-  CKI_TIP = 196,
-  CKI_PATTERN = 197,
-  CKI_FERTILE = 198,
+  CKI_NEXT = 189,
+  CKI_SAVE = 190,
+  CKI_CHECKIN = 191,
+  CKI_PASTDAYS = 192,
+  CKI_NUDGE = 193,
+  CKI_PH_MENSTRUAL = 194,
+  CKI_PH_FOLLICULAR = 195,
+  CKI_PH_OVULATORY = 196,
+  CKI_PH_LUTEAL = 197,
+  CKI_TIP = 198,
+  CKI_PATTERN = 199,
+  CKI_FERTILE = 200,
 };

@@ -38,6 +38,7 @@ static void help() {
       "  habits | log HABIT | undo               today's habits; log one (water food coffee teeth\n"
       "                                          shower tidy focus entertainment); undo the last\n"
       "  ckclear                                 forget today's check-in\n"
+      "  ckin DATE FLOW DISCHARGE ITEMS          add a day from another app (checkin_import.py)\n"
       "  carnival | play maths|dino|clock        go outdoors / straight to a game\n"
       "  fonts                                   the e-reader's font test (rotate, click, long click, B)\n"
       "  read ID                                 open /books/lib/ID.tbk in the reader\n"
@@ -105,6 +106,10 @@ static void handle(String s) {
   } else if (s == "ckclear") {   // forget today's check-in
     if (checkinTodayDay() >= 0) checkinErase(checkinTodayDay());
     Serial.println("[checkin] today's check-in cleared");
+    app_dirty();
+  } else if (s.startsWith("ckin ")) {   // one day from another app (tools/remote/checkin_import.py)
+    int r = app_time_ok() ? checkinImportLine(s.c_str() + 5, tamaDay(app_now())) : -1;
+    Serial.printf("[ckin] %s\n", r < 0 ? "refused" : r == 0 ? "nothing new" : r == 1 ? "new day" : "added to");
     app_dirty();
   } else if (s.startsWith("name ")) {
     petSetName(s.substring(5).c_str());

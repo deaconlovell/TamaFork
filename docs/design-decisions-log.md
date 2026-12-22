@@ -363,3 +363,13 @@ over wrapping, and sliding only for what is picked. Now:
   text that runs past its lines.
 - The emulator checks every screen the tests draw and prints `TEXTCHECK` for text off the screen or letters drawn over
   other letters (more than a few pixels, and not under something drawn later). What's left are frames mid-animation.
+
+133. **Check-ins from another app; Sociable and Impulsive tiles** (Ber). Ber's earlier cycle app holds months of days the
+Tama's cycle learning can start from.
+- `tools/remote/checkin_import.py` reads a plain text file (a day a line, items by name), checks it, and sends it over USB;
+  the board's `ckin` command takes a day at a time. It **only adds**: a day already checked in keeps its own bleeding,
+  discharge and answers, and gains the items it lacked (Ber: combine). Sending the file twice changes nothing.
+- Ber's file and its converter stay in `private/` and are never committed.
+- Two new tiles, **Sociable** (Social, a happy feeling) and **Impulsive** (Self-image, no feeling). They are at the end of
+  the item table, because saved check-ins hold item numbers. Icons: PixelLab.
+- Strengths from an app that only says mild / moderate / severe become 2 / 5 / 8 on the pain dial.

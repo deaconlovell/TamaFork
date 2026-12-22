@@ -239,6 +239,9 @@ ITEMS = [
     ('pme', 'ptsd', 'PTSD', 'PTSD', None, 'cracked blue shield'),
     ('pme', 'eating', 'Eating', 'Eating disorders', None, 'plate with fork and knife'),
     ('pme', 'pmebip', 'Bipolar', 'Bipolar disorder', None, 'sun and moon together'),
+    # Added later (decision 133). New items go here, at the end, whatever their category: saved check-ins hold item numbers
+    ('social', 'sociable', 'Sociable', 'Feeling sociable or wanting company', 'Happy', 'two smiling yellow round faces side by side'),
+    ('self', 'impulsive', 'Impulsive', 'Feeling impulsive or acting without thinking', None, 'big red push button on a yellow base'),
 ]
 
 # Follow-up questions (Ber, 2026-12-10: "tracking needs to be more granular"): ticking an item pops up a card

@@ -5171,6 +5171,32 @@ static void testTextBox() {
   emu.manualTime = was;
 }
 
+// Decision 133: days from another app are added to what's there, never over it.
+static void testCheckinImport() {
+  printf("-- check-in import\n");
+  checkinClearAll();
+  int32_t day = dayNumber(2026, 10, 6), today = dayNumber(2026, 12, 22);
+  char l[80];
+  snprintf(l, sizeof l, "2026-10-06 2 0 %d,%d:5", CK_ACNE, CK_HEADACHE);
+  CHECK(checkinImportLine(l, today) == 1);
+  CheckIn c;
+  CheckInMore m;
+  CHECK(checkinGet(day, c) && c.flow == 2 && ckHas(c, CK_ACNE) && ckHas(c, CK_HEADACHE) && ckCat(c, CK_CAT_SKIN) && ckCat(c, CK_CAT_HEAD));
+  CHECK(checkinGetMore(day, m) && m.n == 1 && ckDetail(m, CK_HEADACHE)->sev == 5);
+  CHECK(checkinImportLine(l, today) == 0);   // again: nothing new
+  snprintf(l, sizeof l, "2026-10-06 4 5 %d:9,%d", CK_HEADACHE, CK_SOCIABLE);   // its own answers stay; new items join
+  CHECK(checkinImportLine(l, today) == 2);
+  CHECK(checkinGet(day, c) && c.flow == 2 && c.discharge == 0 && ckHas(c, CK_ACNE) && ckHas(c, CK_SOCIABLE) && ckCat(c, CK_CAT_SOCIAL));
+  CHECK(checkinGetMore(day, m) && ckDetail(m, CK_HEADACHE)->sev == 5);
+  CHECK(checkinImportLine("2026-07-16 3 0 -", today) == 1);
+  uint32_t v = checkinVersion();
+  for (const char *bad : {"", "hello", "2026-12-23 1 0 -", "2023-12-23 1 0 -", "2026-02-30 1 0 -", "2026-07-17 6 0 -", "2026-07-17 1 6 -",
+                          "2026-07-17 1 0", "2026-07-17 1 0 200", "2026-07-17 1 0 1,", "2026-07-17 1 0 1x", "2026-07-17 1 0 1:1"})
+    CHECK(checkinImportLine(bad, today) == -1);
+  CHECK(checkinVersion() == v);
+  checkinClearAll();
+}
+
 static void testFreshStart() {
   namespace fs = std::filesystem;
   std::error_code ec;
@@ -5274,6 +5300,7 @@ int main(int argc, char **argv) {
   testWallet();
   testFreshStart();
   testTextBox();
+  testCheckinImport();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

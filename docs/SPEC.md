@@ -715,7 +715,8 @@ A small copy of the phase ring sits in the HUD between the coins and the time, s
 
 ### 13.5 Storage
 Check-ins are kept **forever, on the device only**, in the board's own flash (the FAT partition), not the SD card:
-`/checkin/YYYY.bin`, one fixed-size record per day of the year. No export or backup for now. The Bestiary shows a
+`/checkin/YYYY.bin`, one fixed-size record per day of the year. No export or backup for now. Check-ins from another app can be
+brought in over USB (`tools/remote/checkin_import.py`, decision 133): it only adds, never replaces. The Bestiary shows a
 summary of the check-ins during each pet's life.
 
 ---

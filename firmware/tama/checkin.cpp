@@ -152,6 +152,66 @@ void checkinErase(int32_t day) {
   version++;
 }
 
+int checkinMerge(int32_t day, const CheckIn &c, const CheckInMore *mo) {
+  int yd;
+  if (yearOf(day, yd) < 0) return -1;
+  CheckIn was, now;
+  CheckInMore m;
+  bool had = checkinGet(day, was);
+  checkinGetMore(day, m);
+  now = had ? was : c;
+  now.logged = 1;
+  now.cats |= c.cats;
+  for (int i = 0; i < CK_ITEM_COUNT; i++) {
+    if (!ckHas(c, i)) continue;
+    bool mine = had && ckHas(was, i);
+    ckSet(now, i, true);
+    const CkDetail *d = mo && !mine ? ckDetail(*mo, i) : nullptr;   // an item it had keeps its own answers
+    if (d)
+      if (CkDetail *to = ckDetail(m, i, true)) *to = *d;
+  }
+  if (had && !memcmp(&was, &now, sizeof now)) return 0;
+  checkinPut(day, now, &m);
+  return had ? 2 : 1;
+}
+
+int checkinImportLine(const char *line, int32_t today) {
+  int y, mo, d, flow, dis, at = 0;
+  if (sscanf(line, "%d-%d-%d %d %d %n", &y, &mo, &d, &flow, &dis, &at) != 5 || !at) return -1;
+  DateTime t = {(int16_t)y, (int8_t)mo, (int8_t)d, 12, 0, 0};
+  if (!dtValid(t) || flow < 0 || flow >= CK_FLOW_COUNT || dis < 0 || dis >= CK_DIS_COUNT) return -1;
+  int32_t day = dayNumber(y, mo, d);
+  if (day > today) return -1;
+  CheckIn c = {};
+  CheckInMore m = {};
+  c.flow = flow;
+  c.discharge = dis;
+  const char *p = line + at;
+  if (!strcmp(p, "-")) p++;
+  else for (;;) {
+    char *e;
+    long it = strtol(p, &e, 10), sev = 0;
+    if (e == p || it < 0 || it >= CK_ITEM_COUNT) return -1;
+    p = e;
+    if (*p == ':') {
+      sev = strtol(++p, &e, 10);
+      if (e == p || sev < 1 || sev > ckScale(it)) return -1;
+      p = e;
+    }
+    ckSet(c, it, true);
+    if (CK_ITEMS[it].cat != CK_CAT_BLEED) c.cats |= 1u << CK_ITEMS[it].cat;
+    if (sev) {
+      CkDetail *q = ckDetail(m, it, true);
+      if (!q) return -1;
+      q->sev = sev;
+    }
+    if (*p != ',') break;
+    p++;
+  }
+  if (*p) return -1;
+  return checkinMerge(day, c, &m);
+}
+
 uint32_t checkinVersion() { return version; }
 
 PetMood checkinFeeling(const CheckIn &c, const CheckInMore *mo) {
