@@ -68,7 +68,7 @@ def collect():
         if a in files and b in files:
             files[a], files[b] = files[b], files[a]
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import chunky_apply, redraw_build
+    import chunky_apply, fill_holes, redraw_build
     # pictures redrawn with PixelLab (4 key poses each, kept out of git) are rebuilt from their keys
     keydir = os.path.join(ROOT, "tools", "art", "sprite-redraw")
     from concurrent.futures import ProcessPoolExecutor
@@ -79,6 +79,9 @@ def collect():
         files.update(zip(redrawn, pool.map(redraw_build.build, [files[n] for n in redrawn],
                                            [keydir] * len(redrawn), [base[n] for n in redrawn])))
         files.update(zip(chunky, pool.map(chunky_apply.apply, [files[n] for n in chunky])))
+    for f in fill_holes.FILL:
+        if f"animals/{f}.bin" in files:
+            files[f"animals/{f}.bin"] = fill_holes.apply(files[f"animals/{f}.bin"])
     print(f"{len(redrawn)} redrawn (tools/art/sprite-redraw)")
     print(f"{len(chunky)} resized (chunky.txt)")
     print(f"{len(files)} files ({hd} HD, {len(files) - hd} pixel art), "

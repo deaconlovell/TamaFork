@@ -413,7 +413,7 @@ reading page itself stays as it was.
 - Serial `nap N` really sleeps for N seconds even on USB, and reports, to check sleep from afar.
 138. **Sprite redraws, batch 2** (Ber picked each on a review page). 79 pictures were redrawn; 70 are in: 46 as drawn and 24
   chunkier (`chunky.txt`), with bat 195's baby and little guy swapped (sd_upload.py's SWAP). Eight went back and were drawn again
-  from their older stages, so babies match their family: on the page with the Ocelot baby, awaiting picks.
+  from their older stages, so babies match their family; five of those are in (docs/sprite-review.md).
 - **Which way a creature faces is now known, not guessed.** The old guess (the fuller half of the picture) was wrong for about
   240 pictures. All face right but the 20 in sprite.cpp's `drawnFacingLeft`; those also walked backwards, as their two walk
   drawings are swapped in the pack, so they are put right as they load. A new picture that faces left must be added there.
