@@ -424,13 +424,19 @@ static void testApp() {
   CHECK(!app_asleep() && app_top() == scrHome);
   CHECK(emu.backlight == settingsBacklight());
 
-  // Any input wakes to Home, even from deep in a menu
+  // Only a click wakes it, to Home, even from deep in a menu: not a turn, A or B, however long (decision 143)
   openSettings(); turn(9); press(BTN_PUSH);
   CHECK(app_top() == scrSetClock);
   run(31000);
   CHECK(app_asleep());
-  turn(1);
-  run(300);
+  turn(1); run(300);
+  CHECK(app_asleep() && emu.backlight == 0);
+  turn(-9); press(BTN_A); press(BTN_B); holdA(); holdB(); aTurn(3); run(300);
+  CHECK(app_asleep() && emu.backlight == 0);
+  emu.buttons |= BTN_A; run(200);   // A squashed against something: the click still wakes it
+  press(BTN_PUSH);
+  CHECK(!app_asleep());
+  emu.buttons &= ~BTN_A; run(300);
   CHECK(!app_asleep() && app_top() == scrHome && app_depth() == 1);
 
   // B = "Screen off" by default; holding B doesn't wake it straight back up
@@ -440,7 +446,7 @@ static void testApp() {
   CHECK(app_asleep());
   emu.buttons &= ~BTN_B; run(500);
   CHECK(app_asleep());
-  press(BTN_A); run(300);
+  press(BTN_PUSH); run(300);
   CHECK(!app_asleep());
 
   // The focus timer (later) will block sleep
@@ -450,7 +456,7 @@ static void testApp() {
   app_block_sleep(false);
   run(31000);
   CHECK(app_asleep());
-  press(BTN_A); run(300);
+  press(BTN_PUSH); run(300);
 
   // Settings > Habits > Water: 9 a day up to 11, and Coffee off
   openSettings(); turn(1); press(BTN_PUSH);
@@ -798,12 +804,14 @@ static void testBedAndFocus() {
   run(2500);
   CHECK(app_asleep() && app_top() == scrHome && petAsleep());
   CHECK(petSchedule().lastSleepDurMin == 450);
-  // two hours on, a button wakes it early, and the time is remembered
+  // two hours on, a click wakes it early, and the time is remembered
   DateTime later = {2026, 12, 8, 0, 30, 0};
   hal_rtc_write(later);
   run(1200);
   CHECK(app_asleep() && petAsleep());
-  press(BTN_A);
+  press(BTN_A); press(BTN_B); turn(2);
+  CHECK(app_asleep() && petAsleep());
+  press(BTN_PUSH);
   CHECK(!app_asleep() && !petAsleep() && app_top() == scrHome);
   CHECK(petSchedule().n == 1 && petSchedule().wakeMin[0] == 30);
   run(300);                       // buttons count again once all are let go
@@ -819,7 +827,7 @@ static void testBedAndFocus() {
   hal_rtc_write(after);
   run(1200);
   CHECK(app_asleep() && !petAsleep() && petSchedule().n == 2);
-  press(BTN_A);                    // wakes the screen only
+  press(BTN_PUSH);                 // wakes the screen only
   CHECK(!app_asleep());
   run(300);
 
@@ -1865,7 +1873,7 @@ static void testNet() {
   hal_rtc_write(DateTime{2026, 12, 10, 15, 30, 0});
   run(2500);
   CHECK(emu.wifiConnects == before + 1 && !emu.wifiOn);
-  press(BTN_A);                    // wake it again for the tests after
+  press(BTN_PUSH);                 // wake it again for the tests after
   run(400);
   netForget();
 
@@ -2176,7 +2184,7 @@ static void testSounds() {
   soundPlay(SFX_COIN);
   CHECK(!emu.audioOn);
   settings.sound = 5;
-  if (app_asleep()) { press(BTN_A); run(300); }
+  if (app_asleep()) { press(BTN_PUSH); run(300); }
 }
 
 // Background music (decision 113): made-up loops on a card of its own
@@ -3491,12 +3499,12 @@ static void testReaderTimeout() {
   CHECK(!app_asleep() && app_top() == scrReader);
   stillRun(95000);
   CHECK(app_asleep());
-  press(BTN_A);                     // wakes the screen
+  press(BTN_PUSH);                  // wakes the screen
   run(300);
   backHome();
   stillRun(35000);                  // elsewhere, the setting's 30 s
   CHECK(app_asleep());
-  press(BTN_A);
+  press(BTN_PUSH);
   run(300);
   settings.sleepIdx = SLEEP_COUNT - 1;   // never: the reader doesn't change that
   CHECK(readerOpen("a0b1c2d3e4f5"));
@@ -3623,7 +3631,7 @@ static void testBgm() {
   app_sleep_now();
   run(800);
   CHECK(!soundMusicNow()[0]);
-  press(BTN_A);
+  press(BTN_PUSH);
   run(800);
   CHECK(!strcmp(soundMusicNow(), "home"));
   run(4000);
@@ -3976,7 +3984,9 @@ static void testMusic() {
   app_sleep_now();
   run(2000);
   CHECK(emu.audioFrames > f + 44100 && playerPlaying());
-  press(BTN_A);                    // wakes it (the press does nothing else)
+  press(BTN_A); press(BTN_B); turn(3); run(400);   // music in a pocket: knocks do nothing
+  CHECK(app_asleep() && playerPlaying());
+  press(BTN_PUSH);                 // wakes it (the click does nothing else)
   run(400);
   CHECK(!app_asleep() && app_top() == scrMusic && playerPlaying());
   app_home();                      // leaving, any way at all, stops it
@@ -4466,7 +4476,7 @@ static void testFilms() {
     itemsReset();
     walletEarn(1500, "test");
     run(3000);
-    if (petAsleep()) press(BTN_A);   // wake it from the goodnight above
+    if (petAsleep()) press(BTN_PUSH);   // wake it from the goodnight above
     run(400);
     app_home(); run(20);
     uint32_t n = 0;
@@ -5410,7 +5420,7 @@ static void testTours() {
   // the screen goes off here: he is still there after
   app_sleep_now(); run(300);
   CHECK(!tourShowing());
-  press(BTN_B); run(500);
+  press(BTN_PUSH); run(500);
   CHECK(tourAt(TOUR_WELCOME, 10));
   holdTurn(1);
   CHECK(app_top() == scrCycle && tourAt(TOUR_WELCOME, 11));
@@ -5486,7 +5496,7 @@ static void testTours() {
   CHECK(tourAt(TOUR_BATHROOM, 2));
   app_sleep_now(); run(100);
   CHECK(!hal_practice && tourNow() == -1 && !habitToday(HABIT_SHOWER) && !habitToday(HABIT_TEETH));
-  press(BTN_B); run(500);
+  press(BTN_PUSH); run(500);
   // the whole of it, from the Attic
   uint32_t shower = habitLastTs(HABIT_SHOWER);
   CHECK(!tourReplay(TOUR_BATHROOM) && tourAt(TOUR_BATHROOM, 0));

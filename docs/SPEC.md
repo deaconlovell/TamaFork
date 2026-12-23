@@ -34,7 +34,7 @@ Items marked **[LATER]** are planned but out of scope for the first builds.
 | 19 | Food is back | **HABIT_FOOD** (reverses decision 1): logged in the Kitchen (Water / Coffee / Food), default goal **3 meals/day**, within-day slots like Water, enabled by default. Priority: Teeth > Shower > Water > Food > Coffee > Focus > Tidy > Entertainment. Scored like Water. Overlays **[TBD]** (art pass). | §9, §10, §11, §14.5 |
 | 20 | Need faces | While a need is active the pet shows: Shower → **dirty**, Water or Food → **hungry**, Coffee → **tired**. Other needs show only the bubble/icon (more faces in a later art pass). | §7.4, §10 |
 | 21 | Face priority | An active need's face **wins over** the logged mood; the mood shows when nothing is due. | §7.4 |
-| 22 | Sleep timer end | When the bedroom sleep time runs out the pet wakes (and `wakeTime` is recorded) but **the screen stays off**; the next input shows Home. An early wake by any button works as before. | §6.4 |
+| 22 | Sleep timer end | When the bedroom sleep time runs out the pet wakes (and `wakeTime` is recorded) but **the screen stays off**; the next click shows Home. A click also wakes it early. | §6.4 |
 | 23 | Stage names | The three stages are called **Baby** (days 1–10), **Little guy** (11–20) and **Adult** (21–30) everywhere (was cub / juvenile / adult). | §7, §14 |
 | 24 | Daily check-in | The mood and cycle forms become **one daily check-in** of symbol tiles (bleeding, discharge, body and mind categories, then their items), and the zoomed-in view becomes a **cycle dashboard** that learns the phases, predicts the next period, finds Ber's own symptom patterns and explains "why you might feel this way". Fertility info is off by default. | §12, §13, §14.13, §14.14 |
 | 25 | Coin sources | Besides games: a **habit allowance** (1 coin per log up to the day's goal for Water, Food, Coffee and Teeth; 1 per 10 min of Focus up to its goal; 3 for a Shower or Tidy logged that day; 5 for reaching the Steps goal when Steps is on) and a **full-day bonus of 10** when every habit that's on is met (count goals reached, Focus goal reached, nothing overdue). Undoing or editing a log takes its coins back. Rates provisional. | §16.1 |
@@ -252,8 +252,8 @@ Debounce in software (around 5 ms for buttons; the encoder uses a quadrature sta
 - Zooming past either end does nothing.
 - **Zoom is disabled in games and during text entry.** **[CHANGED]**
 - **B is overridden** by: Library (Stopwatch/Timer mode switch), Carnival roulette (re-roll), and any screen that says so. (Flip the Frog no longer uses B: slow time is automatic while aiming, §17.)
-- **Wake:** any input wakes the device from screen-off or light sleep, and the device **always returns to Home**.
-  The waking input is consumed and does nothing else.
+- **Wake:** only a **click of the knob** wakes the device from screen-off or light sleep (decision 143: A, B and turns are
+  too easily knocked), and the device **always returns to Home**. That click is consumed and does nothing else.
 - Any input resets the screen-timeout timer.
 
 ---
@@ -342,7 +342,7 @@ Debounce in software (around 5 ms for buttons; the encoder uses a quadrature sta
 ### 6.3 Screen timeout and light sleep
 - Screen timeout options: **30 s / 60 s (default) / 120 s / Never.**
 - On timeout: the backlight dims, then the display turns off and the device enters **ESP32 light sleep**. Wake sources:
-  any encoder movement, encoder click, A, B (GPIO wake), plus an RTC timer for background ticks.
+  the encoder's click only (GPIO wake; decision 143), plus an RTC timer for background ticks.
 - Background ticks while asleep (every ~60 s, or the next due event): need checks, the step counter, midnight
   rollover, and the scheduled music sync. These run headless without turning the screen on. **[TBD]** decide
   whether a newly active need should wake the screen or blink a notification. There is no LED or buzzer;
@@ -351,14 +351,14 @@ Debounce in software (around 5 ms for buttons; the encoder uses a quadrature sta
   Music playback also prevents light sleep that would interrupt audio (the screen may still turn off).
   **[TBD]** whether audio keeps playing with the screen off. Suggested: yes.
 
-- **Built (decision 137):** light sleep with the display panel asleep too, a 60 s timer and every control as wake sources; only the
+- **Built (decision 137):** light sleep with the display panel asleep too, a 60 s timer and the knob's click as wake sources; only the
   screen goes off while plugged into a computer (Ber: so it can be debugged). The battery's hourly diary: serial `batlog`.
 
 ### 6.4 Bedroom sleep (user-initiated)
 - Bedroom → Put to sleep → duration picker (15-minute steps, 15 min to 12 h, default = last used, or 8 h
   the first time) → click to confirm → about 1 s animation of the pet going to bed → fade to black → sleep.
 - During bedroom sleep, `isSleeping = true`, all reminders are suppressed, and the pet shows as asleep.
-- Wake: an **RTC alarm at the end of the duration, or any button/encoder input (early wake)** **[CHANGED]**
+- Wake: an **RTC alarm at the end of the duration, or a click of the knob (early wake)** **[CHANGED]**
   (decision 13). Either way, record `wakeTime` and return to Home.
 - Implementation: use **light sleep** with timer + GPIO wake (it keeps RAM and allows button wake), or deep
   sleep with EXT1 GPIO wake on the encoder/button pins (they're all RTC-capable GPIOs). Background ticks still run
@@ -947,7 +947,7 @@ after a question. Games keep their own instructions.
 
 ```
                         [ SLEEP / SCREEN OFF ]
-                               │ any input
+                               │ click
                                ▼
                           HOME (Normal)
               ┌────────────────┼────────────────┐
@@ -1393,7 +1393,7 @@ The device ignores `index.html`, `status.json` and `problems.json` (the dashboar
   - Nightly: when it's due and nobody has touched the device for 10 minutes, the screen goes off for it (even with
     the screen-off timer off).
   - Nightly: 00:30 to 5 am with the screen off, a network saved, the clock set, no music on; charging or the battery
-    at the threshold. Any button stops it (the device wakes at once) and it carries on the next time the screen is off
+    at the threshold. A click stops it (the device wakes at once) and it carries on the next time the screen is off
     that night; after a failure it tries again 20 minutes later. It stops by itself if the battery falls 10% under
     the threshold while not charging.
   - Details: at most 2,048 songs a night (the rest the next). Each song is checked by size and CRC32 (zlib's) before

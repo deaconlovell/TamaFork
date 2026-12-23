@@ -56,8 +56,8 @@ void hal_restart();
 size_t hal_data_read(const char *path, void *buf, size_t len);
 bool hal_data_write(const char *path, const void *buf, size_t len);
 
-// Screen is already dark. Sleep until any input or about a minute passes.
-// Returns true if an input woke it. (The emulator returns false at once.)
+// Screen is already dark. Sleep until the knob is clicked or about a minute passes.
+// Returns true if the click woke it. (The emulator returns false at once.)
 bool hal_idle_sleep();
 
 // Wi-Fi (2.4 GHz station). Off unless a sync is running (spec 20.1). These block, for a few

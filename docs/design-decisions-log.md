@@ -446,3 +446,7 @@ reading page itself stays as it was.
   server gets its songs. The sync now also counts the songs in the card's file and fetches it again if the server says another number.
 - **Dean's jukebox tour shows how to skip:** hold B for the next song (he waits for it). Holding A goes back one, but
   during a tour that asks to skip the tour, so he only says it.
+
+143. **Only a click of the knob wakes it** (Ber: knocks on A, B and the knob's turning kept waking it, and use the battery). A, B and
+  turns do nothing with the screen off, whether the board is really asleep, on USB, or playing music in the dark. The click also
+  is what stops a nightly sync and wakes a pet put to bed early. Serial: `click` wakes it, `cw` no longer does.

@@ -26,7 +26,7 @@ static bool homing = false;  // going straight home: no flying out of rooms on t
 static bool dirty = true;
 static bool asleep = false;
 static bool sleepBlocked = false;
-static bool sleepQuiet = false;         // asleep and every button has been let go
+static bool sleepQuiet = false;         // asleep and the knob has been let go
 static bool wakeGuard = false;          // after waking: ignore input until everything is let go
 static uint32_t guardQuietSince = 0;
 static uint32_t lastInput = 0;
@@ -122,7 +122,7 @@ static void fadeStep(uint32_t t) {
 
 static void wake(uint32_t t) {
   asleep = false;
-  if (petAsleep()) petWake(now);  // put to bed: any button wakes it early (spec 6.4)
+  if (petAsleep()) petWake(now);  // put to bed: a click wakes it early (spec 6.4)
   if (!playerActive() || settings.jukeAll) app_home();   // music in the jukebox: wake up still in it (decision 102)
   wakeGuard = true;
   guardQuietSince = t;
@@ -336,17 +336,18 @@ void app_loop() {
       netSync(now, timeOk, clockSet);
       if (clockSet) { clockForce = true; readClock(hal_millis()); }
     } else if (musicSyncDue(now, timeOk, t)) {   // the nightly music sync (spec 20.4): off until Ber turns it on
-      // any button stops it (so the device wakes at once); it carries on the next time the screen is off tonight
-      MusicSyncReport m = musicSyncRun(false, now, [](const char *, uint64_t, uint64_t) { return hal_buttons() == 0; });
+      // a click stops it (so the device wakes at once); it carries on the next time the screen is off tonight
+      MusicSyncReport m = musicSyncRun(false, now, [](const char *, uint64_t, uint64_t) { return !(hal_buttons() & BTN_PUSH); });
       // then the books (docs/ereader.md §9.1): progress, catalog, covers; the dictionary only while charging
       if (m.result != MS_STOPPED && m.result != MS_NO_WIFI && m.result != MS_NO_CARD)
-        libSync(hal_charging(), [](uint32_t, uint32_t) { return hal_buttons() == 0; });
+        libSync(hal_charging(), [](uint32_t, uint32_t) { return !(hal_buttons() & BTN_PUSH); });
     }
-    Ev e = input.next();
-    input.clear();
-    // The button that put it to sleep (B) may still be held: wait for it to be let go.
-    if (!sleepQuiet) { if (!raw) sleepQuiet = true; return; }
-    if (activity || e != EV_NONE) wake(t);
+    // Only a click of the knob wakes it (decision 143): A, B and turns happen by accident in a pocket.
+    bool push = raw & BTN_PUSH;
+    for (Ev e = input.next(); e != EV_NONE; e = input.next()) push |= e == EV_PRESS || e == EV_CLICK || e == EV_LONG_CLICK;
+    // The click that put it to sleep may still be held: wait for it to be let go.
+    if (!sleepQuiet) { if (!(raw & BTN_PUSH)) sleepQuiet = true; return; }
+    if (push) wake(t);
     else if (!TAMA_NO_SLEEP && !playerPlaying() && hal_idle_sleep()) wake(hal_millis());   // music keeps it awake
     return;
   }

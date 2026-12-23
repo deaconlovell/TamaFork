@@ -49,7 +49,7 @@ Rotate = move/adjust. Click = select. Long click (hold ≥ 600 ms, no turning): 
 Hold click + rotate 4 clicks = zoom (floor plan ⇄ home ⇄ mood/cycle forms; disabled in games and text entry).
 A = back. B = shortcut, decided per room/function. Both act on the press, except in the jukebox (decision 103),
 where both are sent on release, with holds of their own (hold A + rotate = jump a letter); there A backs out and then asks to leave (decision 141).
-Any input wakes the device and returns to Home, except with music on (it plays only in the jukebox, and stops on leaving).
+Only a click of the knob wakes the device (decision 143); it returns to Home, except with music on (it plays only in the jukebox, and stops on leaving).
 In the reader (docs/ereader.md §6.1) A and B turn pages, click opens its menu, hold click + rotate back closes the book.
 
 ## Way of working

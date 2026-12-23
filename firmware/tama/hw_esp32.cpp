@@ -475,19 +475,13 @@ static void usbAgain() {
 }
 
 static bool lightSleep(uint32_t seconds) {
-  // The screen is dark already. Wake on any button, any turn of the knob, or after a while.
-  const gpio_num_t buttons[] = {(gpio_num_t)PIN_BTN_A, (gpio_num_t)PIN_BTN_B, (gpio_num_t)PIN_ENC_SW};
-  const gpio_num_t knob[] = {(gpio_num_t)PIN_ENC_A, (gpio_num_t)PIN_ENC_B};
+  // The screen is dark already. Wake on a click of the knob (only that: decision 143), or after a while.
+  const gpio_num_t controls[] = {(gpio_num_t)PIN_BTN_A, (gpio_num_t)PIN_BTN_B, (gpio_num_t)PIN_ENC_SW,
+                                 (gpio_num_t)PIN_ENC_A, (gpio_num_t)PIN_ENC_B};
   detachInterrupt(PIN_ENC_A);
   detachInterrupt(PIN_ENC_B);
-  for (gpio_num_t p : buttons) {
-    gpio_sleep_sel_dis(p);  // keep the normal pull-up while asleep
-    gpio_wakeup_enable(p, GPIO_INTR_LOW_LEVEL);
-  }
-  for (gpio_num_t p : knob) {  // the knob may rest on either level: wake when it changes
-    gpio_sleep_sel_dis(p);
-    gpio_wakeup_enable(p, gpio_get_level(p) ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);
-  }
+  for (gpio_num_t p : controls) gpio_sleep_sel_dis(p);   // keep their normal pull-ups while asleep
+  gpio_wakeup_enable((gpio_num_t)PIN_ENC_SW, GPIO_INTR_LOW_LEVEL);
   esp_sleep_enable_gpio_wakeup();
   esp_sleep_enable_timer_wakeup(seconds * 1000000ULL);
   // these keep their level: the backlight dark, the screen and the card off the bus
@@ -498,8 +492,7 @@ static bool lightSleep(uint32_t seconds) {
   esp_light_sleep_start();  // ---- stops here until something happens ----
 
   esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
-  for (gpio_num_t p : buttons) gpio_wakeup_disable(p);
-  for (gpio_num_t p : knob) gpio_wakeup_disable(p);
+  gpio_wakeup_disable((gpio_num_t)PIN_ENC_SW);
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
   encAttach();
   if (cause == ESP_SLEEP_WAKEUP_GPIO) usbAgain();
@@ -522,7 +515,7 @@ bool hal_idle_sleep() {
   if (!input && (jumped || ++quiet >= 5)) {
     quiet = 0;
     usbAgain();
-    for (int i = 0; i < 50 && !Serial.isPlugged() && !hal_buttons(); i++) delay(10);
+    for (int i = 0; i < 50 && !Serial.isPlugged() && !(hal_buttons() & BTN_PUSH); i++) delay(10);
     if (Serial.isPlugged()) Serial.println("[sleep] a computer is there: only the screen stays off");
   }
   return input;
@@ -538,7 +531,7 @@ void hw_nap(uint32_t seconds) {
   uint32_t slept = millis() - t0;
   char t[180] = {};
   snprintf(t, sizeof t, "slept %u ms, %u s by the clock chip, woken by %s; internal RAM %u free, card %s", (unsigned)slept,
-           (unsigned)(dtSecs(b) - dtSecs(a)), input ? "a control" : "the timer",
+           (unsigned)(dtSecs(b) - dtSecs(a)), input ? "a click" : "the timer",
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), SD.exists("/animals") ? "ok" : "NOT READABLE");
   prefs.putBytes("nap", t, sizeof t);   // kept, in case USB doesn't come back: `nap` says it again
   if (!input) usbAgain();

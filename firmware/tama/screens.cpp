@@ -438,7 +438,7 @@ struct HomeScreen : Screen {
       float pop = decorNow - decorAt > 250 ? 1.f : (decorNow - decorAt) / 250.f;
       homeDecorDraw(g, decorNow, pop);
       drawKeys(g, "turn", "clear view", "click", "decorate");
-    } else if (petAsleep()) drawHint(g, "Asleep. Any button wakes it");
+    } else if (petAsleep()) drawHint(g, "Asleep. Click to wake it");
     else drawKeys(g, "turn", "decorate", "click", "status");
   }
 } homeScreen;
@@ -1395,7 +1395,7 @@ static void fmtClockMin(int minuteOfDay, char *out, int n) {
 }
 
 // The pet curls up, "Good night", then the screen fades to black and turns off.
-// Any button later wakes it early (app.cpp); otherwise it wakes when the time is up.
+// A click later wakes it early (app.cpp); otherwise it wakes when the time is up.
 struct GoodnightScreen : Screen {
   static const int GROUND = 230;
   static const uint32_t FADE_AT = 1600, OFF_AT = 2800;
@@ -1478,7 +1478,7 @@ struct SleepPickScreen : Screen {
       snprintf(v, sizeof v, "Wakes at %s", hm);
       textCentre(g, 156, 2, col::GOLD, v);
     }
-    textCentre(g, 200, 1, col::GREY, "Any button wakes it early");
+    textCentre(g, 200, 1, col::GREY, "Click the knob to wake it early");
     drawKeys(g, "turn", "15 min", "click", "good night", "A", "back");
   }
 } sleepPickScreen;

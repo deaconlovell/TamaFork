@@ -3,7 +3,7 @@
 //
 //   zoom levels (hold click + turn):   Floor plan  <->  Home  <->  Mood & cycle
 //   A                                   back one screen (at a zoom level: back to Home)
-//   any input while asleep              wakes the screen on Home; that input does nothing else
+//   a click while asleep                wakes the screen on Home and does nothing else; A, B and turns do nothing
 #pragma once
 #include "hal.h"
 #include "input.h"
