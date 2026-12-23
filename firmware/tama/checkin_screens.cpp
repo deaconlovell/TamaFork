@@ -1,3 +1,4 @@
+#include "tour.h"
 // The daily check-in (spec 12) and the cycle dashboard (spec 13).
 #include "checkin_ui.h"
 #include "checkin_icons.h"
@@ -229,7 +230,8 @@ struct CheckinScreen : Screen {
   void keepVisible() {
     int row = focus / COLS;
     if (row < top) top = row;
-    if (row >= top + ROWS) top = row - ROWS + 1;
+    int rows = (tourBottom(GRID_Y + ROWS * (TH + GAP)) - GRID_Y) / (TH + GAP);   // fewer over Dean's box
+    if (row >= top + rows) top = row - rows + 1;
   }
   bool lastStep() const { return step == nSteps - 1 && steps[step] >= ST_CAT; }
   bool isOn(const Tile &t) const {
@@ -546,8 +548,10 @@ struct PastDaysScreen : Screen {
     textCentreOutlined(g, HUD_H + 6, 2, col::WHITE, PLUM, "Past days");
     textCentreOutlined(g, HUD_H + 30, 1, 0xDEFB, PLUM, "Older ones: Attic > Cycle > History");
     int32_t today = checkinTodayDay();
-    for (int i = 0; i < 7; i++) {
-      int y = HUD_H + 44 + i * 33;
+    const int Y0 = HUD_H + 44, fit = (tourBottom(HINT_Y) - Y0) / 33;   // over Dean's box they scroll
+    int first = fit < 7 && sel >= fit ? sel - fit + 1 : 0;
+    for (int i = first; i < 7; i++) {
+      int y = Y0 + (i - first) * 33;
       bool s = i == sel;
       CheckIn c;
       bool got = checkinGet(today - i, c);
@@ -582,6 +586,7 @@ struct CycleScreen : Screen {
   void enter() override { sel = 0; scroll = 0; tipIdx = 0; tipAt = 0; }
   int tourState() override { return checkinTodayDay() < 0 ? 9 : 0; }
   void tourDo(int what) override { static const uint8_t AT[4] = {C_CHECKIN, C_PAST, C_TODAY, C_PATTERNS}; if (what >= 0) sel = AT[what]; }
+  static int patternsShown() { return tourTop(0) ? 5 : 6; }   // what fits under Dean's box
   int count() const { return cycleCfg().fertility ? C_COUNT : C_COUNT - 1; }
   int cardH(int k) const {
     int32_t today = checkinTodayDay();
@@ -599,7 +604,7 @@ struct CycleScreen : Screen {
       case C_PATTERNS: {
         const Pattern *p;
         int n = today < 0 ? 0 : cyclePatterns(today, p);
-        if (n > 6) n = 6;
+        if (n > patternsShown()) n = patternsShown();
         return 28 + (n ? n * 30 : 26);
       }
       default: return 46;
@@ -657,14 +662,14 @@ struct CycleScreen : Screen {
     }
     pickTips();
     // lay the cards out and scroll so the chosen one shows
-    const int TOP = HUD_H + 6, BOT = 294;
+    const int TOP = tourTop(HUD_H + 6), BOT = tourBottom(294);
     int ys[C_COUNT], y = 0;
     for (int k = 0; k < count(); k++) { ys[k] = y; y += cardH(k) + 6; }
-    if (ys[sel] - scroll < 0) scroll = ys[sel];
     if (ys[sel] + cardH(sel) - scroll > BOT - TOP) scroll = ys[sel] + cardH(sel) - (BOT - TOP);
+    if (ys[sel] - scroll < 0) scroll = ys[sel];
     for (int k = 0; k < count(); k++) {
       int cy = TOP + ys[k] - scroll, h = cardH(k);
-      if (cy + h < TOP - 10 || cy > BOT) continue;
+      if (cy + h < HUD_H || cy > 294) continue;
       drawCard(g, k, 10, cy, SCREEN_W - 20, h, k == sel, today);
     }
     drawKeys(g, "turn", "scroll", "click", "open", "A", "home");
@@ -776,7 +781,7 @@ struct CycleScreen : Screen {
                    ci.cycles >= 3 ? "Nothing repeats yet" : "Patterns show up after 3 cycles of check-ins", 2, false);
           break;
         }
-        for (int i = 0; i < n && i < 6; i++) {
+        for (int i = 0; i < n && i < patternsShown(); i++) {
           int ly = y + 28 + i * 30;
           int icon = p[i].item >= PAT_FEELING ? CKI_FACE0 + p[i].item - PAT_FEELING : CK_ITEMS[p[i].item].icon;
           drawCkIcon(g, icon, x + 22, ly + 13);

@@ -380,9 +380,13 @@ void app_loop() {
     }
   }
   if (activity) lastInput = t;
+  // What the inputs just did took time, and may have noted it (a timer stopped, a volume shown): look at the clock
+  // again, or "now" would be before "then" and the difference four billion (pausing the focus timer put the screen out).
+  t = hal_millis();
 
   uint32_t sleepMs = settingsSleepMs();
   if (sleepMs && app_top() && app_top()->sleepAfterMs()) sleepMs = app_top()->sleepAfterMs();   // the reader: 3 min
+  if (sleepMs && sleepMs < 3 * 60000u && (tourShowing() || tourAsking())) sleepMs = 3 * 60000u;   // Dean is talking: time to read
   if (!TAMA_NO_SLEEP && sleepMs && !sleepBlocked && t - lastInput >= sleepMs) {
     app_sleep_now();
     return;
@@ -396,6 +400,7 @@ void app_loop() {
   }
   if (timeOk && walletHabitsUpdate()) dirty = true;  // a log just now: its coins show at once
   tourTick(t, timeOk);
+  t = hal_millis();   // (as above)
   if (hudAnimating(t)) dirty = true;
   if (app_top()->animate(t)) dirty = true;
   if (transBusy()) dirty = true;

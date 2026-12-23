@@ -15,6 +15,7 @@ struct EmuState {
   bool charging = false;
   bool manualTime = false;      // tests: time only moves with emuAdvance()
   uint32_t manualMs = 0;
+  bool creep = false;           // tests: every look at the clock takes a millisecond, as work does on the board
   long long rtcOffset = 0;      // seconds added to the PC's clock (set by "Date & time")
   int restarts = 0;             // hal_restart calls (a fresh start)
   bool rtcFixed = false;        // tests: the clock reads rtcFixedTime + manualMs/1000

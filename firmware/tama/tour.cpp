@@ -67,7 +67,7 @@ static const Act WELCOME[] = {
   {[] { return on(scrHatch, 1) == YES ? YES : NO; }, CLICK},   // (while it hatches a click may hurry it)
   {[] { return onAny(scrName); }, KB, 0, TURN | CLICK | KA, false, [] { return petNamed() && top() != scrName; }},
   {atHome, CLICK, 0, 0, false, [] { return top() == scrStatus; }},
-  {[] { return on(scrStatus); }, CLICK, 0, 0, false, [] { return top() != scrStatus; }},
+  {[] { return on(scrStatus); }, CLICK, 0, TURN, false, [] { return top() != scrStatus; }},
   {atHome, ZIN, 0, 0, false, [] { return top() == scrCycle; }},
   {[] { return onAny(scrCycle); }, KA, 0, 0, false, [] { return top() == scrHome; }},
   {atHome, ZOUT, 0, 0, false, [] { return top() == scrFloorPlan; }},
@@ -128,7 +128,8 @@ static const Act FOCUS[] = {
 enum { MB_FIRST, MB_BORROW, MB_RETURNED };            // MyBooksScreen::tourDo
 static Where atShelf() { return on(scrMyBooks); }
 static const Act MYBOOKS[] = {
-  {atShelf, TURN, 2},
+  {atShelf, TURN, 2, 0, false, nullptr, nullptr, [] { return myBooksCount() > 0; }},
+  {atShelf, CLICK, 0, 0, true, nullptr, nullptr, [] { return !myBooksCount(); }},   // nothing to turn to yet
   {atShelf, LONG, 0, 0, true, nullptr, [] { top()->tourDo(MB_FIRST); }, [] { return myBooksCount() > 0; }},
   {atShelf, CLICK, 0, 0, false, nullptr, [] { top()->tourDo(MB_BORROW); }},
 };
@@ -164,7 +165,8 @@ static const Act JUKEBOX[] = {
   {[] { return top() == scrMusic && st() == JB_EMPTY ? NO : onAny(scrMusic); }, TURN, 3, 0, false, nullptr, [] { top()->tourDo(0); }},
   {atCards, CLICK, 0, 0, false, [] { return top()->tourSel() > 0; }, [] { top()->tourDo(1); }},
   CHAT(atCards), CHAT(atCards),
-  {[] { return juke(JB_MENU) ? YES : atCards(); }, CLICK, 0, TURN | KA, false, [] { return juke(JB_RECORD); }},
+  {[] { return juke(JB_MENU) ? YES : atCards(); }, CLICK, 0, TURN | KA, false, [] { return juke(JB_RECORD); }, nullptr, nullptr,
+   [](Ev e) { return e != EV_A || juke(JB_MENU) || top()->tourSel() > 0; }},   // (A at the top would ask to leave)
   {atRecord, TURN, 3, CLICK},
   {atRecord, KB, 0, 0, false, [] { return juke(JB_MENU); }},
   {[] { return on(scrMusic, JB_MENU); }, KA, 0, TURN, false, [] { return juke(JB_RECORD); }},
@@ -190,13 +192,13 @@ static const Act CHECKIN[] = {
 
 enum { CY_CHECKIN, CY_PAST, CY_TODAY, CY_PATTERNS };  // CycleScreen::tourDo
 static Where atCycle() { return on(scrCycle); }
-#define WHEEL_CHAT {atCycle, CLICK, 0, 0, true, nullptr, [] { top()->tourDo(CY_TODAY); }}
+#define WHEEL_CHAT {atCycle, CLICK, 0, TURN, true}   // the cards still scroll
 static const Act CYCLE[] = {
   {atCycle, TURN, 1, 0, false, nullptr, [] { top()->tourDo(CY_CHECKIN); }},
   {atCycle, CLICK, 0, 0, false, [] { return top() == scrPastDays; }, [] { top()->tourDo(CY_PAST); }},
   {[] { return on(scrPastDays); }, KA, 0, TURN, false, [] { return top() == scrCycle; }},
   {atCycle, TURN, 1, 0, false, nullptr, [] { top()->tourDo(CY_TODAY); }},
-  WHEEL_CHAT, WHEEL_CHAT, WHEEL_CHAT,
+  {atCycle, CLICK, 0, TURN, true, nullptr, [] { top()->tourDo(CY_TODAY); }}, WHEEL_CHAT, WHEEL_CHAT,
   {atCycle, CLICK, 0, 0, true, nullptr, [] { top()->tourDo(CY_PATTERNS); }},
 };
 
@@ -266,6 +268,8 @@ static void setRoom(int id) {
 static bool here() { return cur >= 0 && begun && !app_asleep() && !moving() && act().at() == YES; }
 
 bool tourShowing() { return here(); }
+int tourBottom(int y) { return here() && !TOURS[cur].line[step].top ? 212 : y; }
+int tourTop(int y) { return here() && TOURS[cur].line[step].top ? 107 : y; }
 bool tourWantsRich() { return asking || here(); }
 bool tourPractising() { return cur >= 0 && hal_practice; }
 bool tourBubble() { return cur == TOUR_WELCOME && step == WELCOME_HOME; }
@@ -409,7 +413,7 @@ void tourTick(uint32_t now, bool ok) {
   }
   bool show = here() || asking;
   if (show != wasShowing) { wasShowing = show; app_dirty(); }
-  if (nudgeAt && now - nudgeAt > 260) { nudgeAt = 0; app_dirty(); }
+  if (nudgeAt && (int32_t)(now - nudgeAt) > 260) { nudgeAt = 0; app_dirty(); }
 }
 
 static void nudge() { nudgeAt = hal_millis() | 1; app_dirty(); }

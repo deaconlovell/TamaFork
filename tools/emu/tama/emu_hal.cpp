@@ -18,7 +18,7 @@ static bool storeLoaded = false;
 
 // ---------------------------------------------------------------- time
 uint32_t hal_millis() {
-  if (emu.manualTime) return emu.manualMs;
+  if (emu.manualTime) return emu.creep ? emu.manualMs++ : emu.manualMs;
   using namespace std::chrono;
   static auto t0 = steady_clock::now();
   return (uint32_t)duration_cast<milliseconds>(steady_clock::now() - t0).count();

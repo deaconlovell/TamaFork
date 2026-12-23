@@ -129,10 +129,10 @@
     "shot": "2-status",
     "face": "smile",
     "spot": [
-     14,
-     90,
+     12,
+     22,
      228,
-     212
+     213
     ],
     "top": false,
     "key": "click",
@@ -618,6 +618,21 @@
    },
    {
     "id": "mybooks-2",
+    "shot": "mybooks-borrow-tile",
+    "face": "excited",
+    "spot": [
+     72,
+     56,
+     178,
+     212
+    ],
+    "top": false,
+    "key": "click",
+    "do": "Click to go on",
+    "say": "This is your bookshelf! Normally, you can turn to look around, but it's empty now."
+   },
+   {
+    "id": "mybooks-3",
     "shot": "mybooks",
     "face": "smile",
     "spot": [
@@ -632,7 +647,7 @@
     "say": "Click opens a book. Holding returns it. This is a practice book, so it doesn't count."
    },
    {
-    "id": "mybooks-3",
+    "id": "mybooks-4",
     "shot": "mybooks-borrow-tile",
     "face": "talk",
     "spot": [
@@ -933,9 +948,9 @@
     "face": "talk",
     "spot": [
      28,
-     80,
+     42,
      212,
-     213
+     192
     ],
     "top": false,
     "key": "a",
@@ -1142,7 +1157,12 @@
     "id": "cycle-5",
     "shot": "23b-cycle-dash",
     "face": "talk",
-    "spot": null,
+    "spot": [
+     4,
+     22,
+     236,
+     213
+    ],
     "top": false,
     "key": "click",
     "do": "Click to go on",
@@ -1152,7 +1172,12 @@
     "id": "cycle-6",
     "shot": "23b-cycle-dash",
     "face": "smile",
-    "spot": null,
+    "spot": [
+     4,
+     22,
+     236,
+     213
+    ],
     "top": false,
     "key": "click",
     "do": "Click to go on",
@@ -1162,7 +1187,12 @@
     "id": "cycle-7",
     "shot": "23b-cycle-dash",
     "face": "excited",
-    "spot": null,
+    "spot": [
+     4,
+     22,
+     236,
+     213
+    ],
     "top": false,
     "key": "click",
     "do": "Click to go on",

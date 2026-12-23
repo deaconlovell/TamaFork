@@ -473,8 +473,16 @@ void homePetHead(int &x, int &y) {
 
 // ---------------------------------------------------------------- Status card (click on Home)
 struct StatusScreen : Screen {
+  int slide = 0, maxSlide = 0;   // px the paper is slid up (only while Dean's box covers its end)
   StatusScreen() : Screen("Status") {}
+  void enter() override { slide = maxSlide = 0; }
   bool event(Ev e) override {
+    if ((e == EV_CW || e == EV_CCW) && maxSlide > 0) {
+      slide += e == EV_CW ? 18 : -18;
+      if (slide < 0) slide = 0;
+      if (slide > maxSlide) slide = maxSlide;
+      return true;
+    }
     if (e == EV_CLICK) { app_pop(); return true; }
     return false;
   }
@@ -502,12 +510,14 @@ struct StatusScreen : Screen {
     const uint16_t PAPER = c565(255, 250, 232), RULE = c565(170, 205, 240), MARGIN = c565(240, 140, 140),
                    INK = c565(50, 40, 60), PEN = c565(200, 70, 90), PENCIL = c565(120, 110, 120),
                    DONE = c565(40, 160, 70), DUE = c565(225, 95, 30);
-    const int X = 12, W = SCREEN_W - 24, Y = HUD_H + 10, ROW = 18, LIST = Y + 62;
     char s[48];
     int rows = 0;
     for (int i = 0; i < HABIT_COUNT; i++) rows += habitConfig((HabitID)i).enabled ? 1 : 0;
     if (!petAlive()) rows = 0;
-    const int H = (LIST - Y) + (rows + 2) * ROW + 4;
+    const int X = 12, W = SCREEN_W - 24, ROW = 18, H = 62 + (rows + 2) * ROW + 4;
+    maxSlide = HUD_H + 10 + H - tourBottom(HUD_H + 10 + H);   // with Dean in the way, the paper slides up
+    if (slide > maxSlide) slide = maxSlide;
+    const int Y = HUD_H + 10 - slide, LIST = Y + 62;
     tint(g, X + 4, Y + 5, W, H, 0, 120);                      // shadow
     g.fillRect(X, Y, W, H, PAPER);
     for (int ly = LIST + ROW - 2; ly < Y + H - 4; ly += ROW) g.fillRect(X + 3, ly, W - 6, 1, RULE);
@@ -2691,6 +2701,8 @@ struct JukeboxScreen : Screen {
   enum Act : uint8_t { X_PLAY_NOW, X_PLAY_NEXT, X_ADD, X_PLAY, X_SHUFFLE, X_JUMP, X_UP, X_DOWN, X_REMOVE,
                        X_SHUFFLE_TOGGLE, X_REPEAT, X_SEE_QUEUE, X_GO_ARTIST, X_GO_ALBUM, X_CANCEL };
   bool menuOn = false;
+  bool leaving = false;   // "Back to the Library?" is up
+  int outSteps = 0;       // hold + turn back: clicks so far
   uint8_t mAct[8];
   int mN = 0, mSel = 0, mCard = 0;   // mCard: the card it's for
   char mTitle[48] = "";
@@ -2733,11 +2745,11 @@ struct JukeboxScreen : Screen {
   bool zoomable() const override { return false; }
   bool richButtons() const override { return true; }   // A on release, hold A + turn, hold B (decision 103)
   bool picking() const { return camTo > 0; }
-  int tourState() override { return !have ? 4 : cam != camTo ? -1 : menuOn ? 3 : picking() ? 0 : playerActive() ? 1 : 2; }
+  int tourState() override { return !have ? 4 : cam != camTo ? -1 : leaving ? 5 : menuOn ? 3 : picking() ? 0 : playerActive() ? 1 : 2; }
   int tourSel() override { return level; }
   void tourDo(int what) override {
     if (what < 0) return;
-    menuOn = false;
+    menuOn = leaving = false;
     slideTo(true);
     go(L_MAIN, what == 1 && musicPlaylistCount() <= (allList >= 0 ? 1 : 0) ? M_SONGS : M_LISTS);
   }
@@ -2774,7 +2786,8 @@ struct JukeboxScreen : Screen {
     query[0] = 0;   // a fresh search each visit
     wheel = 0;
     nHits = 0;
-    menuOn = false;
+    menuOn = leaving = false;
+    outSteps = 0;
     toastAt = 0;
     if (int news = musicSyncTakeNews()) {   // the nightly sync brought songs: say so (spec 20.4)
       char t[40];
@@ -2843,8 +2856,7 @@ struct JukeboxScreen : Screen {
       if (songsFrom == L_SEARCH) { typing = false; level = L_SEARCH; runSearch(); }   // the songs found are browsed again
       go(songsFrom, selAt[songsFrom]);
     } else if (level != L_MAIN) go(L_MAIN, selAt[L_MAIN]);
-    else if (playerActive()) slideTo(false);   // the top of the cards: up to the record,
-    else app_pop();                             // or, with nothing to go back to, out to the Library
+    else leaving = true;   // the top of the cards: out to the Library?
   }
   // ---- the pop-up
   bool songCard(int i) const {
@@ -2966,7 +2978,7 @@ struct JukeboxScreen : Screen {
   }
   void drawMenu(Canvas &g) {
     char t[48];
-    int w = 176, rowH = 18, h = 30 + mN * rowH, x = (SCREEN_W - w) / 2, y = jb::TOP + (jb::VIEW - h) / 2;
+    int w = 176, rowH = 18, h = 30 + mN * rowH, x = (SCREEN_W - w) / 2, y = jb::TOP + (tourBottom(jb::TOP + jb::VIEW) - jb::TOP - h) / 2;
     g.fillRoundRect(x - 2, y - 2, w + 4, h + 4, 7, INK);
     g.fillRoundRect(x, y, w, h, 6, rgb565(255, 246, 226));
     g.fillRect(x + 4, y + 3, w - 8, 3, rgb565(240, 90, 150));
@@ -3038,13 +3050,35 @@ struct JukeboxScreen : Screen {
     if (e == EV_B && nHits) { typing = false; sel = 0; return true; }
     return true;
   }
+  // Ways out (Ber): A, pressed until there's nothing left to go back from, asks; hold + turn back just leaves, as from a room.
+  bool ownsZoomSteps() const override { return true; }
+  bool leaveEvent(Ev e) {
+    if (e == EV_CLICK || e == EV_LONG_CLICK) { leaving = false; app_pop(); }
+    else if (e == EV_A || e == EV_B || e == EV_A_LONG || e == EV_B_LONG) leaving = false;
+    return true;
+  }
+  void drawLeave(Canvas &g) {
+    int w = 184, h = 74, x = (SCREEN_W - w) / 2, y = jb::TOP + (jb::VIEW - h) / 2;
+    g.fillRoundRect(x - 2, y - 2, w + 4, h + 4, 7, INK);
+    g.fillRoundRect(x, y, w, h, 6, rgb565(255, 246, 226));
+    g.fillRect(x + 4, y + 3, w - 8, 3, rgb565(240, 90, 150));
+    g.fillRect(x + 4, y + h - 6, w - 8, 3, rgb565(240, 90, 150));
+    textCentre(g, y + 20, 1, INK, "Back to the Library?");
+    textCentre(g, y + 42, 1, rgb565(150, 40, 70), !playerActive() ? "Come again soon!" : settings.jukeAll ? "The music plays on" : "The music will stop");
+  }
   bool event(Ev e) override {
+    if (e == EV_ZOOM_END) { outSteps = 0; return true; }
+    if (e == EV_ZOOM_STEP_IN) { if (outSteps) outSteps--; return true; }
+    if (e == EV_ZOOM_OUT || (e == EV_ZOOM_STEP_OUT && ++outSteps >= InputDecoder::ZOOM_CLICKS)) { app_pop(); return true; }
+    if (e == EV_ZOOM_STEP_OUT) return true;
+    if (leaving) return leaveEvent(e);
     if (menuOn) return menuEvent(e);
     if (e == EV_LONG_CLICK) { if (picking() || playerActive()) slideTo(!picking()); return true; }
     if (!picking()) {   // the record (Ber's controls): A = back a song, B = on a song
       if (e == EV_CW || e == EV_CCW) { playerSetVolume(playerVolume() + (e == EV_CW ? 1 : -1)); volShownAt = hal_millis() | 1; }
       else if (e == EV_CLICK) playerToggle();
-      else if ((e == EV_A || e == EV_B) && playerActive()) recordMenu();   // shuffle, repeat, the queue, go to...
+      else if (e == EV_A) leaving = true;
+      else if (e == EV_B && playerActive()) recordMenu();   // shuffle, repeat, the queue, go to...
       else if (e == EV_A_LONG) playerPrev();   // held: to the start, or the song before in its first 3 s
       else if (e == EV_B_LONG) playerNext();   // held: the next song
       return true;
@@ -3096,9 +3130,9 @@ struct JukeboxScreen : Screen {
       slideAt = had && s ? (now | 1) : 0;
       r = true;
     }
-    if (slideAt && now - slideAt > (uint32_t)SLIDE_MS) { slideAt = 0; r = true; }
-    if (volShownAt && now - volShownAt > 1500) { volShownAt = 0; r = true; }
-    if (letterAt && now - letterAt > (uint32_t)LETTER_MS) { letterAt = 0; r = true; }
+    if (slideAt && (int32_t)(now - slideAt) > SLIDE_MS) { slideAt = 0; r = true; }
+    if (volShownAt && (int32_t)(now - volShownAt) > 1500) { volShownAt = 0; r = true; }
+    if (letterAt && (int32_t)(now - letterAt) > LETTER_MS) { letterAt = 0; r = true; }
     if (toastAt && (int32_t)(now - toastAt) > 1500) { toastAt = 0; r = true; }
     if (level == L_QUEUE && sel >= count() && sel) { sel = count() ? count() - 1 : 0; r = true; }
     static uint32_t lastFrame;
@@ -3179,7 +3213,7 @@ struct JukeboxScreen : Screen {
     uint32_t now = hal_millis();
     // the record (or two, while one slides out and the next in)
     if (slideAt) {
-      float t = (now - slideAt) / (float)SLIDE_MS;
+      float t = (int32_t)(now - slideAt) / (float)SLIDE_MS;
       if (t > 1) t = 1;
       if (t < 0.5f) { float k = t * 2; record(g, RCX + ox - (int)(k * k * 190), RCY + oy, oldArt, haveOld, spin); }
       else { float k = 1 - (t - 0.5f) * 2; record(g, RCX + ox + (int)(k * k * 190), RCY + oy, art, haveArt, spin); }
@@ -3411,15 +3445,16 @@ struct JukeboxScreen : Screen {
       textBox(g, CX_() - rw / 2, ry + 4, rw, 1, rgb565(255, 190, 60), t, true, TA_CENTRE);
     }
     if (menuOn) { drawMenu(g); drawKeys(g, "turn", "move", "click", "pick", "A", "close"); return; }
-    if (!picking()) drawKeys(g, "click", playerPlaying() ? "pause" : "play", "turn", "volume", "B", "menu", "hold", "pick");
+    if (leaving) { drawLeave(g); drawKeys(g, "click", "yes, leave", "A", "stay"); return; }
+    if (!picking()) drawKeys(g, "click", playerPlaying() ? "pause" : "play", "hold", "pick", "B", "menu", "A", "exit");
     else if (level == L_SEARCH && typing) drawKeys(g, "click", "type", "A", query[0] ? "rub out" : "back", "B", "results");
     else {
       const char *act = level == L_SONGS || (level == L_SEARCH && nHits && hits[sel].kind == HIT_SONG) ? "play" : "open";
       const char *a = level == L_SEARCH ? "spell" : "back";
       if (level == L_QUEUE) drawKeys(g, "turn", "move", "click", sel ? "change" : "record", "A", "back");
       else if (level != L_MAIN) drawKeys(g, "turn", "move", "click", act, "A", a, "B", "more");
-      else if (playerActive()) drawKeys(g, "turn", "move", "click", act, "A", a, "hold", "record");
-      else drawKeys(g, "turn", "move", "click", act, "A", a);
+      else if (playerActive()) drawKeys(g, "turn", "move", "click", act, "hold", "record", "A", "exit");
+      else drawKeys(g, "turn", "move", "click", act, "A", "exit");
     }
   }
   static int CX_() { return SCREEN_W / 2; }
@@ -3698,7 +3733,7 @@ struct SetClockScreen : Screen {
 struct SetupScreen : Screen {
   const char *music() const override { return "setup"; }
   enum Page { WELCOME, TIME, HABITS, GOALS, HOURS, PAGES };
-  int page = WELCOME, sel = 0;
+  int page = WELCOME, sel = 0, firstRow = 0;
   bool editing = false;
   uint32_t nowMs = 0;
   int lastKey = -1;
@@ -3775,6 +3810,22 @@ struct SetupScreen : Screen {
     lastKey = key;
     return true;
   }
+  // The rows on show: all that fit, fewer over Dean's box; the list moves along with the chosen one.
+  int window(int n, int rh, int y0, int &shown) {
+    shown = (tourBottom(HINT_Y) - y0) / rh;
+    if (shown > n) shown = n;
+    if (firstRow > sel) firstRow = sel;
+    if (sel >= firstRow + shown) firstRow = sel - shown + 1;
+    if (firstRow > n - shown) firstRow = n - shown;
+    if (firstRow < 0) firstRow = 0;
+    return firstRow;
+  }
+  static void more(Canvas &g, int first, int shown, int n, int rh) {   // how far down the list this is
+    if (shown >= n) return;
+    int h = shown * rh - 2, y = BODY_Y + 2;
+    g.fillRect(SCREEN_W - 5, y, 3, h, col::DARK);
+    g.fillRect(SCREEN_W - 5, y + h * first / n, 3, h * shown / n, col::GOLD);
+  }
   void dots(Canvas &g) {  // which page of how many
     for (int i = 0; i < PAGES; i++)
       g.fillCircle(SCREEN_W / 2 - (PAGES - 1) * 7 + i * 14, HINT_Y - 10, i == page ? 4 : 2, i == page ? col::GOLD : col::MID);
@@ -3816,8 +3867,8 @@ struct SetupScreen : Screen {
     if (page == HABITS) {
       drawTitle(g, "Your habits");
       const int RH = 24;
-      int y = BODY_Y + 2;
-      for (int i = 0; i < HABIT_COUNT; i++, y += RH) {
+      int y = BODY_Y + 2, shown = 0, first = window(HABIT_COUNT, RH, y, shown);
+      for (int i = first; i < first + shown; i++, y += RH) {
         HabitID h = (HabitID)i;
         bool on = habitConfig(h).enabled, s = i == sel;
         g.fillRect(0, y, SCREEN_W, RH - 2, s ? col::ACCENT : col::BLACK);
@@ -3828,6 +3879,7 @@ struct SetupScreen : Screen {
         g.fillRoundRect(sx, sy, 30, 14, 7, on ? col::GOOD : col::MID);
         g.fillCircle(on ? sx + 22 : sx + 7, sy + 7, 5, col::WHITE);
       }
+      more(g, first, shown, HABIT_COUNT, RH);
       drawKeys(g, "click", "on/off", "B", "next", "A", "back");
       return;
     }
@@ -3837,8 +3889,8 @@ struct SetupScreen : Screen {
       int n = enabledList(list);
       if (!n) textCentre(g, 130, 1, col::GREY, "No habits on: B goes on");
       const int RH = 26;
-      int y = BODY_Y + 2;
-      for (int i = 0; i < n; i++, y += RH) {
+      int y = BODY_Y + 2, shown = 0, first = window(n, RH, y, shown);
+      for (int i = first; i < first + shown; i++, y += RH) {
         HabitID h = list[i];
         bool s = i == sel;
         uint16_t bg = s && editing ? col::WARN : s ? col::ACCENT : col::BLACK;
@@ -3851,6 +3903,7 @@ struct SetupScreen : Screen {
         textAt(g, 28, y + 8, 1, fg, HABIT_NAMES[h]);
         textRight(g, SCREEN_W - 8, y + 9, 1, fg, v);
       }
+      more(g, first, shown, n, RH);
       if (editing) drawKeys(g, "turn", "change", "click", "done");
       else drawKeys(g, "click", "change", "B", "next", "A", "back");
       return;

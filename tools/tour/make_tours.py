@@ -24,7 +24,7 @@ TOURS = [
   ("hatch-reveal", "excited", None, T, "click", "Click to give it a name", "Look who's here! You two have 30 days together."),
   ("name", "think", (15, 170, 225, 213), B, "b", "Press B when done", "Turn to scroll through letters, and click to add it. A works as backspace."),
   ("23a-home-ring", "talk", (96, 88, 164, 146), B, "click", "Click for today's list", "This is your creature's Home! The cloud bubble shows what your pet needs next."),
-  ("2-status", "smile", (14, 90, 228, 212), B, "click", "Click again to close", "Here you can see your habits for today. When you look after yourself, your pet does well too."),
+  ("2-status", "smile", (12, 22, 228, 213), B, "click", "Click again to close", "Here you can see your habits for today. When you look after yourself, your pet does well too."),
   ("23a-home-ring", "talk", None, T, "holdright", "Hold knob and turn", "Now a trick: hold the knob down while you turn it. Clockwise moves you in closer."),
   ("23b-cycle-dash", "smile", (9, 26, 232, 68), B, "a", "Press A to go Home", "This is where you check in each day. I'll give you the full tour next time you visit."),
   ("23a-home-ring", "talk", None, T, "holdleft", "Hold knob and turn", "Now the other way. Turning counterclockwise steps back, out of the room."),
@@ -69,6 +69,7 @@ TOURS = [
  ]),
  ("mybooks", "My Books", "The first time My Books is opened", [
   ("mybooks", "excited", (72, 56, 178, 212), B, "turn", "Turn to pick a book", "Welcome to your bookshelf! It holds the books you've borrowed from the library."),
+  ("mybooks-borrow-tile", "excited", (72, 56, 178, 212), B, "click", "Click to go on", "This is your bookshelf! Normally, you can turn to look around, but it's empty now."),
   ("mybooks", "smile", (72, 56, 178, 212), B, "hold", "Hold the knob down", "Click opens a book. Holding returns it. This is a practice book, so it doesn't count."),
   ("mybooks-borrow-tile", "talk", (8, 36, 232, 212), B, "click", "Click to browse", "Want something new? The last spot takes you to the library."),
  ]),
@@ -98,7 +99,7 @@ TOURS = [
   ("29b-picker", "smile", (30, 60, 214, 212), B, "click", "Turn, then click", "Go on, pick a playlist, then a song!"),
   ("29d-record", "smile", None, B, "turn", "Turn for volume", "While it plays, turn for the volume and click to pause."),
   ("29d-record", "talk", None, B, "b", "Press B for the menu", "Shuffle, repeat and the queue are all in here."),
-  ("29x-record-menu", "talk", (28, 80, 212, 213), B, "a", "Press A to close it", "Shuffle, repeat and the queue are all in here."),
+  ("29x-record-menu", "talk", (28, 42, 212, 192), B, "a", "Press A to close it", "Shuffle, repeat and the queue are all in here."),
   ("29d-record", "smile", None, B, "hold", "Hold the knob down", "Hold the knob to flip between the record and the cards."),
  ]),
  ("bestiary", "Bestiary", "The first time the Bestiary is opened", [
@@ -118,9 +119,9 @@ TOURS = [
   ("23b-cycle-dash", "smile", (9, 68, 232, 102), B, "click", "Click to open it", "Missed a day? Past days lets you fill it in later."),
   ("24i-past-days", "smile", (6, 60, 234, 213), B, "a", "Press A to go back", "Missed a day? Past days lets you fill it in later."),
   ("23b-cycle-dash", "talk", (8, 102, 232, 212), B, "turn", "Turn to scroll", "The wheel shows where you (probably) are in your cycle."),
-  ("23b-cycle-dash", "talk", None, B, "click", "Click to go on", "The ApPal learns you as you continue to log."),
-  ("23b-cycle-dash", "smile", None, B, "click", "Click to go on", "The more you log, the better it gets."),
-  ("23b-cycle-dash", "excited", None, B, "click", "Click to go on", "For starters though, I imported all of your data from EmBody."),
+  ("23b-cycle-dash", "talk", (4, 22, 236, 213), B, "click", "Click to go on", "The ApPal learns you as you continue to log."),
+  ("23b-cycle-dash", "smile", (4, 22, 236, 213), B, "click", "Click to go on", "The more you log, the better it gets."),
+  ("23b-cycle-dash", "excited", (4, 22, 236, 213), B, "click", "Click to go on", "For starters though, I imported all of your data from EmBody."),
   ("23d-cycle-dash-patterns", "think", (4, 106, 236, 294), T, "click", "Click to finish", "Here are the patterns it spots, so fewer days take you by surprise."),
  ]),
  ("outdoors", "Out the front door", "The first time you step outside", [

@@ -3900,9 +3900,9 @@ static void testMusic() {
   run(200);
   shot("29y-added");
   CHECK(playerUpCount() == 1 && !strcmp(playerUpSong(0).title, "Middle Tone"));
-  longPress();                     // up to the record; A or B: shuffle, repeat, the queue, go to...
+  longPress();                     // up to the record; B: shuffle, repeat, the queue, go to...
   run(800);
-  press(BTN_A);
+  press(BTN_B);
   run(200);
   shot("29x-record-menu");
   turn(1);
@@ -5372,8 +5372,10 @@ static void testTours() {
   CHECK(tourAt(TOUR_WELCOME, 2));
   press(BTN_B);
   CHECK(tourAt(TOUR_WELCOME, 3));
+  turn(-1); run(60); shot("tour-00-04-last"); turn(1);   // the last habit shows above him
   press(BTN_B);
   CHECK(tourAt(TOUR_WELCOME, 4));
+  turn(-1); run(60); shot("tour-00-05-last"); turn(1);
   press(BTN_B);
   CHECK(tourAt(TOUR_WELCOME, 5));
   press(BTN_B);
@@ -5389,6 +5391,10 @@ static void testTours() {
   CHECK(tourAt(TOUR_WELCOME, 8) && !strcmp(petName(), "A") && !walletCoins());
   press(BTN_PUSH);
   CHECK(app_top() == scrStatus && tourAt(TOUR_WELCOME, 9));
+  turnBy(9); run(60); shot("tour-00-10-last");
+  CHECK(app_top() == scrStatus && tourStep() == 9);
+  run(100000);                                   // reading takes a while: the screen stays on
+  CHECK(!app_asleep() && tourShowing());
   press(BTN_PUSH);
   CHECK(app_top() == scrHome && tourAt(TOUR_WELCOME, 10));
   holdTurn(-1);                                  // the wrong way: nothing
@@ -5538,7 +5544,7 @@ static void testTours() {
   CHECK(tourAt(TOUR_CYCLE, 1)); press(BTN_PUSH);
   CHECK(app_top() == scrPastDays && tourAt(TOUR_CYCLE, 2)); press(BTN_A);
   CHECK(tourAt(TOUR_CYCLE, 3)); twist(1);
-  for (int k = 4; k < 7; k++) { CHECK(tourAt(TOUR_CYCLE, k)); press(BTN_PUSH); }
+  for (int k = 4; k < 7; k++) { CHECK(tourAt(TOUR_CYCLE, k)); turn(1); run(60); CHECK(tourStep() == k); press(BTN_PUSH); }
   CHECK(tourAt(TOUR_CYCLE, 7)); press(BTN_PUSH);
   CHECK(tourOver(TOUR_CYCLE) && app_top() == scrCycle);
   CheckIn c;
@@ -5608,9 +5614,9 @@ static void testTours() {
   int books = myBooksCount();
   CHECK(books >= 1);
   twist(1); twist(-1);
-  CHECK(tourAt(TOUR_MYBOOKS, 1)); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_MYBOOKS, 2)); press(BTN_PUSH);
   CHECK(app_top() == scrMyBooks); longPress(); run(100); shot("tour-06-02b");
-  CHECK(tourAt(TOUR_MYBOOKS, 2) && myBooksCount() == books);
+  CHECK(tourAt(TOUR_MYBOOKS, 3) && myBooksCount() == books);
   press(BTN_PUSH);
   CHECK(tourOver(TOUR_MYBOOKS) && app_top() == scrBrowse);
   CHECK(tourAt(TOUR_BROWSE, 0)); twist(5);
@@ -5631,7 +5637,8 @@ static void testTours() {
   CHECK(tourAt(TOUR_JUKEBOX, 1)); press(BTN_PUSH);
   CHECK(tourAt(TOUR_JUKEBOX, 2)); press(BTN_PUSH);
   CHECK(tourAt(TOUR_JUKEBOX, 3)); press(BTN_PUSH);
-  CHECK(tourAt(TOUR_JUKEBOX, 4)); press(BTN_PUSH); run(500);
+  CHECK(tourAt(TOUR_JUKEBOX, 4)); press(BTN_A); run(100); press(BTN_A); run(100);   // up to the top: no question now
+  CHECK(tourAt(TOUR_JUKEBOX, 4) && app_top()->tourState() == 0); press(BTN_PUSH); run(100); press(BTN_PUSH); run(500);
   turn(1); run(300); turn(1); run(300); press(BTN_PUSH);
   CHECK(tourAt(TOUR_JUKEBOX, 5)); twist(3);
   CHECK(tourAt(TOUR_JUKEBOX, 6)); press(BTN_B);
@@ -5640,8 +5647,12 @@ static void testTours() {
   run(1000);
   CHECK(tourOver(TOUR_JUKEBOX) && app_top() == scrMusic);
   playerStop();
-  // nothing to show: it says why
+  // an empty shelf: there's nothing to turn to yet
   emu.sdPath = "tests/none";
+  CHECK(!tourReplay(TOUR_MYBOOKS) && tourAt(TOUR_MYBOOKS, 1) && !myBooksCount()); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_MYBOOKS, 3)); press(BTN_PUSH);
+  CHECK(tourOver(TOUR_MYBOOKS));
+  // nothing to show: it says why
   app_jump(0); app_push(scrSettings); app_push(scrTutorials);
   CHECK(tourReplay(TOUR_JUKEBOX) && tourReplay(TOUR_READER) && tourReplay(TOUR_BROWSE) && app_top() == scrTutorials);
   emu.sdPath = "sdcard";
@@ -5669,6 +5680,53 @@ static void testTours() {
   CHECK(tourAt(TOUR_KITCHEN, 0) && walletCoins() == 0);
   tourSleep();
   tourAuto = false;
+  app_home(); run(50);
+}
+
+// What Ber found testing on the board: the screen going out as the focus timer paused, no way out of the jukebox
+static void testBoardFinds() {
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emu.sdPath = "tests/sd";
+  emuClearStore();
+  hal_rtc_write(DateTime{2026, 12, 25, 9, 0, 0});
+  app_setup(); onboard();
+  emu.creep = true;                              // time passes while the app works, as it does on the board
+  app_home(); run(50);
+  app_push(scrFocus); run(50);
+  press(BTN_PUSH); run(1000);
+  CHECK(app_top()->tourState() == 1);
+  press(BTN_PUSH); run(100);
+  CHECK(!app_asleep() && app_top() == scrFocus && app_top()->tourState() == 2);
+  longPress(); run(200);
+  CHECK(!app_asleep() && app_top() == scrFocus);
+  emu.creep = false;
+  // the jukebox: from a song's record, A asks; no, then yes
+  app_home(); app_push(scrLibrary); app_push(scrMusic); run(500);
+  if (app_top()->tourState() != 0) longPress(), run(1000);
+  while (app_top()->tourSel() > 0) { press(BTN_A); run(50); }
+  press(BTN_A); run(50);
+  CHECK(app_top() == scrMusic && app_top()->tourState() == 5);   // the top of the cards: asks
+  shot("29y-leave");
+  press(BTN_A); run(50);
+  CHECK(app_top()->tourState() == 0);
+  press(BTN_PUSH); run(50); press(BTN_PUSH); run(50); press(BTN_PUSH); run(1500);   // a playlist, play all
+  CHECK(playerActive() && app_top()->tourState() == 1);
+  shot("29z-record");
+  press(BTN_B); run(50); CHECK(app_top()->tourState() == 3);
+  press(BTN_A); run(50); CHECK(app_top()->tourState() == 1);     // the menu closes,
+  press(BTN_A); run(50); CHECK(app_top()->tourState() == 5);     // then it asks
+  shot("29y-leave-on");
+  press(BTN_PUSH); run(100);
+  CHECK(app_top() == scrLibrary && !playerActive());
+  // hold + turn back leaves too, at once; the other way, or not far enough, doesn't
+  app_push(scrMusic); run(800);
+  zoom(1); CHECK(app_top() == scrMusic);
+  emu.buttons |= BTN_PUSH; run(60); emu.clicks -= 2; run(40); emu.buttons &= ~BTN_PUSH; run(60);
+  CHECK(app_top() == scrMusic);
+  zoom(-1); CHECK(app_top() == scrLibrary);
+  playerStop();
   app_home(); run(50);
 }
 
@@ -5722,6 +5780,7 @@ int main(int argc, char **argv) {
   testCheckinImport();
   testBatLog();
   testTours();
+  testBoardFinds();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

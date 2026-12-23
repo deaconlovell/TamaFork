@@ -117,7 +117,7 @@ int hal_enc_take() {
   int32_t d = encRaw - encUsed;
   int n = d / ENC_STEPS_PER_CLICK;  // rounds toward zero, keeps the remainder
   encUsed += n * ENC_STEPS_PER_CLICK;
-  return n;
+  return -n;   // as this knob is wired, clockwise counts down (Ber: it all moved the wrong way)
 }
 
 uint8_t hal_buttons() {

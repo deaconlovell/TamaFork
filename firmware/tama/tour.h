@@ -21,6 +21,8 @@ void tourAfter();                // after the app has used an input
 void tourDraw(Canvas &g);        // over the finished screen
 bool tourShowing();              // Dean is on the screen
 bool tourWantsRich();            // hold A must be told from a press of A
+int tourBottom(int y);           // where a list should end: above Dean's box, or y when he isn't at the bottom
+int tourTop(int y);              // where it should start: under his box, or y when he isn't at the top
 bool tourPractising();           // things on a timer wait (a room's undo bar)
 bool tourBubble();               // Home shows its cloud even with nothing due
 void tourSleep();                // the screen is going off

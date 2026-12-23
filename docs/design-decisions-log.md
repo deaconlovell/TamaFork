@@ -427,3 +427,16 @@ reading page itself stays as it was.
 140. **The weather works on the real board.** It never had: Arduino keeps secure connections' two 16 KB buffers in the internal RAM,
   which is too full, so they now go in PSRAM (`tlsCalloc`); and the forecast came in chunks with their sizes in between, so
   `hal_http_get` asks in HTTP 1.0, which gets it in one piece. A failed secure connection now logs why.
+
+141. **Fixes from the first try of the tours on the board** (Ber).
+- **The knob was read backwards**, everywhere: `hal_enc_take` now counts the other way, so clockwise is on / down / in / louder, as the spec says.
+- **Pausing the focus timer put the screen out.** The main loop compared a clock reading from before the click with a time noted
+  during it; the difference wrapped round to weeks of idling. The loop now looks at the clock again after the inputs. The emulator's
+  clock stood still within a loop, so no test saw it: `emu.creep` makes it move.
+- **The screen stays on 3 minutes while Dean is talking**, whatever the screen-off setting (it went dark mid-tour, which ends the tour).
+- **Lists end above Dean's box** (`tourBottom`, `tourTop`): habits, goals, today's list, the check-in's tiles, past days, the cycle
+  page and the record's menu scroll instead of hiding behind him. On the cycle page's three talking steps the cards stay lit and still scroll.
+- **Ways out of the jukebox:** A goes back until there's nothing left to go back from, then asks "Back to the Library?" (click yes,
+  A stay). This replaces A opening the record's menu (105) and A at the top of the cards going up to the record; B is the menu, holding
+  the knob flips. Holding the knob and turning back 4 clicks leaves at once.
+- Dean's portraits are brighter (`make_guide.py`), and with an empty bookshelf he says you can *normally* turn to look around.
