@@ -717,7 +717,7 @@ void hal_begin() {
   Serial.begin(115200);
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 1500) delay(10);
-  Serial.println("\n=== Ber's ESP32 Tama: core ===");
+  Serial.println("\n=== ApPal ===");
   Serial.printf("[start] reason %d (1 power on, 3 restart, 4 crash, 5-7 watchdog, 9 power dipped, 11 USB)\n", (int)esp_reset_reason());
 
   for (int p : {PIN_ENC_A, PIN_ENC_B, PIN_ENC_SW, PIN_BTN_A, PIN_BTN_B}) pinMode(p, INPUT_PULLUP);

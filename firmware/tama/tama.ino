@@ -43,6 +43,8 @@ static void help() {
       "  habits | log HABIT | undo               today's habits; log one (water food coffee teeth\n"
       "                                          shower tidy focus entertainment); undo the last\n"
       "  ckclear                                 forget today's check-in\n"
+      "  ckdel DATE                              forget one day's check-in (2026-12-21)\n"
+      "  cklist                                  the days checked in (dates only)\n"
       "  ckin DATE FLOW DISCHARGE ITEMS          add a day from another app (checkin_import.py)\n"
       "  carnival | play maths|dino|clock        go outdoors / straight to a game\n"
       "  fonts                                   the e-reader's font test (rotate, click, long click, B)\n"
@@ -112,6 +114,21 @@ static void handle(String s) {
     if (checkinTodayDay() >= 0) checkinErase(checkinTodayDay());
     Serial.println("[checkin] today's check-in cleared");
     app_dirty();
+  } else if (s.startsWith("ckdel ")) {   // forget one day's check-in
+    int y, mo, d;
+    CheckIn c;
+    if (sscanf(s.c_str() + 6, "%d-%d-%d", &y, &mo, &d) == 3 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31 &&
+        checkinGet(dayNumber(y, mo, d), c)) {
+      checkinErase(dayNumber(y, mo, d));
+      Serial.printf("[checkin] %04d-%02d-%02d forgotten\n", y, mo, d);
+    } else Serial.println("[checkin] no check-in that day");
+    app_dirty();
+  } else if (s == "cklist") {   // which days are checked in: only the dates, never what was said
+    int n = 0;
+    CheckIn c;
+    for (int32_t day = dayNumber(2020, 1, 1); app_time_ok() && day <= tamaDay(app_now()); day++)
+      if (checkinGet(day, c)) { DateTime t = dtFromSecs((uint32_t)day * 86400UL); Serial.printf("[checkin] %04d-%02d-%02d\n", t.y, t.mo, t.d); n++; }
+    Serial.printf("[checkin] %d days\n", n);
   } else if (s.startsWith("ckin ")) {   // one day from another app (tools/remote/checkin_import.py)
     int r = app_time_ok() ? checkinImportLine(s.c_str() + 5, tamaDay(app_now())) : -1;
     Serial.printf("[ckin] %s\n", r < 0 ? "refused" : r == 0 ? "nothing new" : r == 1 ? "new day" : "added to");

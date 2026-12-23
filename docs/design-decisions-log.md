@@ -419,3 +419,7 @@ reading page itself stays as it was.
   drawings are swapped in the pack, so they are put right as they load. A new picture that faces left must be added there.
 - Glasses, hats and scarves use it too, and a creature wider than tall is taken as side on: 58 more of them (hippos, tapirs,
   tortoises ...) wear glasses on the face rather than the chest or tail.
+
+139. **Status keeps long names on its paper, and About says ApPal.** A species name too long to share its line with the stage
+  ("Loch Ness Monster, Little guy") has the line to itself, and the stage goes beside the day. Serial `cklist` gives the dates
+  checked in (never the answers) and `ckdel DATE` forgets one day.

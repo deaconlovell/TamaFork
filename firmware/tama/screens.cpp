@@ -518,10 +518,17 @@ struct StatusScreen : Screen {
 
     textAt(g, X + 34, Y + 8, 2, PEN, petAlive() ? petName() : "No pet yet");
     if (petAlive()) {
-      snprintf(s, sizeof s, "%s, %s", petSpeciesName(), STAGE_NAMES[petStage()]);
-      textAt(g, X + 34, Y + 28, 1, PENCIL, s);
-      if (petMood() != MOOD_NONE) snprintf(s, sizeof s, "Day %d of %d - %s", petDay(), CYCLE_DAYS, MOOD_LABELS[petMood()]);
-      else snprintf(s, sizeof s, "Day %d of %d", petDay(), CYCLE_DAYS);
+      // the stage goes after the species, or beside the day when the name is long; never off the paper
+      const int ROOM = W - 34 - 6;
+      const char *stage = STAGE_NAMES[petStage()];
+      snprintf(s, sizeof s, "%s, %s", petSpeciesName(), stage);
+      bool together = textW(s, 1) <= ROOM;
+      textAt(g, X + 34, Y + 28, 1, PENCIL, together ? s : petSpeciesName());
+      char day[32];
+      if (petMood() != MOOD_NONE) snprintf(day, sizeof day, "day %d of %d - %s", petDay(), CYCLE_DAYS, MOOD_LABELS[petMood()]);
+      else snprintf(day, sizeof day, "day %d of %d", petDay(), CYCLE_DAYS);
+      snprintf(s, sizeof s, "%s, %s", stage, day);
+      if (together || textW(s, 1) > ROOM) { snprintf(s, sizeof s, "%s", day); s[0] = 'D'; }
       textAt(g, X + 34, Y + 43, 1, PENCIL, s);
     }
 
@@ -2069,7 +2076,7 @@ struct AboutScreen : Screen {
                                             (unsigned long)(used % 1024 * 10 / 1024), (unsigned long)(total / 1024),
                                             (unsigned long)(total % 1024 * 10 / 1024));
     else snprintf(card, sizeof card, "no card");
-    int y = sign.begin(g, "About", "Ber's ESP32 Tama");
+    int y = sign.begin(g, "About", "ApPal");
     sign.row(g, y, 0, false, false, "Version", TAMA_VERSION);
     sign.row(g, y += sign.rowH, 1, false, false, "Battery", bat);
     sign.row(g, y += sign.rowH, 2, false, false, "SD card", card);
