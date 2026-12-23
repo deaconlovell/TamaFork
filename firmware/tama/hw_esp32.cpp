@@ -9,6 +9,7 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
+#include <mbedtls/platform.h>
 #include <time.h>
 #include <ESP_I2S.h>
 #include <stdarg.h>
@@ -593,6 +594,12 @@ void hal_wifi_off() {
   WiFi.mode(WIFI_OFF);
   wifiUp = false;
 }
+// Secure connections want two 16 KB buffers. Arduino's build takes them from the internal RAM, which is
+// too full for that, so the weather's connection failed; give them PSRAM.
+static void *tlsCalloc(size_t n, size_t size) {
+  void *p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
 int hal_http_get(const char *url, char *buf, size_t cap, uint32_t timeoutMs) {
   if (!cap) return -1;
   buf[0] = 0;
@@ -600,9 +607,12 @@ int hal_http_get(const char *url, char *buf, size_t cap, uint32_t timeoutMs) {
   WiFiClientSecure tls;
   WiFiClient plain;
   bool https = !strncmp(url, "https:", 6);
+  static bool tlsMem = false;
+  if (https && !tlsMem) { mbedtls_platform_set_calloc_free(tlsCalloc, heap_caps_free); tlsMem = true; }
   if (https) tls.setInsecure();   // the weather is public: no certificate store on the device
   HTTPClient http;
   http.setTimeout(timeoutMs);
+  http.useHTTP10(true);   // the answer in one piece: HTTP 1.1 may send it in chunks, with their sizes in between
   http.setConnectTimeout(timeoutMs);
   if (!(https ? http.begin(tls, url) : http.begin(plain, url))) return -1;
   int code = http.GET();
@@ -620,6 +630,12 @@ int hal_http_get(const char *url, char *buf, size_t cap, uint32_t timeoutMs) {
     }
     buf[got] = 0;
     n = (int)got;
+  }
+  if (https && code < 0) {
+    char why[96] = "";
+    int e = tls.lastError(why, sizeof why);
+    hal_log("[http] secure connection: %d %s; internal RAM %u free, largest %u\n", e, why,
+            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
   }
   http.end();
   hal_log("[http] %d, %d bytes: %.60s\n", code, n, url);

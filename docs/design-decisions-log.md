@@ -423,3 +423,7 @@ reading page itself stays as it was.
 139. **Status keeps long names on its paper, and About says ApPal.** A species name too long to share its line with the stage
   ("Loch Ness Monster, Little guy") has the line to itself, and the stage goes beside the day. Serial `cklist` gives the dates
   checked in (never the answers) and `ckdel DATE` forgets one day.
+
+140. **The weather works on the real board.** It never had: Arduino keeps secure connections' two 16 KB buffers in the internal RAM,
+  which is too full, so they now go in PSRAM (`tlsCalloc`); and the forecast came in chunks with their sizes in between, so
+  `hal_http_get` asks in HTTP 1.0, which gets it in one piece. A failed secure connection now logs why.
