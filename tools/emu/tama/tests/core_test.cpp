@@ -5436,6 +5436,14 @@ static void testTours() {
   CHECK(app_top() == scrFloorPlan);              // a room only later
   press(BTN_A);
   CHECK(tourAt(TOUR_WELCOME, 15));
+  shot("tour-00-wake");
+  app_sleep_now(); run(300);                     // how to wake it: just as he says
+  press(BTN_A); press(BTN_B); turn(2); run(300);
+  CHECK(app_asleep());
+  press(BTN_PUSH); run(500);
+  CHECK(!app_asleep() && tourAt(TOUR_WELCOME, 15));
+  press(BTN_PUSH);
+  CHECK(tourAt(TOUR_WELCOME, 16) && app_top() == scrHome);
   CHECK(walletCoins() == 0);
   press(BTN_PUSH);
   CHECK(tourOver(TOUR_WELCOME) && app_top() == scrHome && walletCoins() == 50);
@@ -5621,7 +5629,8 @@ static void testTours() {
   press(BTN_PUSH); CHECK(tourAt(TOUR_WELCOME, 9)); press(BTN_PUSH);
   CHECK(tourAt(TOUR_WELCOME, 10)); holdTurn(1); CHECK(tourAt(TOUR_WELCOME, 11)); press(BTN_A);
   CHECK(tourAt(TOUR_WELCOME, 12)); holdTurn(-1); CHECK(tourAt(TOUR_WELCOME, 13)); twist(4);
-  CHECK(tourAt(TOUR_WELCOME, 14)); press(BTN_A); CHECK(tourAt(TOUR_WELCOME, 15)); shot("tour-00-16-again"); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_WELCOME, 14)); press(BTN_A); CHECK(tourAt(TOUR_WELCOME, 15)); press(BTN_PUSH);
+  CHECK(tourAt(TOUR_WELCOME, 16)); shot("tour-00-17-again"); press(BTN_PUSH);
   CHECK(tourOver(TOUR_WELCOME) && walletCoins() == had);
   app_jump(0); app_push(scrSettings); app_push(scrTutorials);
 

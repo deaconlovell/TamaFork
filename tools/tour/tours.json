@@ -202,6 +202,16 @@
    {
     "id": "welcome-16",
     "shot": "23a-home-ring",
+    "face": "smile",
+    "spot": null,
+    "top": true,
+    "key": "click",
+    "do": "Click to go on",
+    "say": "When the screen goes dark, click the knob to wake your ApPal. Only a click does it!"
+   },
+   {
+    "id": "welcome-17",
+    "shot": "23a-home-ring",
     "face": "excited",
     "spot": null,
     "top": true,

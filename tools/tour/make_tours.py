@@ -30,6 +30,7 @@ TOURS = [
   ("23a-home-ring", "talk", None, T, "holdleft", "Hold knob and turn", "Now the other way. Turning counterclockwise steps back, out of the room."),
   ("12-floorplan", "excited", (28, 90, 212, 212), B, "turn", "Turn the knob", "Here's the whole house! Turn to look at each room."),
   ("12-floorplan", "talk", None, B, "a", "Press A to go Home", "A click takes you into a room. I'll be there the first time you visit each one."),
+  ("23a-home-ring", "smile", None, T, "click", "Click to go on", "When the screen goes dark, click the knob to wake your ApPal. Only a click does it!"),
   ("23a-home-ring", "excited", None, T, "click", "Click to start", "That's it! Here's some cash to get you going. Have fun, you two!"),
  ]),
  ("kitchen", "Kitchen", "The first time the Kitchen is opened", [

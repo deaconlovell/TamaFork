@@ -74,6 +74,7 @@ static const Act WELCOME[] = {
   {atPlan, TURN, 4},
   {atPlan, KA, 0, 0, false, [] { return top() == scrHome; }},
   {atHome, CLICK, 0, 0, true},
+  {atHome, CLICK, 0, 0, true},
 };
 
 // ---- rooms that log habits: try it, undo it, put it right by hand

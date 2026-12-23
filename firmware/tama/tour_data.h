@@ -35,6 +35,8 @@ static const TourLine LINES_WELCOME[] = {
    "Here's the whole house! Turn to look at each room."},
   {DF_TALK, false, 0, 0, 0, 0, "Press A to go Home",
    "A click takes you into a room. I'll be there the first time you visit each one."},
+  {DF_SMILE, true, 0, 0, 0, 0, "Click to go on",
+   "When the screen goes dark, click the knob to wake your ApPal. Only a click does it!"},
   {DF_EXCITED, true, 0, 0, 0, 0, "Click to start",
    "That's it! Here's some cash to get you going. Have fun, you two!"},
 };

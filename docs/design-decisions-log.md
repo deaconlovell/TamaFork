@@ -450,3 +450,4 @@ reading page itself stays as it was.
 143. **Only a click of the knob wakes it** (Ber: knocks on A, B and the knob's turning kept waking it, and use the battery). A, B and
   turns do nothing with the screen off, whether the board is really asleep, on USB, or playing music in the dark. The click also
   is what stops a nightly sync and wakes a pet put to bed early. Serial: `click` wakes it, `cw` no longer does.
+  Dean says so near the end of the welcome tour.
