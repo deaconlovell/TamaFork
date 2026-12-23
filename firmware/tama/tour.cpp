@@ -29,7 +29,7 @@ static void saveRec() { hal_save(KEY, &rec, sizeof rec); }
 // ---------------------------------------------------------------- the steps
 enum Where : uint8_t { NO, YES, WAIT };   // is the step's screen there? WAIT: something is still moving
 #define E(x) (1UL << (x))
-static const uint32_t TURN = E(EV_CW) | E(EV_CCW), CLICK = E(EV_CLICK), LONG = E(EV_LONG_CLICK), KA = E(EV_A), KB = E(EV_B),
+static const uint32_t TURN = E(EV_CW) | E(EV_CCW), CLICK = E(EV_CLICK), LONG = E(EV_LONG_CLICK), KA = E(EV_A), KB = E(EV_B), BLONG = E(EV_B_LONG),
                       ZIN = E(EV_ZOOM_STEP_IN) | E(EV_ZOOM_IN), ZOUT = E(EV_ZOOM_STEP_OUT) | E(EV_ZOOM_OUT);
 struct Act {
   Where (*at)();
@@ -170,6 +170,7 @@ static const Act JUKEBOX[] = {
   {atRecord, TURN, 3, CLICK},
   {atRecord, KB, 0, 0, false, [] { return juke(JB_MENU); }},
   {[] { return on(scrMusic, JB_MENU); }, KA, 0, TURN, false, [] { return juke(JB_RECORD); }},
+  {atRecord, BLONG},
   {atRecord, LONG, 0, 0, false, [] { return juke(JB_CARDS); }},
 };
 

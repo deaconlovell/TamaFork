@@ -1398,7 +1398,8 @@ The device ignores `index.html`, `status.json` and `problems.json` (the dashboar
     the threshold while not charging.
   - Details: at most 2,048 songs a night (the rest the next). Each song is checked by size and CRC32 (zlib's) before
     it's renamed from `.part`; a cut download carries on with a Range request (Caddy, the server's web container,
-    supports it). Playlists are fetched only when their `snapshot` changed. The card's `tracks.tsv` lists only songs
+    supports it). Playlists are fetched only when their `snapshot` changed, or when the card's file
+    doesn't list as many songs as the server's `count` (decision 142). The card's `tracks.tsv` lists only songs
     the card has, and `manifest.json` is written only when nothing was missed, so a song that failed (or a 404) is
     tried again the next night. Art no song uses is deleted.
   - The same library version isn't taken on trust: each sync also looks for every listed song's file at the right

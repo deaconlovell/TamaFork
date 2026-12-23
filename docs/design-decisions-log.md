@@ -440,3 +440,9 @@ reading page itself stays as it was.
   A stay). This replaces A opening the record's menu (105) and A at the top of the cards going up to the record; B is the menu, holding
   the knob flips. Holding the knob and turning back 4 clicks leaves at once.
 - Dean's portraits are brighter (`make_guide.py`), and with an empty bookshelf he says you can *normally* turn to look around.
+
+142. **Playlists that had no songs.** 120 of the 161 on the board's card were only a title line: they were copied before the server
+  had fetched their songs, and the sync skipped them ever after, because a playlist's Spotify `snapshot` doesn't change when the
+  server gets its songs. The sync now also counts the songs in the card's file and fetches it again if the server says another number.
+- **Dean's jukebox tour shows how to skip:** hold B for the next song (he waits for it). Holding A goes back one, but
+  during a tour that asks to skip the tour, so he only says it.

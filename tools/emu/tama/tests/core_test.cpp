@@ -1981,6 +1981,14 @@ static void testMusicSync() {
   CHECK(musicLoad() && musicPlaylist(1).count == 5);
   r = musicSyncRun(false, night, nullptr);
   CHECK(r.result == MS_UP_TO_DATE && r.got == 0);
+  // a playlist copied before the server had its songs is an empty file, though its snapshot is the same: fetched again
+  if (FILE *f = fopen("msync_card/music/playlists/new-list.m3u", "wb")) { fputs("#EXTM3U\n#PLAYLIST:Brand New Things\n", f); fclose(f); }
+  CHECK(musicLoad() && musicOpen(2) == 0);
+  r = musicSyncRun(false, night, nullptr);
+  CHECK(r.result == MS_DONE && r.playlists == 1 && r.got == 0);
+  CHECK(musicLoad() && !strcmp(musicPlaylist(2).name, "Brand New Things") && musicOpen(2) == 2);
+  r = musicSyncRun(false, night, nullptr);
+  CHECK(r.result == MS_UP_TO_DATE && r.playlists == 0);
   CHECK(musicSyncTakeNews() == 3 && musicSyncTakeNews() == 0);   // "+3 new songs", once
   // verify: every song the card lists is there, the right size and CRC
   MusicVerify v = musicSyncVerify(true, nullptr);
@@ -5643,7 +5651,13 @@ static void testTours() {
   CHECK(tourAt(TOUR_JUKEBOX, 5)); twist(3);
   CHECK(tourAt(TOUR_JUKEBOX, 6)); press(BTN_B);
   CHECK(tourAt(TOUR_JUKEBOX, 7)); press(BTN_A);
-  CHECK(tourAt(TOUR_JUKEBOX, 8)); longPress();
+  CHECK(tourAt(TOUR_JUKEBOX, 8) && playerSong());
+  shot("tour-09-skip");
+  press(BTN_B); CHECK(tourAt(TOUR_JUKEBOX, 8) && app_top()->tourState() == 1);   // a short press isn't it: no menu
+  std::string before = playerSong() ? playerSong()->id : "";
+  holdB(); run(1200);
+  CHECK(playerSong() && before != playerSong()->id);
+  CHECK(tourAt(TOUR_JUKEBOX, 9)); longPress();
   run(1000);
   CHECK(tourOver(TOUR_JUKEBOX) && app_top() == scrMusic);
   playerStop();

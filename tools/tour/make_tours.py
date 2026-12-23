@@ -100,6 +100,7 @@ TOURS = [
   ("29d-record", "smile", None, B, "turn", "Turn for volume", "While it plays, turn for the volume and click to pause."),
   ("29d-record", "talk", None, B, "b", "Press B for the menu", "Shuffle, repeat and the queue are all in here."),
   ("29x-record-menu", "talk", (28, 42, 212, 192), B, "a", "Press A to close it", "Shuffle, repeat and the queue are all in here."),
+  ("29d-record", "excited", None, B, "holdb", "Hold B down", "Hold B to skip a song. Once I'm done talking, hold A to go back one."),
   ("29d-record", "smile", None, B, "hold", "Hold the knob down", "Hold the knob to flip between the record and the cards."),
  ]),
  ("bestiary", "Bestiary", "The first time the Bestiary is opened", [

@@ -960,6 +960,16 @@
    {
     "id": "jukebox-9",
     "shot": "29d-record",
+    "face": "excited",
+    "spot": null,
+    "top": false,
+    "key": "holdb",
+    "do": "Hold B down",
+    "say": "Hold B to skip a song. Once I'm done talking, hold A to go back one."
+   },
+   {
+    "id": "jukebox-10",
+    "shot": "29d-record",
     "face": "smile",
     "spot": null,
     "top": false,

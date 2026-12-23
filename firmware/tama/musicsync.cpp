@@ -250,7 +250,24 @@ static void finish(MusicSyncReport &r, uint8_t result, const DateTime &now) {
           (int)r.deleted, (int)r.failed, (int)r.art, (int)r.playlists);
 }
 
-// The playlists whose snapshot changed (or whose file is missing), then the ones gone; then playlists.json.
+// How many songs a playlist's file on the card lists (-1: no file).
+static int m3uSongs(const char *path) {
+  HalFile *f = hal_fopen(path);
+  if (!f) return -1;
+  int songs = 0, n;
+  bool start = true;
+  while ((n = hal_fread(f, io, IO)) > 0)
+    for (int i = 0; i < n; i++) {
+      if (start && io[i] != '#' && io[i] != '\r' && io[i] != '\n') songs++;
+      start = io[i] == '\n';
+    }
+  hal_fclose(f);
+  return songs;
+}
+
+// The playlists whose snapshot changed, or whose file is missing or lists another number of songs than the server
+// says: the snapshot is Spotify's, and stays the same while the server is still fetching a playlist's songs.
+// Then the ones gone; then playlists.json.
 static bool syncPlaylists(MusicSyncReport &r) {
   uint32_t bytes = 0;
   if (downloadTwice(at("playlists.json"), card("playlists.json.new"), -1, false, 0, bytes) != DL_OK) return false;
@@ -292,7 +309,11 @@ static bool syncPlaylists(MusicSyncReport &r) {
     bool same = false;
     for (int k = 0; k < nOld && !same; k++) same = !strcmp(olds[k].slug, slug) && !strcmp(olds[k].snap, snap);
     snprintf(rel, sizeof rel, "playlists/%s.m3u", slug);
-    if (same && hal_file_exists(card(rel))) { progDone++; continue; }
+    if (same && m3uSongs(card(rel)) == (int)jsonNum(jsonKey(o, "count"), 0)) {
+      progDone++;
+      if (!keepGoing()) ok = false;
+      continue;
+    }
     char dst[120];
     snprintf(dst, sizeof dst, "%s", card(rel));
     Dl d = downloadTwice(at(rel), dst, -1, false, 0, bytes);

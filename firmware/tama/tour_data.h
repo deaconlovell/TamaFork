@@ -157,6 +157,8 @@ static const TourLine LINES_JUKEBOX[] = {
    "Shuffle, repeat and the queue are all in here."},
   {DF_TALK, false, 28, 42, 212, 192, "Press A to close it",
    "Shuffle, repeat and the queue are all in here."},
+  {DF_EXCITED, false, 0, 0, 0, 0, "Hold B down",
+   "Hold B to skip a song. Once I'm done talking, hold A to go back one."},
   {DF_SMILE, false, 0, 0, 0, 0, "Hold the knob down",
    "Hold the knob to flip between the record and the cards."},
 };

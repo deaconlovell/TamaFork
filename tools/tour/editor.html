@@ -59,7 +59,7 @@ li button b{font-weight:800}li [aria-current=true]{background:var(--pick)}li sma
 <section id="all"><header style="margin:0"><h2 id="allh"></h2><button id="copy">Copy all the text</button></header><ol id="list"></ol></section>
 </main>
 <script>{
-const $=i=>document.getElementById(i),K={turnleft:'Turn left',click:'Click',turnright:'Turn right',holdleft:'Hold + turn left',holdright:'Hold + turn right',a:'A',hold:'Hold knob',b:'B',skip:'Hold A (skip)'};
+const $=i=>document.getElementById(i),K={turnleft:'Turn left',click:'Click',turnright:'Turn right',holdleft:'Hold + turn left',holdright:'Hold + turn right',a:'A',hold:'Hold knob',b:'B',holdb:'Hold B',skip:'Hold A (skip)'};
 const FACES=['excited','smile','talk','think'],INK='#281040',CREAM='#fff6e2',GOLD='#ffd046',PINK='#f05096';
 let D,F,T,ti=0,si=0,asking=false,askSel=0,edits={},db=null,ready=false,img={},timers={},busy={},tipT;
 const steps=()=>T[ti].steps,cur=()=>steps()[si],val=s=>({say:s.say,do:s.do,face:s.face,note:'',...edits[s.id]});
