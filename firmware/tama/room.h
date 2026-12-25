@@ -58,6 +58,7 @@ void houseDraw(Canvas &g, Light l, int shift = 0);
 // Does one small step of rebuilding the house if it is out of date (call while idle, so the
 // first zoom out doesn't stall). True when it is up to date.
 bool housePrepare(Light l);
+void roomsRest();   // gives back the memory of the composed rooms (app_make_room)
 
 // ---- The zoom between the dollhouse (t = 0) and a room (t = 1): the camera flies into the room's
 // opening while it opens out to the whole screen. Draws screen rows 20..295. `slot` is the

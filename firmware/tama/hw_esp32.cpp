@@ -213,7 +213,13 @@ bool hal_sd_space(uint32_t &usedMB, uint32_t &totalMB) {
   totalMB = (uint32_t)(SD.totalBytes() >> 20);
   return true;
 }
-void *hal_big_alloc(size_t n) { return ps_malloc(n); }
+void *hal_big_alloc(size_t n) {
+  void *p = ps_malloc(n);
+  if (!p && n && hal_low_memory && hal_low_memory()) p = ps_malloc(n);
+  return p;
+}
+void hal_big_free(void *p) { free(p); }
+size_t hal_big_largest() { return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM); }
 
 static bool ffatOk = false;
 size_t hal_data_read(const char *path, void *buf, size_t len) {
@@ -405,7 +411,7 @@ uint8_t *hal_file_load(const char *path, size_t *size, size_t maxSize) {
   File f = SD.open(path, FILE_READ);
   if (!f) return nullptr;
   size_t n = f.size();
-  uint8_t *buf = (n && n <= maxSize) ? (uint8_t *)ps_malloc(n) : nullptr;
+  uint8_t *buf = (n && n <= maxSize) ? (uint8_t *)hal_big_alloc(n) : nullptr;
   if (buf && f.read(buf, n) != n) { free(buf); buf = nullptr; }
   f.close();
   if (buf && size) *size = n;

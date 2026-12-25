@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "app.h"
 #include "hal.h"
 #include "json.h"
 #include "net.h"
@@ -337,7 +338,20 @@ static bool syncPlaylists(MusicSyncReport &r) {
   return hal_frename("/music/playlists.json.new", "/music/playlists.json");
 }
 
+static Row *toFetch = nullptr;
+static AlbumId *oldAlbums = nullptr, *newAlbums = nullptr;
+static char *bad = nullptr;   // ids of songs that didn't come (sorted, as toFetch is)
+static MusicSyncReport syncRun(bool checkOnly, const DateTime &now, MSyncProgress progress);
 MusicSyncReport musicSyncRun(bool checkOnly, const DateTime &now, MSyncProgress progress) {
+  app_make_room(1536 * 1024);   // its lists, and playlists.json old and new
+  MusicSyncReport r = syncRun(checkOnly, now, progress);
+  hal_big_free(toFetch); hal_big_free(oldAlbums); hal_big_free(newAlbums); hal_big_free(bad);   // 800 KB: not kept (decision 144)
+  toFetch = nullptr;
+  oldAlbums = newAlbums = nullptr;
+  bad = nullptr;
+  return r;
+}
+static MusicSyncReport syncRun(bool checkOnly, const DateTime &now, MSyncProgress progress) {
   MusicSyncReport r;
   memset(&r, 0, sizeof r);
   prog = progress;
@@ -348,14 +362,11 @@ MusicSyncReport musicSyncRun(bool checkOnly, const DateTime &now, MSyncProgress 
   lastTryMs = hal_millis();
   if (!hal_sd_ok()) { finish(r, MS_NO_CARD, now); return r; }
   if (!io) io = (uint8_t *)hal_big_alloc(IO);
-  static Row *gets = nullptr;
-  static AlbumId *oldAlbums = nullptr, *newAlbums = nullptr;
-  static char *bad = nullptr;   // ids of songs that didn't come (sorted, as gets are)
-  if (!gets) gets = (Row *)hal_big_alloc(sizeof(Row) * MAX_GET);
+  if (!toFetch) toFetch = (Row *)hal_big_alloc(sizeof(Row) * MAX_GET);
   if (!oldAlbums) oldAlbums = (AlbumId *)hal_big_alloc(sizeof(AlbumId) * MAX_ALBUMS);
   if (!newAlbums) newAlbums = (AlbumId *)hal_big_alloc(sizeof(AlbumId) * MAX_ALBUMS);
   if (!bad) bad = (char *)hal_big_alloc(24 * MAX_BAD);
-  if (!io || !gets || !oldAlbums || !newAlbums || !bad) { finish(r, MS_NO_CARD, now); return r; }
+  if (!io || !toFetch || !oldAlbums || !newAlbums || !bad) { finish(r, MS_NO_CARD, now); return r; }
   keepGoing();
   if (!netJoin()) { finish(r, MS_NO_WIFI, now); return r; }
 
@@ -419,7 +430,7 @@ MusicSyncReport musicSyncRun(bool checkOnly, const DateTime &now, MSyncProgress 
     if (want) {
       r.toGet++;
       r.bytesToGet += n.size;
-      if (nGet < MAX_GET) gets[nGet++] = n;
+      if (nGet < MAX_GET) toFetch[nGet++] = n;
       else if (nBad < MAX_BAD) memcpy(bad + 24 * nBad++, n.id, 24);   // too many for one night: the next
     }
     if (c == 0) nextO();
@@ -448,9 +459,9 @@ MusicSyncReport musicSyncRun(bool checkOnly, const DateTime &now, MSyncProgress 
   progBytes = true;
   progDone = 0;
   progTotal = 0;
-  for (int i = 0; i < nGet; i++) progTotal += gets[i].size;
+  for (int i = 0; i < nGet; i++) progTotal += toFetch[i].size;
   for (int i = 0; i < nGet && !stopAsked; i++) {
-    Row &g = gets[i];
+    Row &g = toFetch[i];
     char dst[120];
     snprintf(dst, sizeof dst, "%s", card(g.path));
     uint32_t b = 0;

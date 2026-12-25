@@ -1,7 +1,7 @@
 // Clock Game (spec 17.3 #10): set the clock to the time shown. Every time starts at 12:00; turning
 // moves the minute hand 5 minutes a click and the hour hand follows it, as on a real clock
 // (turning fast moves 15 minutes a click, since 6:30 is 78 clicks away). Click to answer: right
-// or wrong, the next time comes straight away. As many as you can in 40 s; 3 coins each right.
+// or wrong, the next time comes straight away. As many as you can in 40 s; a coin each right.
 #include "games.h"
 #include "sound.h"
 #include <math.h>
@@ -41,7 +41,7 @@ struct ClockGame : Game {
     } else if (e == EV_CLICK) {
       tries++;
       right = ((pos % 144) + 144) % 144 == target;
-      if (right) { score++; coins += 3; }
+      if (right) { score++; coins++; }
       soundPlay(right ? SFX_G_RIGHT : SFX_G_WRONG);
       showing = true;
       resultAt = t;

@@ -881,11 +881,11 @@ After a game, turning the knob on the results menu goes round and round. Zoom is
 ```
 Quick Maths
 Correct answers:      14
-Base coins:           🪙 28
-⭐ Pet Best!        + 🪙 14  (+50%)
-⭐ Device Best!     + 🪙 28 (+100%)   (if applicable)
+Base coins:           🪙 14
+⭐ Pet Best!        + 🪙 3  (+25%)
+⭐ Device Best!     + 🪙 7  (+50%)   (if applicable)
 ──────────────────────────
-Total earned:         🪙 42
+Total earned:         🪙 24
 ▶ Play Again
   Leaderboard
   Exit to Carnival
@@ -984,15 +984,16 @@ after a question. Games keep their own instructions.
 Two tiers per game, applied to the session's **base coins** after any in-game multipliers:
 | Tier | Condition | Bonus |
 |---|---|---|
-| Pet best ("Character highscore") | New best for the **current pet** (resets with each new pet) | +50% of base |
-| Device best | New best ever on this device, across all pets | +100% of base |
-- The two stack additively (both = +150%). Round down.
-- The first game a new pet plays always beats its (empty) pet best, so it gets +50%. **This is intentional** (decision 8).
-- Example: 30 base coins, pet best only → 45. Both bests → 75.
+| Pet best ("Character highscore") | New best for the **current pet** (resets with each new pet) | +25% of base **[CHANGED: decision 144]** |
+| Device best | New best ever on this device, across all pets | +50% of base **[CHANGED: decision 144]** |
+- The two stack additively (both = +75%). Round down.
+- The first game a new pet plays always beats its (empty) pet best, so it gets +25%. **This is intentional** (decision 8).
+- Example: 20 base coins, pet best only → 25. Both bests → 35.
 
 ### 16.3 Score vs coins
-The session score is the ranking metric. Coins are the reward. In most games they're equal. Train Turn uses a coin formula,
-and its leaderboard ranks the coin total.
+The session score is the ranking metric. Coins are the reward. **[CHANGED: decision 144]** The quick games (Quick Maths, Clock Game,
+Shadow Shift, Get In Shape, Cube Count) pay 1 coin a point; Sword Shoot, Oh Flip, Flip the Frog and Running Man 1 for every other
+point (the 1st, 3rd, 5th ...); Train Turn 1 a round, and its leaderboard ranks its points.
 
 ### 16.4 Storage
 `/scores/highscores.json`: for each game, a list of `{score, petName, species, cycleStart (YYYY-MM-DD), coinsEarned}`
@@ -1018,11 +1019,11 @@ Clock Game. **Deferred (not in the pool):** Simon Says, Mini Jumps. Tamanimals h
 **1. Sword Shoot**: a circle spins at a constant speed in the centre with coins evenly spaced around its rim. Swords fire from a
 fixed point at the bottom, aimed at the centre. **Click = fire.** The sword sticks into the rim wherever it is at the moment of
 the click. A placed sword collects the nearest coin. **The game ends when a sword hits an existing sword.**
-Score = swords placed. Coins = 1 per sword. Potential: high. Assets: background, circle, sword, coin.
+Score = swords placed. Coins = 1 for every other sword. Potential: high. Assets: background, circle, sword, coin.
 
 **2. Oh Flip**: an endless bouncer with one button. The character bounces automatically. **Hold click = rotate in the air;
 release = stop rotating.** It must land upright. A successful landing = +1 coin and another bounce. A failed landing ends the game.
-Speed is constant. Score = landings. Coins = 1 per landing. Assets: background, character rotation strip,
+Speed is constant. Score = landings. Coins = 1 for every other landing. Assets: background, character rotation strip,
 platform, coin, splat.
 
 **3. Flip the Frog**: a vertical physics ricochet game. **[CHANGED: Ber, after play-testing]** **Rotate = aim, at any
@@ -1032,57 +1033,57 @@ The well has **rest stops** to land on (it jumps up through them from below; som
 in the way (it bounces off their sides and underneath and can stand on top); some solid blocks carry spikes on half their
 top or all along underneath. Spikes on the
 walls and sliding spiky balls kill it too. Coins sit by the hazards and over platforms. It can leap again in mid-air once the
-meter has refilled (0.9 s). Falling off the bottom ends it. Score = coins collected. Coins = 1 each. Potential: high.
+meter has refilled (0.9 s). Falling off the bottom ends it. Score = coins collected. Paid: 1 for every other one. Potential: high.
 
 **4. Train Turn**: a track with 1–3 missing tiles and 3–6 tile options. The highlighted gap is filled by choosing a tile
 (**rotate = choose a tile, click = place**), then it moves to the next gap. When the track is complete, the train runs: if
 it's correct, a success zoom; if it's wrong, the train stops at the break and **the game ends** (that round's coins are lost).
 Each round has a fixed time limit (**[TBD]** value; suggested 6 s). Difficulty: rounds 1–3: 1 tile; 4–6: 2 tiles; 7–9: 3 tiles,
 which may be rotated; 10+: 3 rotated tiles and the whole track may be rotated.
-Coins per round = 1 per correct tile + a time bonus from the time remaining at the last placement:
-≥2.0 s → +10; ≥1.25 s → +5; ≥0.5 s → +1; <0.5 s → 0. Score = total coins.
+Points per round = 1 per correct tile + a time bonus from the time remaining at the last placement:
+≥2.0 s → +10; ≥1.25 s → +5; ≥0.5 s → +1; <0.5 s → 0. Score = total points. Coins = 1 per round finished.
 
 **5. Shadow Shift**: a silhouette at the top and 3–4 image options. **Rotate + click** to answer. Correct = flash and the next
-question; wrong = flash, then skipped. A **25 s** session **[CHANGED: Ber, 60 s dragged]**. Score = correct answers. Coins = 2 per correct answer (~20–30 typical).
+question; wrong = flash, then skipped. A **25 s** session **[CHANGED: Ber, 60 s dragged]**. Score = correct answers. Coins = 1 per correct answer (~10–15 typical).
 Silhouettes can be generated from Tamanimals sprites (the animal silhouette vs 3–4 animals).
 
 **6. Get In Shape**: a target shape plus 2–3 correct pieces among 3–4 distractors. **Rotate + click** to pick pieces. A correct
 piece slots in; a wrong one shakes and **takes a point off** (not below 0) **[CHANGED: Ber, a bit more punishing]**. A shape is complete when all its pieces are found, then the next one loads.
-**A 60 s session: complete as many as possible.** Coins = 2 per completed shape **[CHANGED: Doc 4's
+**A 60 s session: complete as many as possible.** Coins = 1 per completed shape **[CHANGED: Doc 4's
 seconds-remaining bonus is dropped because the session always runs the full 60 s]**. Score = shapes completed, less wrong pieces.
 
 **7. Quick Maths**: one equation with 3–4 choices. Types: 2-digit addition, 2-digit subtraction, 1-digit multiplication.
-**Rotate + click.** Correct = flash; wrong = shake; either way the next question loads. 60 s. Score = correct answers. Coins = 2 per correct answer.
+**Rotate + click.** Correct = flash; wrong = shake; either way the next question loads. 60 s. Score = correct answers. Coins = 1 per correct answer.
 Drawn in code as a candy classroom: the sum on a blackboard, the answers as four gumdrop buttons; a right answer bursts
 into stars.
 
 **8. Running Man** **[CHANGED: Ber renamed Dino Run]**: an endless side-scroller at a constant speed. Obstacles come from the right, each with a coin above it at jump
 height. **Click = jump**, and clearing an obstacle collects its coin. A collision ends the game ("Cringe!"). Score = obstacles cleared.
-Coins = 1 each. Assets: background, run frames, jump, dead, small and large obstacles, coin. The runner is the pet at **half
+Coins = 1 for every other one, floating over it. Assets: background, run frames, jump, dead, small and large obstacles, coin. The runner is the pet at **half
 size**; the jump rises fast and falls faster, and a press up to 0.15 s before landing jumps again on landing **[CHANGED: Ber]**.
 **Art (Ber picked option B, 2026-12-10):** a PixelLab candy desert panorama (far scenery drifts slowly, the sand moves with
 the runner; it loops by alternating with its mirror image) and five PixelLab obstacles in two sizes: hurdle, cone, rock,
 cactus, gumdrop (`tools/art/make_run.py`).
 
 **9. Cube Count**: a 3D-ish pile of stacked cubes (count the hidden supporting ones too). **Rotate = adjust the number, click =
-submit.** Correct = flash, wrong = shake, then the next pile. 25 s **[CHANGED: Ber]**. Score = correct answers. Coins = 2 per correct answer. Piles can be
+submit.** Correct = flash, wrong = shake, then the next pile. 25 s **[CHANGED: Ber]**. Score = correct answers. Coins = 1 per correct answer. Piles can be
 pre-rendered or drawn as isometric cubes in code.
 
 **10. Clock Game**: a digital target time (for example, 3:45). **[CHANGED: Ber, after play-testing]** The clock **always starts
 at 12:00**. **Rotate moves the minute hand in 5-minute steps and the hour hand follows it like a real clock** (turning fast
 moves 15 minutes a click). **Click = confirm**; right or wrong, the next time comes straight away. **One 40 s timer: as many
-right as possible.** Score = correct answers. Coins = 3 each. Drawn as a candy alarm clock. (Doc 2's "B switches hour/minute hand" is **dropped**.)
+right as possible.** Score = correct answers. Coins = 1 each. Drawn as a candy alarm clock. (Doc 2's "B switches hour/minute hand" is **dropped**.)
 
 **Deferred:** Simon Says (a memory sequence; Tamanimals has one to port later) and Mini Jumps (a stationary-player dodger).
 
 ### 17.4 Coin potential (provisional)
 | Game | Potential | Max |
 |---|---|---|
-| Clock Game | High | ~3 × correct |
+| Clock Game | Medium | ~1 × correct |
 | Sword Shoot, Flip the Frog | High | Skill-limited |
-| Get In Shape | Medium | ~2 × shapes |
+| Get In Shape | Medium | ~1 × shapes |
 | Oh Flip, Train Turn, Running Man | Medium | Skill-limited |
-| Quick Maths, Shadow Shift, Cube Count | Medium | ~30 |
+| Quick Maths, Shadow Shift, Cube Count | Medium | ~15 |
 
 ---
 

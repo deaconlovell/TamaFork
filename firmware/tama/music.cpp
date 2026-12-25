@@ -196,6 +196,16 @@ static int cmpName(const Playlist &a, const Playlist &b) {
   }
 }
 
+// The lists and the player take about 3.6 MB of the 8, and used to keep it for good: borrowing a book then
+// had no room (decision 144). Outside the jukebox they can go; musicLoad() reads them again (2 to 3 s).
+static bool held = false;
+void musicHold(bool on) { held = on; }
+template <class T> static bool give(T *&p) {
+  if (!p) return false;
+  hal_big_free(p);
+  p = nullptr;
+  return true;
+}
 bool musicHasSongs() { return hal_file_exists("/music/playlists.json"); }
 bool musicLoad() {
   if (!lists) lists = (Playlist *)hal_big_alloc(sizeof(Playlist) * MAX_PLAYLISTS);
@@ -847,6 +857,21 @@ void playerStop() {
   hal_audio_end();
 }
 bool playerActive() { return nQueue > 0; }
+bool musicRest() {
+  if (held) return false;
+  bool any = give(lib) | give(byArtist) | give(byAlbum) | give(artists) | give(albums) | give(browse) | give(browseLib);
+  nLib = nArtists = nAlbums = nBrowse = nLists = 0;
+  browseIdx = -1;
+  libSize = 0xFFFFFFFF;   // read tracks.tsv again next time
+  if (!nQueue) {   // nothing on: the player's too (the queue has its own copies of the songs)
+    any |= give(queue) | give(order) | give(upNext);
+    std::lock_guard<std::mutex> g(lock);
+    rd = wr = 0;
+    any |= give(buf);
+  }
+  if (any) hal_log("[music] its memory given back\n");
+  return any;
+}
 bool playerPlaying() {
   std::lock_guard<std::mutex> g(lock);
   return playing && nQueue > 0;

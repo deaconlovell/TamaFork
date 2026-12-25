@@ -25,6 +25,8 @@ struct Song {
 };
 
 // ---- the library
+void musicHold(bool on);      // the jukebox is open: the song lists are in use
+bool musicRest();             // gives back the memory of the lists (and the player's, with nothing on); false = nothing to give
 bool musicHasSongs();         // is there a song list on the card?
 bool musicLoad();                 // reads playlists.json (again); false = no music on the card
 int musicPlaylistCount();

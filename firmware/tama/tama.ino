@@ -203,6 +203,12 @@ static void handle(String s) {
     app_dirty();
   } else if (s == "help") help();
   else if (s == "sleep") app_sleep_now();
+  else if (s == "mem") {
+    Serial.printf("[mem] PSRAM %u KB free, %u in one piece; internal %u KB free, %u in one piece, lowest %u\n",
+                  (unsigned)(ESP.getFreePsram() >> 10), (unsigned)(hal_big_largest() >> 10),
+                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >> 10), (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >> 10),
+                  (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) >> 10));
+  }
   else if (s == "batlog") batLogPrint();
   else if (s == "batlog clear") { batLogClear(); Serial.println("[bat] cleared"); }
   else if (s == "nap") hw_nap_last();

@@ -554,6 +554,20 @@ static bool readyHouse(Light l, int shift) {
   return true;
 }
 
+void roomsRest() {   // all the composed pictures go; they are composed again when next shown
+  for (int k = 0; k < ROOM_KINDS; k++) {
+    if (caches[k]) hal_big_free(caches[k]);
+    caches[k] = nullptr;
+    cacheKeys[k] = partKeys[k] = -1;
+    partRows[k] = 0;
+  }
+  if (house) hal_big_free(house);
+  if (scratch) hal_big_free(scratch);
+  house = scratch = nullptr;
+  houseKey = buildKey = -1;
+  buildStep = 0;
+}
+
 bool housePrepare(Light l) {
   if (l >= LIGHT_COUNT) l = LIGHT_DAY;
   if (!houseBuffers() || !houseStep(l, 0)) return false;

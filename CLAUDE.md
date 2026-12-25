@@ -73,7 +73,8 @@ In the reader (docs/ereader.md §6.1) A and B turn pages, click opens its menu, 
   `help` lists commands (`books`, `browse`, `read ID`, `booksync`, `msync`, `state`, ...). Sleep is on (decision 137): on a
   computer's USB only the screen goes dark; `nap N` tests real sleep, `batlog` prints the battery's hourly diary.
 - Internal RAM is tight (~120 KB free): big buffers go in PSRAM (malloc'd, not static), or the board crash-loops on boot
-  (decision 121). Tests must pin the clock (`emu.rtcFixed`): a test on the PC's real date broke when the test pet grew up.
+  (decision 121). PSRAM runs out too (the jukebox takes 3.6 of the 8 MB): call `app_make_room` before work that needs a big
+  buffer, and see `mem` on the serial line (decision 144). Tests must pin the clock (`emu.rtcFixed`): a test on the PC's real date broke when the test pet grew up.
 - Dean's tours (decision 136): lines in `tools/tour/make_tours.py` (writes `tour_data.h`), what each step waits for in `tour.cpp`.
   A screen that changes its controls may need its tour changed too: `testTours` plays them all.
 - Ber is new to this: explain wiring and flashing steps plainly, and keep changes small and testable.

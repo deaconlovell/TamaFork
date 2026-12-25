@@ -1,8 +1,8 @@
 // Train Turn (spec 17.3 #4): a track crosses the yard from left to right with pieces missing.
 // Turn to pick a piece from the tray, click to put it in the flashing gap; when every gap is
-// filled the train runs. A wrong piece stops it and ends the game (that round's coins are
+// filled the train runs. A wrong piece stops it and ends the game (that round's points are
 // lost), and so does running out of time. Rounds 1-3 miss one piece, 4-6 two, then three, and
-// the tray grows. Coins per round: 1 per piece plus a bonus for time left (spec's table).
+// the tray grows. Points per round: 1 per piece plus a bonus for time left (spec's table); a coin a round.
 #include "games.h"
 #include "sound.h"
 #include <stdio.h>
@@ -30,7 +30,7 @@ struct TrainGame : Game {
   uint32_t roundAt = 0, runAt = 0, endAt = 0, lastPlaceLeft = 0;
   int train = 0;               // which cell of the path the train is in (-1: never set off)
   float trainP = 0;            // how far along the path, in cells: it glides between them
-  TrainGame() : Game("Train Turn", "coins", "Turn to pick a piece, click to lay it") {}
+  TrainGame() : Game("Train Turn", "points", "Turn to pick a piece, click to lay it") {}
 
   void newRound(uint32_t t) {
     for (auto &r : grid) for (auto &c : r) c = 0;
@@ -120,10 +120,10 @@ struct TrainGame : Game {
     if (phase == RUN) {
       float p = (t - runAt) / (float)STEP_MS;
       int k = (int)p;
-      if (k >= pathN) {   // through: the round's coins
+      if (k >= pathN) {   // through: the round's points
         int bonus = lastPlaceLeft >= 2000 ? 10 : lastPlaceLeft >= 1250 ? 5 : lastPlaceLeft >= 500 ? 1 : 0;
-        coins += gapN + bonus;
-        score = coins;
+        score += gapN + bonus;
+        coins++;   // one a round, however fast: this game paid far more than the rest (decision 144)
         round++;
         phase = DONE;
         endAt = t;
@@ -188,7 +188,7 @@ struct TrainGame : Game {
     char buf[24];
     snprintf(buf, sizeof buf, "Round %d", round + 1);
     textAt(g, 12, 16, 1, col::WHITE, buf);
-    snprintf(buf, sizeof buf, "%d coins", coins);
+    snprintf(buf, sizeof buf, "%d points", score);
     textRight(g, SCREEN_W - 12, 16, 1, col::GOLD, buf);
     // time left in the round
     uint32_t left = phase == PICK ? ROUND_MS - (t - roundAt) : phase == WRECK && train < 0 ? 0 : lastPlaceLeft;

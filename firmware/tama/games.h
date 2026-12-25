@@ -28,7 +28,8 @@ struct Game {
   virtual bool usesA() const { return false; }
   bool over = false;
   int score = 0;
-  int coins = 0;      // base coins, before the highscore bonuses
+  int coins = 0;      // base coins, before the highscore bonuses (few on purpose: decision 144)
+  virtual int per() const { return 1; }   // points to a coin, said on the results
 };
 Game *gameGet(GameID id);
 

@@ -3,12 +3,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include "app.h"
 #include "hal.h"
 #include "json.h"
 #include "musicsync.h"
 #include "reader.h"
 
 static const uint32_t REPLY_CAP = 512 * 1024;   // a checkout's reply carries the book's notes
+static const size_t ROOM = 1024 * 1024;          // the reply, and its notes copied out of it
 static const char *TOKEN = "";                   // none on the home network (SPEC §20)
 
 const char *libDevice() { return "tama"; }
@@ -100,6 +102,7 @@ static LibResult download(const char *url, const char *path, uint32_t size, uint
 }
 
 LibReply libCheckout(const char *id, LibProgress progress) {
+  app_make_room(ROOM);
   LibReply r = reply(LIB_OK, "");
   char *buf = (char *)malloc(REPLY_CAP);
   if (!buf) return reply(LIB_NO_CARD, "Not enough memory.");
@@ -144,6 +147,7 @@ LibReply libCheckout(const char *id, LibProgress progress) {
 }
 
 LibReply libReturn(const char *id) {
+  app_make_room(ROOM);
   LibReply r = reply(LIB_OK, "");
   uint32_t pos = 0;
   char anchor[33] = "";
@@ -364,8 +368,9 @@ LibSyncReport libSync(bool dictOk, LibProgress progress, bool keepWifi) {
     if (!keepWifi) hal_wifi_off();
     return r;
   }
+  app_make_room(ROOM);
   char *buf = (char *)malloc(REPLY_CAP);
-  if (!buf) { r.result = LIB_NO_CARD; if (!keepWifi) hal_wifi_off(); return r; }
+  if (!buf) { r.result = LIB_NO_CARD; snprintf(r.message, sizeof r.message, "Not enough memory."); if (!keepWifi) hal_wifi_off(); return r; }
   LibReply x = reply(LIB_OK, "");
   // 1. progress, and the reading sessions
   char ids[32][13];

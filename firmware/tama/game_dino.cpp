@@ -1,6 +1,6 @@
 // Running Man (spec 17.3 #8; was Dino Run, renamed by Ber): the pet runs along at a steady speed; click to jump. Each obstacle
-// has a coin over it, collected by jumping it. Running into one ends the game.
-// Score = obstacles cleared, 1 coin each. The pet runs at half size; the jump rises quickly and
+// is a point; every other one has a coin over it, collected by jumping it. Running into one ends the game.
+// Score = obstacles cleared. The pet runs at half size; the jump rises quickly and
 // falls faster still, and a press just before landing jumps again as soon as it lands.
 // The look (Ber picked it, 2026-12-10): a PixelLab candy desert that loops (it alternates with its own
 // mirror image), the far scenery drifting slowly and the sand moving with the runner, and five
@@ -26,7 +26,7 @@ struct DinoGame : Game {
   static constexpr float JUMP_V = -0.62f;       // px per ms, up
   static constexpr float GRAV_UP = 0.0024f;    // px per ms per ms, rising
   static constexpr float GRAV_DOWN = 0.0042f;  // and falling: a snappier landing
-  struct Obs { bool on; float x; uint8_t w, h; bool cleared; uint8_t kind, big; };
+  struct Obs { bool on; float x; uint8_t w, h; bool cleared; uint8_t kind, big; bool coin; };
   Obs obs[MAXOBS];
   float y = 0, vy = 0;       // the runner's height above the ground (0 = on it; up is negative)
   uint32_t lastT = 0, nextAt = 0, deadAt = 0, wantAt = 0;
@@ -34,9 +34,11 @@ struct DinoGame : Game {
   bool dead = false;
   float scroll = 0;
   DinoGame() : Game("Running Man", "jumps", "Click to jump the hurdles") {}
+  int per() const override { return 2; }   // a coin for every other one: the 1st, 3rd, 5th ...
 
   void start(uint32_t t) override {
     for (Obs &o : obs) o.on = false;
+    spawned = 0;
     y = vy = 0;
     lastT = t;
     nextAt = t + 1200;
@@ -66,12 +68,13 @@ struct DinoGame : Game {
     else { want = true; wantAt = t; }
   }
 
+  uint32_t spawned = 0;
   void spawn(uint32_t t) {
     for (Obs &o : obs)
       if (!o.on) {
         uint8_t big = hal_random(3) == 0, kind = (uint8_t)hal_random(RUN_OBS);
         const RunOb &a = RUN_OB[kind][big];
-        o = {true, (float)SCREEN_W + 10, a.w, a.h, false, kind, big};
+        o = {true, (float)SCREEN_W + 10, a.w, a.h, false, kind, big, (spawned++ & 1) == 0};
         break;
       }
     nextAt = t + 900 + hal_random(1300);
@@ -105,7 +108,7 @@ struct DinoGame : Game {
       int rx0 = RX + hl + 3, rx1 = RX + hr - 3, ry1 = GROUND + (int)y;
       bool overlapX = o.x < rx1 && o.x + o.w > rx0;
       if (overlapX && ry1 > GROUND - o.h + 2) { dead = true; deadAt = t; soundPlay(SFX_G_CRASH); return true; }
-      if (!o.cleared && o.x + o.w < rx0) { o.cleared = true; score++; coins++; soundPlay(SFX_G_POINT); }
+      if (!o.cleared && o.x + o.w < rx0) { o.cleared = true; score++; coins += o.coin; soundPlay(SFX_G_POINT); }
       if (o.x + o.w < -10) o.on = false;
     }
     return true;
@@ -144,7 +147,7 @@ struct DinoGame : Game {
           if (c != 0xF81F && xx >= 0 && xx < SCREEN_W) fb[yy * SCREEN_W + xx] = c;
         }
       }
-      if (!o.cleared) drawCoin(g, x + o.w / 2, GROUND - o.h - 22, 6);
+      if (!o.cleared && o.coin) drawCoin(g, x + o.w / 2, GROUND - o.h - 22, 6);
     }
     // the runner: the pet at half size, or a plain shape when its art isn't there
     Sprite &s = petSprite();

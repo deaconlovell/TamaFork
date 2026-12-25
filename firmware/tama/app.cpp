@@ -14,6 +14,7 @@
 #include "musicsync.h"
 #include "library.h"
 #include "sound.h"
+#include "room.h"
 #include "tour.h"
 #include "batlog.h"
 
@@ -46,6 +47,14 @@ void app_dirty() { dirty = true; }
 void app_block_sleep(bool on) {
   if (sleepBlocked && !on) lastInput = hal_millis();  // the screen-off countdown starts now, not back then
   sleepBlocked = on;
+}
+// The jukebox's lists first (they are the biggest), then the rooms' pictures (decision 144).
+bool app_make_room(size_t need) {
+  if (hal_big_largest() < need) musicRest();
+  if (hal_big_largest() < need) roomsRest();
+  bool ok = hal_big_largest() >= need;
+  if (!ok) hal_log("[memory] wanted %u KB in one piece, only %u\n", (unsigned)(need >> 10), (unsigned)(hal_big_largest() >> 10));
+  return ok;
 }
 void app_inject(Ev e) { input.inject(e); }
 void app_time_changed() { clockForce = true; }
@@ -286,6 +295,7 @@ static void render() {
 
 void app_setup() {
   hal_begin();
+  hal_low_memory = musicRest;   // a big buffer that doesn't fit: the jukebox's lists make way (decision 144)
   settingsLoad();
   petBegin();
   walletBegin();

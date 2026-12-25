@@ -1,6 +1,6 @@
 // Quick Maths (spec 17.3 #7): 60 seconds of sums. Each has four answers: turn to pick one,
 // click to answer. Right = a green flash, wrong = a shake; either way the next one comes.
-// 2 coins for each right answer.
+// A coin for each right answer.
 #include "games.h"
 #include "sound.h"
 #include <stdio.h>
@@ -60,7 +60,7 @@ struct MathsGame : Game {
     else if (e == EV_CCW) sel = (sel + 3) % 4;
     else if (e == EV_CLICK) {
       fbRight = choices[sel] == answer;
-      if (fbRight) { score++; coins += 2; }
+      if (fbRight) { score++; coins++; }
       soundPlay(fbRight ? SFX_G_RIGHT : SFX_G_WRONG);
       fb = true;
       fbAt = t;

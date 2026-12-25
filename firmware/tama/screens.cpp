@@ -2773,6 +2773,8 @@ struct JukeboxScreen : Screen {
     scroll = target();
   }
   void enter() override {
+    if (!musicPlaylistCount()) app_make_room(1600 * 1024);   // the song index is the biggest piece
+    musicHold(true);
     have = musicLoad();
     allList = -1;
     for (int i = 0; i < musicPlaylistCount(); i++) if (!strcmp(musicPlaylist(i).slug, "*all")) allList = i;
@@ -2798,7 +2800,7 @@ struct JukeboxScreen : Screen {
   }
   // The music plays only in here (decision 102): leaving the jukebox stops it, so it can't be
   // forgotten and run the battery down. The screen going dark doesn't leave it.
-  void leave() override { if (!settings.jukeAll) playerStop(); }   // Jukebox everywhere: it plays on (decision 114)
+  void leave() override { if (!settings.jukeAll) playerStop(); musicHold(false); }   // Jukebox everywhere: it plays on (decision 114)
   void slideTo(bool down) { camTo = down ? jb::PAN : 0; }
   int listAt(int i) const { return allList >= 0 && i >= allList ? i + 1 : i; }   // the Playlists level skips "All songs"
   void runSearch() {

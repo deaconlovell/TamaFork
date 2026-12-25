@@ -1,7 +1,7 @@
 // Sword Shoot (spec 17.3 #1): a wheel spins in the middle with coins round its rim. Click
 // throws a sword up from the bottom; it sticks into the rim wherever the wheel is, and takes
 // the nearest coin. A sword that hits one already there ends the game.
-// Score = swords placed, 1 coin each.
+// Score = swords placed; every other one takes a coin.
 #include "games.h"
 #include "sound.h"
 #include <math.h>
@@ -24,6 +24,7 @@ struct SwordGame : Game {
   bool flying = false, dead = false;
   uint32_t flyAt = 0, deadAt = 0, lastT = 0;
   SwordGame() : Game("Sword Shoot", "swords", "Click to throw a sword") {}
+  int per() const override { return 2; }   // a coin for every other one: the 1st, 3rd, 5th ...
 
   static float wrap(float a) {
     while (a < 0) a += 2 * PI_F;
@@ -63,14 +64,14 @@ struct SwordGame : Game {
     if (n < MAXS) swords[n++] = local;
     soundPlay(SFX_G_THUNK);
     score++;
-    coins++;
+    coins = (score + 1) / 2;
     int best = -1;
     float bd = 99;
     for (int i = 0; i < COINS; i++) {
       float d = gap(local, coinOff + i * 2 * PI_F / COINS);
       if (coin[i] && d < bd) { bd = d; best = i; }
     }
-    if (best >= 0) coin[best] = false;
+    if (best >= 0 && score % 2) coin[best] = false;   // every other sword takes one
     bool any = false;
     for (bool c : coin) any |= c;
     if (!any) refill();

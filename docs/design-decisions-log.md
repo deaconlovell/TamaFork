@@ -451,3 +451,14 @@ reading page itself stays as it was.
   turns do nothing with the screen off, whether the board is really asleep, on USB, or playing music in the dark. The click also
   is what stops a nightly sync and wakes a pet put to bed early. Serial: `click` wakes it, `cw` no longer does.
   Dean says so near the end of the welcome tour.
+
+144. **Memory for borrowing and syncing, and fewer coins from the games** (found in use: "Not enough memory" when borrowing; about 400
+  coins after a couple of games).
+- **The jukebox kept 3.6 MB of the 8 MB for good** once it had been opened (the 7,000-song index, the browsed list, the queue), and
+  the music sync another 0.8 MB, so with rooms, games and pictures open too, the library's 512 KB reply no longer fitted. Now
+  `app_make_room` frees the song lists (never from under the open jukebox or the song playing), then the composed rooms, before a loan,
+  a return, a sync, Browse or a book; the music sync gives its lists back when it ends; and any big buffer that doesn't fit frees the
+  lists and tries again (`hal_low_memory`). The next visit to the jukebox reads the songs again (2 to 3 s). Serial: `mem`.
+- **Coins:** every game pays about half or less of what it did. 1 a point in the quick games (they paid 2 or 3), 1 for every other
+  point in Sword Shoot, Oh Flip, Flip the Frog and Running Man, and 1 a round in Train Turn (it paid up to 13). Records add 25% and
+  50%, not 50% and 100%. Scores and leaderboards count as before; coins already earned are kept.

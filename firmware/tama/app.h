@@ -50,6 +50,7 @@ void app_jump(int level);      // straight to a zoom level, everything else clos
 void app_undraw_tour();       // the screen as it is without Dean on it (a transition is about to start from it)
 void app_dirty();        // redraw on the next loop
 void app_sleep_now();
+bool app_make_room(size_t need);   // before work that needs a big buffer: frees what can be read again; true = there's room
 void app_block_sleep(bool on);  // the focus timer keeps the screen on
 
 // Development switch: 1 = never sleep on its own, and "Screen off" only turns the backlight off

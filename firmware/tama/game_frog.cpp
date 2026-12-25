@@ -4,7 +4,7 @@
 // through them from below: rest stops, some sliding side to side). Solid blocks are in the way:
 // it bounces off their sides and underneath and can stand on them; some have spikes on top or
 // underneath. Spikes and the spiky balls finish it; falling off the bottom too. It can leap
-// again in the air once the meter has refilled. Coins sit by the hazards: score = coins, 1 each.
+// again in the air once the meter has refilled. Coins sit by the hazards: score = coins picked up; every other one is paid.
 #include "games.h"
 #include "sound.h"
 #include <math.h>
@@ -47,6 +47,7 @@ struct FrogGame : Game {
   Row rows[ROWS];
   int made = 0;
   FrogGame() : Game("Flip the Frog", "coins", "Turn to aim, hold A, let go to leap") {}
+  int per() const override { return 2; }   // a coin for every other one: the 1st, 3rd, 5th ...
   bool clickHeld() const override { return true; }   // turning with the knob pressed still aims
   bool usesA() const override { return true; }
 
@@ -180,7 +181,7 @@ struct FrogGame : Game {
       if (r.coin && fabsf(x - coinX(r)) < FR + 6 && fabsf(y - r.cy) < FR + 6) {
         r.coin = false;
         score++;
-        coins++;
+        coins = (score + 1) / 2;   // it picks them all up, but is paid for half
         soundPlay(SFX_G_POINT);
       }
       if (r.kind == K_SPIKE_L && x - FR < WALL_L + 14 && y > r.a - FR && y < r.b + FR) die(t);

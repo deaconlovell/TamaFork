@@ -75,10 +75,10 @@ GameResult scoresRecord(GameID g, int score, int base) {
   // a best only counts if there's something to beat it with (a first game of 0 is no record)
   r.petBest = score > 0 && score > pb.best[g];
   r.deviceBest = score > 0 && (sf.n[g] == 0 || score > sf.e[g][0].score);
-  r.petBonus = r.petBest ? base / 2 : 0;
-  r.deviceBonus = r.deviceBest ? base : 0;
-  // both: +150% of base, rounded down once (spec 16.2)
-  if (r.petBest && r.deviceBest) { r.petBonus = base * 3 / 2 - base; r.deviceBonus = base; }
+  r.petBonus = r.petBest ? base / 4 : 0;
+  r.deviceBonus = r.deviceBest ? base / 2 : 0;
+  // both: +75% of base, rounded down once (spec 16.2)
+  if (r.petBest && r.deviceBest) r.petBonus = base * 3 / 4 - r.deviceBonus;
   r.total = base + r.petBonus + r.deviceBonus;
   if (r.petBest) { pb.best[g] = score; petBestSave(); }
   // the leaderboard: after any equal scores already there
@@ -370,17 +370,17 @@ struct GameScreen : Screen {
     row(g, y, l, r, PLUM);
     y += 18;
     snprintf(r, sizeof r, "%d", res.base);
-    if (age > 300) row(g, y, "Base coins", r, PLUM);
+    if (age > 300) row(g, y, game->per() == 2 ? "Base coins (1 for 2)" : "Base coins", r, PLUM);
     y += 18;
     if (res.petBest && age > 600) {
-      snprintf(l, sizeof l, "Pet best! (+50%%)");
+      snprintf(l, sizeof l, "Pet best! (+25%%)");
       snprintf(r, sizeof r, "+%d", res.petBonus);
       row(g, y, l, r, 0x8A2A);
       y += 18;
     }
     if (res.deviceBest && age > 900) {
       snprintf(r, sizeof r, "+%d", res.deviceBonus);
-      row(g, y, "Device best! (+100%)", r, 0x8A2A);
+      row(g, y, "Device best! (+50%)", r, 0x8A2A);
       y += 18;
     }
     if (age > 1200) {

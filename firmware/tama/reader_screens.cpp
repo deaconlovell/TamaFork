@@ -312,6 +312,7 @@ bool readerOpen(const char *id) {
   snprintf(path, sizeof path, "/books/lib/%s.tbk", id);
   if (strlen(id) != 12 || !hal_file_exists(path)) return false;
   snprintf(openId, sizeof openId, "%s", id);
+  app_make_room(1024 * 1024);   // fonts, notes and pictures
   app_push(scrReader);
   return true;
 }

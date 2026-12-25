@@ -167,7 +167,13 @@ bool hal_sd_ok() {
   if (f) fclose(f);
   return f != nullptr;
 }
-void *hal_big_alloc(size_t n) { return malloc(n); }
+void *hal_big_alloc(size_t n) {
+  if (emu.lowMemory && !(hal_low_memory && hal_low_memory())) return nullptr;   // tests: full until something is given back
+  emu.lowMemory = false;
+  return malloc(n);
+}
+void hal_big_free(void *p) { free(p); }
+size_t hal_big_largest() { return emu.bigLargest; }
 
 struct HalFile { FILE *f; };
 HalFile *hal_fopen(const char *path) {
@@ -230,7 +236,7 @@ uint8_t *hal_file_load(const char *path, size_t *size, size_t maxSize) {
   fseek(f, 0, SEEK_END);
   long n = ftell(f);
   fseek(f, 0, SEEK_SET);
-  uint8_t *b = (n > 0 && (size_t)n <= maxSize) ? (uint8_t *)malloc(n) : nullptr;
+  uint8_t *b = (n > 0 && (size_t)n <= maxSize) ? (uint8_t *)hal_big_alloc(n) : nullptr;
   if (b && fread(b, 1, n, f) != (size_t)n) { free(b); b = nullptr; }
   fclose(f);
   if (b && size) *size = (size_t)n;

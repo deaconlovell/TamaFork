@@ -1,6 +1,6 @@
 // Oh Flip (spec 17.3 #2): a little block bounces by itself. Each take-off knocks it over
 // (a quarter, half or three-quarter turn); hold the click to spin it, let go to stop, and it
-// must come down upright. A good landing is a coin and another bounce; a bad one ends it.
+// must come down upright. A good landing is another bounce, and every other one a coin; a bad one ends it.
 #include "games.h"
 #include "sound.h"
 #include <math.h>
@@ -20,6 +20,7 @@ struct FlipGame : Game {
   bool held = false, splat = false, landedOk = false;
   uint32_t okAt = 0;
   FlipGame() : Game("Oh Flip", "landings", "Hold to spin, land it upright") {}
+  int per() const override { return 2; }   // a coin for every other one: the 1st, 3rd, 5th ...
   bool clickHeld() const override { return true; }
 
   void takeOff(uint32_t t) {
@@ -56,7 +57,7 @@ struct FlipGame : Game {
       if (off > 180) off -= 360;
       if (fabsf(off) <= OK_DEG) {
         score++;
-        coins++;
+        coins = (score + 1) / 2;
         landedOk = true;
         okAt = t;
         takeOff(t);

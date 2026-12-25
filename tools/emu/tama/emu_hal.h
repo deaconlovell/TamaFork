@@ -12,6 +12,8 @@ struct EmuState {
   uint8_t backlight = 0;        // what the app last set
   bool frameReady = false;      // hal_present() was called
   int batteryPct = 87;
+  bool lowMemory = false;       // tests: the next big buffer doesn't fit until hal_low_memory frees something
+  size_t bigLargest = 8u << 20; // what hal_big_largest() says
   bool charging = false;
   bool manualTime = false;      // tests: time only moves with emuAdvance()
   uint32_t manualMs = 0;

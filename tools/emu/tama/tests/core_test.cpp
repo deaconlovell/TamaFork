@@ -1033,14 +1033,14 @@ static void testHabits() {
 static void testCarnival() {
   scoresClearAll();
   GameResult r = scoresRecord(G_MATHS, 10, 20);                 // the first game: both bests
-  CHECK(r.petBest && r.deviceBest && r.total == 50 && r.rank == 0);
+  CHECK(r.petBest && r.deviceBest && r.petBonus == 5 && r.deviceBonus == 10 && r.total == 35 && r.rank == 0);
   r = scoresRecord(G_MATHS, 8, 16);
   CHECK(!r.petBest && !r.deviceBest && r.total == 16 && r.rank == 1);
   r = scoresRecord(G_MATHS, 10, 20);                            // a tie is no record, and goes below
   CHECK(!r.petBest && r.total == 20 && r.rank == 1);
   scoresNewPet();
-  r = scoresRecord(G_MATHS, 5, 11);                             // a new pet: its own best (+50%, rounded down)
-  CHECK(r.petBest && !r.deviceBest && r.total == 16 && scoresPetBest(G_MATHS) == 5);
+  r = scoresRecord(G_MATHS, 5, 11);                             // a new pet: its own best (+25%, rounded down)
+  CHECK(r.petBest && !r.deviceBest && r.total == 13 && scoresPetBest(G_MATHS) == 5);
   r = scoresRecord(G_MATHS, 0, 0);
   CHECK(!r.petBest && r.total == 0 && r.rank == -1);            // nothing scored: not on the board
   for (int i = 0; i < 30; i++) scoresRecord(G_DINO, i + 1, i + 1);
@@ -1081,7 +1081,7 @@ static void testCarnival() {
   CHECK(score >= 0 && score <= 6);
   press(BTN_A);                                                  // finish with that score
   run(1700); shot("25h-maths-results");
-  CHECK(walletCoins() >= before + 2 * score && habitToday(HABIT_ENTERTAIN) >= 1);
+  CHECK(walletCoins() >= before + score && gameGet(G_MATHS)->coins == score && habitToday(HABIT_ENTERTAIN) >= 1);
   turn(1); press(BTN_PUSH);
   run(100); shot("25i-leaderboard");
   press(BTN_A);
@@ -1144,6 +1144,20 @@ static void testCarnival() {
   turn(1); run(100); shot("25r2-train-pick");
   run(7000);                                                     // the round runs out, or the piece was wrong
   CHECK(gameGet(G_TRAIN)->over);
+  // Train Turn pays one coin a round, whatever the points; the endless games one for every other point
+  CHECK(gameGet(G_SWORD)->coins == (gameGet(G_SWORD)->score + 1) / 2 && gameGet(G_FLIP)->coins == (gameGet(G_FLIP)->score + 1) / 2);
+  CHECK(gameGet(G_FROG)->coins == (gameGet(G_FROG)->score + 1) / 2 && gameGet(G_DINO)->coins <= (gameGet(G_DINO)->score + 1) / 2);
+  bool round1 = false;
+  for (int tries = 0; tries < 60 && !round1; tries++) {   // guess the piece until a train gets through
+    Game *tr = gameGet(G_TRAIN);
+    tr->over = false;
+    tr->score = tr->coins = 0;
+    tr->start(1000);
+    tr->input(EV_CLICK, 1100);
+    for (uint32_t t = 1100; t < 12000 && !tr->over && !tr->score; t += 20) tr->update(t);
+    if (tr->score) { round1 = true; CHECK(tr->score == 11 && tr->coins == 1); }
+  }
+  CHECK(round1);
   press(BTN_A);
 
   carnivalPlay(G_SHADOW);
@@ -3642,6 +3656,59 @@ static void testBgm() {
   emu.sdPath = "";
 }
 
+// Decision 144: the jukebox's lists and the rooms' pictures are given back when something needs a big
+// buffer, never from under the jukebox or the song playing, and are read again when next wanted.
+static void testMakeRoom() {
+  emu = EmuState();
+  emu.manualTime = true;
+  emu.rtcFixed = true;
+  emuClearStore();
+  hal_rtc_write(DateTime{2026, 12, 11, 20, 0, 0});
+  app_setup();
+  onboard();
+  run(300);
+  emu.sdPath = "tests/sd";
+  musicHold(false);   // (an earlier test may have started over with the jukebox open)
+  CHECK(musicLoad() && musicOpen(1) == 3);
+  CHECK(app_make_room(1 << 20) && musicPlaylistCount() == 4);   // there's room: nothing goes
+  emu.bigLargest = 300 * 1024;
+  CHECK(!app_make_room(1 << 20) && musicPlaylistCount() == 0 && musicSongCount() == 0 && musicArtistCount() == 0);
+  CHECK(!musicRest());                                          // nothing left to give
+  CHECK(musicOpen(1) == 0 && musicOpenArtist(0) == 0 && musicSearch("to", nullptr, 0) == 0);
+  emu.bigLargest = 8u << 20;
+  run(500);                                                     // the rooms are composed again
+  CHECK(musicLoad() && musicOpen(1) == 3 && musicArtistCount() == 2 && !strcmp(musicSong(2).title, "Low Tone"));
+  // out of memory in the middle of loading a file: it frees the lists and tries again
+  emu.lowMemory = true;
+  size_t n = 0;
+  uint8_t *f = hal_file_load("/music/tracks.tsv", &n, 1 << 20);
+  CHECK(f && n > 0 && musicPlaylistCount() == 0);
+  hal_file_free(f);
+  emu.lowMemory = true;                                         // nothing to free now: it fails, as before
+  CHECK(!hal_file_load("/music/tracks.tsv", &n, 1 << 20));
+  emu.lowMemory = false;
+  // a song playing outside the jukebox keeps playing while the lists go
+  CHECK(musicLoad());
+  playerStart(1, 0, false);
+  CHECK(playerActive() && musicRest() && playerActive() && !strcmp(playerSong()->artist, "Beyonce") && playerLaterCount() == 2);
+  playerNext();
+  CHECK(playerActive() && !strcmp(playerSong()->artist, "Test Band"));
+  playerStop();
+  CHECK(musicRest() && !playerActive());
+  // the jukebox open: its lists are safe; once left they can go
+  app_push(scrNowPlaying);
+  run(200);
+  CHECK(musicPlaylistCount() == 4 && playerActive() && !musicRest() && musicPlaylistCount() == 4);
+  app_home();
+  run(200);
+  CHECK(!playerActive() && musicRest() && musicPlaylistCount() == 0);
+  app_push(scrNowPlaying);                                      // and back: the last song again
+  run(200);
+  CHECK(musicPlaylistCount() == 4 && playerActive());
+  app_home();
+  run(200);
+}
+
 static void testMusic() {
   char a[64];
   musicAscii(a, sizeof a, "Beyonc\xC3\xA9 \xE2\x80\x9CHalo\xE2\x80\x9D \xE2\x80\x93 Mot\xC3\xB6rhead \xE6\x97\xA5");
@@ -5814,6 +5881,7 @@ int main(int argc, char **argv) {
   testBatLog();
   testTours();
   testBoardFinds();
+  testMakeRoom();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

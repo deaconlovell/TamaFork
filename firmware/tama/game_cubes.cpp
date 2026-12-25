@@ -1,6 +1,6 @@
 // Cube Count (spec 17.3 #9): a pile of stacked cubes, some hidden behind or under others.
 // Turn to set how many there are, click to answer. Right = a green flash, wrong = a shake,
-// then the next pile. 25 seconds; 2 coins for each right answer.
+// then the next pile. 25 seconds; a coin for each right answer.
 #include "games.h"
 #include "sound.h"
 #include <stdio.h>
@@ -48,7 +48,7 @@ struct CubeGame : Game {
     else if (e == EV_CCW && guess > 1) guess--;
     else if (e == EV_CLICK) {
       fbRight = guess == answer;
-      if (fbRight) { score++; coins += 2; }
+      if (fbRight) { score++; coins++; }
       soundPlay(fbRight ? SFX_G_RIGHT : SFX_G_WRONG);
       fb = true;
       fbAt = t;

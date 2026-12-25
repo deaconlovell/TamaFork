@@ -1,5 +1,5 @@
 // Shadow Shift (spec 17.3 #5): a creature's shadow at the top, four creatures below. Turn to
-// pick the one that casts it, click to answer. 25 seconds; 2 coins for each right answer.
+// pick the one that casts it, click to answer. 25 seconds; a coin for each right answer.
 // The creatures come off the card (adults, from the ones still in the game).
 #include "games.h"
 #include "sound.h"
@@ -48,7 +48,7 @@ struct ShadowGame : Game {
     else if (e == EV_CCW) sel = (sel + 3) % 4;
     else if (e == EV_CLICK) {
       fbRight = sel == answer;
-      if (fbRight) { score++; coins += 2; }
+      if (fbRight) { score++; coins++; }
       soundPlay(fbRight ? SFX_G_RIGHT : SFX_G_WRONG);
       fb = true;
       fbAt = t;

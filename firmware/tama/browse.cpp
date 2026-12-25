@@ -31,6 +31,7 @@ class BrowseScreen : public Screen {
 
   void enter() override {
     readerPrefsLoad();
+    app_make_room(1024 * 1024);
     have = cat.load();
     query.clear();
     order = CAT_TITLE;
@@ -113,7 +114,7 @@ class BrowseScreen : public Screen {
     if (!netHasWifi()) { say("Set up Wi-Fi in the Attic first"); return; }
     LibSyncReport r = libSync(false, nullptr);
     libSyncTakeNews();   // said here instead
-    if (r.result != LIB_OK) { say(r.result == LIB_NO_WIFI ? "Couldn't join Wi-Fi" : "Couldn't reach the library"); return; }
+    if (r.result != LIB_OK) { say(r.result == LIB_NO_WIFI ? "Couldn't join Wi-Fi" : r.result == LIB_NO_CARD ? "Not enough memory" : "Couldn't reach the library"); return; }
     if (r.catalogChanged) {
       thumbs.clear();
       have = cat.load();
