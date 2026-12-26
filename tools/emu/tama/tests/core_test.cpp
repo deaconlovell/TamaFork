@@ -3717,6 +3717,23 @@ static void testRoomFit() {
     itemRoomFitReset(a.spot);
     CHECK(roomSpotBox(a.spot, q) && !memcmp(&q, &r, sizeof q));
   }
+  // adjusting redraws only the rows that changed: the same picture as composing it all afresh
+  itemPlace(SPOT_FLOOR_L, 134);
+  std::vector<uint16_t> quick(SCREEN_W * roomHeight());
+  for (int k = 0; k < LIGHT_COUNT; k++)
+    for (int n = 0; n < 24; n++) {
+      DecorSpot s = (DecorSpot)(n % SPOT_COUNT);
+      itemSetRoomFit(s, (FitAxis)(n % 4), n * 7 % 23 - 11);
+      if (n % 3 == 1) continue;   // two changes at once
+      roomDraw(g, 0, (Light)k, RK_LIVING);
+      memcpy(quick.data(), g.getFramebuffer(), quick.size() * 2);
+      roomsRest();
+      roomDraw(g, 0, (Light)k, RK_LIVING);
+      CHECK(!memcmp(quick.data(), g.getFramebuffer(), quick.size() * 2));
+      if (n == 12) housePrepare((Light)((k + 1) % LIGHT_COUNT));   // part-way into another light
+    }
+  for (int s = 0; s < SPOT_COUNT; s++) itemRoomFitReset((DecorSpot)s);
+  itemPlace(SPOT_FLOOR_L, 142);
   // kept for each thing: over a restart, put away and back; a new spot keeps the size, not the place
   itemSetRoomFit(SPOT_FLOOR_L, FIT_SIZE, 2);
   itemSetRoomFit(SPOT_FLOOR_L, FIT_X, 7);

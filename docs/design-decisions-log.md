@@ -472,3 +472,4 @@ reading page itself stays as it was.
   floor grow up from it; wall things and rugs grow from their middle.
 - **Saved for each thing** (its own save, `roomfit`, so the inventory's layout didn't change): put away and back, it is as it was.
   In a different spot it keeps its size and tilt but starts from that spot's own place. The fresh start clears it.
+- **Quick to turn:** a click recomposes only the rows the thing and its light touch, not the whole room (0.3 s on the board).

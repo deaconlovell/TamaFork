@@ -82,12 +82,17 @@ void roomFurniture(uint8_t mask) {
 // the spots above, then the four furniture pieces.
 struct SpotFit { int16_t dx, dy; int8_t size, tilt; };
 static SpotFit spotFit[ROOM_SPOTS];
+// Adjusting one thing recomposes only the rows it (and its light) left and reached (below)
+static void patchBefore(int spot);
+static void patchAfter(int spot);
 void roomFit(int spot, int dx, int dy, int size, int tilt) {
   if (spot < 0 || spot >= ROOM_SPOTS) return;
   SpotFit &f = spotFit[spot];
   if (f.dx == dx && f.dy == dy && f.size == size && f.tilt == tilt) return;
+  patchBefore(spot);
   f = {(int16_t)dx, (int16_t)dy, (int8_t)size, (int8_t)tilt};
   decorGen++;
+  patchAfter(spot);
 }
 // Is the room's built-in piece i drawn? The Living Room's are bought; every other room keeps its own.
 static bool pieceShown(RoomKind kind, int i) { return kind != RK_LIVING || ((furnitureMask >> i) & 1); }
@@ -471,6 +476,36 @@ static int64_t roomKey(RoomKind kind, Light l) {
   return (((int64_t)((kind * 32 + wallpaper) * 32 + flooring) * 4 + l) * (1LL << 32) + (kind == RK_LIVING ? decorGen : 0)) * 3 + skyClassNow();
 }
 
+// The Living Room's cached picture, all but rows patchY0..patchY1-1, is already as it should be for patchKey.
+static Light livingLight = LIGHT_DAY;   // what its cache was composed in
+static int64_t patchKey = -1;
+static int patchY0 = 0, patchY1 = 0;
+static void patchRows(int spot) {   // take in the rows a thing and its light touch
+  placeAll();
+  const Placed &p = placed[spot];
+  if (!p.px) return;
+  int a = p.y0, b = p.y1;
+  if (p.lamp) {
+    int reach = p.reach * 2 / 3 + 2;
+    if (p.ly - reach < a) a = p.ly - reach;
+    if (p.ly + reach > b) b = p.ly + reach;
+  }
+  a = a < 0 ? 0 : a; b = b > CACHE_H ? CACHE_H : b;
+  if (a < patchY0) patchY0 = a;
+  if (b > patchY1) patchY1 = b;
+}
+static void patchBefore(int spot) {
+  int64_t was = roomKey(RK_LIVING, livingLight);
+  if (cacheKeys[RK_LIVING] == was) { patchKey = was; patchY0 = CACHE_H; patchY1 = 0; }
+  else if (patchKey != was) patchKey = -1;
+  if (patchKey >= 0) patchRows(spot);
+}
+static void patchAfter(int spot) {
+  if (patchKey < 0) return;
+  patchRows(spot);
+  patchKey = roomKey(RK_LIVING, livingLight);
+}
+
 // A room's buffer, up to date (what is left of it composed now); null if out of memory.
 static uint16_t *roomBuf(RoomKind kind, Light l) {
   if (kind >= ROOM_KINDS) kind = RK_HOME;
@@ -478,8 +513,9 @@ static uint16_t *roomBuf(RoomKind kind, Light l) {
   if (!caches[kind]) return nullptr;
   int64_t key = roomKey(kind, l);
   if (cacheKeys[kind] != key) {
-    int from = partKeys[kind] == key ? partRows[kind] : 0;
-    compose(l, kind, from, CACHE_H, caches[kind], 0);
+    if (kind == RK_LIVING && patchKey == key) compose(l, kind, patchY0, patchY1, caches[kind], 0);
+    else compose(l, kind, partKeys[kind] == key ? partRows[kind] : 0, CACHE_H, caches[kind], 0);
+    if (kind == RK_LIVING) { livingLight = l; patchKey = -1; }
     cacheKeys[kind] = key;
     partKeys[kind] = -1;
   }
@@ -492,7 +528,11 @@ static bool roomStep(RoomKind kind, Light l) {
   if (!caches[kind]) return true;  // no memory: it is composed when needed, if ever
   int64_t key = roomKey(kind, l);
   if (cacheKeys[kind] == key) return true;
-  if (partKeys[kind] != key) { partKeys[kind] = key; partRows[kind] = 0; }
+  if (partKeys[kind] != key) {
+    partKeys[kind] = key; partRows[kind] = 0;
+    cacheKeys[kind] = -1;   // it is being painted over
+  }
+  if (kind == RK_LIVING) { livingLight = l; patchKey = -1; }
   int y1 = partRows[kind] + 60 < CACHE_H ? partRows[kind] + 60 : CACHE_H;
   compose(l, kind, partRows[kind], y1, caches[kind], 0);
   partRows[kind] = y1;
@@ -686,7 +726,7 @@ void roomsRest() {   // all the composed pictures go; they are composed again wh
   if (house) hal_big_free(house);
   if (scratch) hal_big_free(scratch);
   house = scratch = nullptr;
-  houseKey = buildKey = -1;
+  houseKey = buildKey = patchKey = -1;
   buildStep = 0;
 }
 
