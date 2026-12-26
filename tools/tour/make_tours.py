@@ -105,7 +105,7 @@ TOURS = [
   ("29d-record", "smile", None, B, "hold", "Hold the knob down", "Hold the knob to flip between the record and the cards."),
  ]),
  ("bestiary", "Bestiary", "The first time the Bestiary is opened", [
-  ("27h-bestiary-pets", "smile", (8, 50, 232, 146), B, "turn", "Turn to look through", "Welcome to the bestiary! Every pet you raise gets a page here, so none are forgotten!"),
+  ("27h2-parade", "smile", (8, 50, 232, 222), B, "turn", "Turn to look through", "Welcome to the bestiary! Every pet you raise gets a page here, so none are forgotten!"),
   ("27j-bestiary-species", "talk", (6, 20, 234, 48), B, "b", "Press B to switch", "B shows every creature there is. How many can you meet?"),
   ("27l-overview-top", "think", None, B, "click", "Click to finish", "Click a pet to read its whole story. Once you have two or more, you can compare them."),
  ]),

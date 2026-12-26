@@ -32,7 +32,7 @@ struct Sprite {
   SpriteAct acts[ACT_COUNT];
 
   bool load(int16_t dex, uint8_t stage);  // from the card; false if missing or damaged
-  bool parse(uint8_t *blob, size_t size);  // takes ownership of blob (tests call this directly)
+  bool parse(uint8_t *blob, size_t size, bool trim = true);  // takes ownership of blob (tests call this directly)
   void unload();
   bool has(uint8_t a) const { return loaded && a < ACT_COUNT && acts[a].frames > 0; }
   uint32_t loopMs(uint8_t a) const;        // one pass through the action's frames
@@ -40,6 +40,24 @@ struct Sprite {
 
 private:
   uint8_t *blob = nullptr;
+};
+
+// Loads only some of a creature's actions, a little at a time, so a moving screen doesn't stall (the
+// Bestiary's parade): begin, then step until it isn't 0. A whole creature is about 580 KB; its idle
+// and one walk are about a third of that.
+struct SpriteLoader {
+  bool begin(int16_t dex, uint8_t stage, uint32_t acts);  // acts: bits 1 << ACT_*; false if it isn't on the card
+  int step(Sprite &out);                                  // 0 more to do, 1 loaded into out, -1 failed
+  void stop();
+  bool busy() const { return phase != 0; }
+private:
+  struct Part { uint32_t from, bytes; } parts[ACT_COUNT];
+  struct HalFile *f = nullptr;
+  uint8_t *blob = nullptr;
+  uint32_t size = 0, at = 0, done = 0;   // of the blob; and of the part being read
+  int nParts = 0, part = 0, phase = 0, act = 0, frame = 0;
+  int16_t dex = 0;
+  uint8_t stage = 0;
 };
 
 // Where frame f of action a touches the ground: the left and right edge of its lowest

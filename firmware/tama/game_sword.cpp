@@ -1,7 +1,7 @@
 // Sword Shoot (spec 17.3 #1): a wheel spins in the middle with coins round its rim. Click
 // throws a sword up from the bottom; it sticks into the rim wherever the wheel is, and takes
-// the nearest coin. A sword that hits one already there ends the game.
-// Score = swords placed; every other one takes a coin.
+// the nearest coin within REACH. A sword that hits one already there ends the game.
+// Score = swords placed; each coin taken is a coin (decision 147).
 #include "games.h"
 #include "sound.h"
 #include <math.h>
@@ -12,9 +12,10 @@
 #include "market_data.h"
 
 struct SwordGame : Game {
-  static const int CX = 120, CY = 128, R = 44, MAXS = 40, COINS = 8;
+  static const int CX = 120, CY = 128, R = 44, MAXS = 40, COINS = 4;   // four, so a wide reach doesn't mean a coin every throw
   static constexpr float PI_F = 3.14159265f;
   static constexpr float HIT = 0.21f;        // radians: closer than this to another sword = a hit
+  static constexpr float REACH = 0.62f;      // radians: a coin this near the sword is taken (about 35 degrees either side)
   static const uint32_t FLY_MS = 140, END_MS = 900;
   float angle = 0, speed = 0.0018f;          // the wheel, radians and radians per ms
   float swords[MAXS];                        // where each sword sits, in the wheel's own angle
@@ -22,9 +23,8 @@ struct SwordGame : Game {
   bool coin[COINS];
   float coinOff = 0;
   bool flying = false, dead = false;
-  uint32_t flyAt = 0, deadAt = 0, lastT = 0;
+  uint32_t flyAt = 0, deadAt = 0, lastT = 0, gotAt = 0;
   SwordGame() : Game("Sword Shoot", "swords", "Click to throw a sword") {}
-  int per() const override { return 2; }   // a coin for every other one: the 1st, 3rd, 5th ...
 
   static float wrap(float a) {
     while (a < 0) a += 2 * PI_F;
@@ -46,6 +46,7 @@ struct SwordGame : Game {
     n = 0;
     flying = dead = false;
     lastT = t;
+    gotAt = 0;
     refill();
     // two swords to begin with, so there's something to miss
     swords[n++] = 0.6f;
@@ -62,16 +63,15 @@ struct SwordGame : Game {
     for (int i = 0; i < n; i++)
       if (gap(local, swords[i]) < HIT) { dead = true; deadAt = t; soundPlay(SFX_G_CLANG); return; }
     if (n < MAXS) swords[n++] = local;
-    soundPlay(SFX_G_THUNK);
     score++;
-    coins = (score + 1) / 2;
     int best = -1;
-    float bd = 99;
+    float bd = REACH;
     for (int i = 0; i < COINS; i++) {
       float d = gap(local, coinOff + i * 2 * PI_F / COINS);
       if (coin[i] && d < bd) { bd = d; best = i; }
     }
-    if (best >= 0 && score % 2) coin[best] = false;   // every other sword takes one
+    if (best >= 0) { coin[best] = false; coins++; gotAt = t; }
+    soundPlay(best >= 0 ? SFX_G_POINT : SFX_G_THUNK);
     bool any = false;
     for (bool c : coin) any |= c;
     if (!any) refill();
@@ -114,6 +114,11 @@ struct SwordGame : Game {
     char buf[24];
     snprintf(buf, sizeof buf, "%d", score);
     textCentreOutlined(g, 18, 2, col::WHITE, 0x3007, buf);
+    drawCoin(g, SCREEN_W - 50, 22, 6);
+    snprintf(buf, sizeof buf, "%d", coins);
+    textOutlined(g, SCREEN_W - 40, 16, 1, col::WHITE, 0x3007, buf);
+    if (gotAt && t - gotAt < 600 && !dead)   // the coin just taken floats up
+      textOutlined(g, CX + 26, CY + R + 26 - (int)((t - gotAt) / 30), 2, col::GOLD, 0x3007, "+1");
     textCentreOutlined(g, 306, 1, col::WHITE, 0x3007, dead ? "Clang!" : "A: pause");
   }
 };

@@ -1,7 +1,8 @@
 // Running Man (spec 17.3 #8; was Dino Run, renamed by Ber): the pet runs along at a steady speed; click to jump. Each obstacle
 // is a point; every other one has a coin over it, collected by jumping it. Running into one ends the game.
-// Score = obstacles cleared. The pet runs at half size; the jump rises quickly and
-// falls faster still, and a press just before landing jumps again as soon as it lands.
+// Score = obstacles cleared. The pet runs at half size. The jumps are forgiving
+// (decision 147): high and floaty, a press a while before landing jumps again as soon as it lands, only the
+// middle of the pet and of the obstacle can touch, and a press just after they do still saves it.
 // The look (Ber picked it, 2026-12-10): a PixelLab candy desert that loops (it alternates with its own
 // mirror image), the far scenery drifting slowly and the sand moving with the runner, and five
 // PixelLab obstacles (hurdle, cone, rock, cactus, gumdrop) in two sizes.
@@ -17,16 +18,18 @@
 struct DinoGame : Game {
   static const int GROUND = 250, RX = 56, RH = 30;   // the runner's feet are at x RX
   static constexpr float SIZE = 0.5f;          // the pet's picture, scaled: full size was too big (Ber)
-  static const uint32_t BUFFER_MS = 150;       // a press this soon before landing still jumps
+  static const uint32_t BUFFER_MS = 300;       // a press this soon before landing still jumps
+  static const uint32_t SAVE_MS = 80;         // touching one this long is a crash; jumping before that is a save
+  static const int LOW = 6;                    // feet this far below its top still clear it
   int hl = -13, hr = 13;     // the runner's left and right edge (from the pet's own pixels)
   uint8_t runAct = ACT_IDLE;
   bool flip = false;         // its art faces left: mirror it so it faces the way it runs
   static const int MAXOBS = 4;
   static constexpr float SPEED = 0.15f;        // px per ms (150 px/s)
   static constexpr float JUMP_V = -0.62f;       // px per ms, up
-  static constexpr float GRAV_UP = 0.0024f;    // px per ms per ms, rising
-  static constexpr float GRAV_DOWN = 0.0042f;  // and falling: a snappier landing
-  struct Obs { bool on; float x; uint8_t w, h; bool cleared; uint8_t kind, big; bool coin; };
+  static constexpr float GRAV_UP = 0.0022f;    // px per ms per ms, rising
+  static constexpr float GRAV_DOWN = 0.0034f;  // and falling: about 0.5 s in the air
+  struct Obs { bool on; float x; uint8_t w, h; bool cleared; uint8_t kind, big; bool coin; uint32_t hitAt; bool saved; };
   Obs obs[MAXOBS];
   float y = 0, vy = 0;       // the runner's height above the ground (0 = on it; up is negative)
   uint32_t lastT = 0, nextAt = 0, deadAt = 0, wantAt = 0;
@@ -64,7 +67,11 @@ struct DinoGame : Game {
 
   void input(Ev e, uint32_t t) override {
     if (e != EV_CLICK || dead) return;
-    if (y == 0 && vy == 0) { vy = JUMP_V; soundPlay(SFX_G_JUMP); }
+    if (y == 0 && vy == 0) {
+      vy = JUMP_V;
+      soundPlay(SFX_G_JUMP);
+      for (Obs &o : obs) if (o.on && o.hitAt) o.saved = true;   // just in time
+    }
     else { want = true; wantAt = t; }
   }
 
@@ -74,7 +81,7 @@ struct DinoGame : Game {
       if (!o.on) {
         uint8_t big = hal_random(3) == 0, kind = (uint8_t)hal_random(RUN_OBS);
         const RunOb &a = RUN_OB[kind][big];
-        o = {true, (float)SCREEN_W + 10, a.w, a.h, false, kind, big, (spawned++ & 1) == 0};
+        o = {true, (float)SCREEN_W + 10, a.w, a.h, false, kind, big, (spawned++ & 1) == 0, 0, false};
         break;
       }
     nextAt = t + 900 + hal_random(1300);
@@ -104,10 +111,16 @@ struct DinoGame : Game {
     for (Obs &o : obs) {
       if (!o.on) continue;
       o.x -= SPEED * dt;
-      // the runner's box against the hurdle's (a little forgiving)
-      int rx0 = RX + hl + 3, rx1 = RX + hr - 3, ry1 = GROUND + (int)y;
-      bool overlapX = o.x < rx1 && o.x + o.w > rx0;
-      if (overlapX && ry1 > GROUND - o.h + 2) { dead = true; deadAt = t; soundPlay(SFX_G_CRASH); return true; }
+      // the middle half of the runner against the middle of the obstacle
+      int mid = RX + (hl + hr) / 2, half = (hr - hl) / 4, in = o.w / 5;
+      int rx0 = mid - half, rx1 = mid + half, ry1 = GROUND + (int)y;
+      bool touch = o.x + in < rx1 && o.x + o.w - in > rx0 && ry1 > GROUND - o.h + LOW;
+      if (!touch) o.hitAt = 0;
+      else if (!o.saved) {
+        if (!o.hitAt) o.hitAt = t ? t : 1;
+        if (y < 0 && vy > 0 && o.x + o.w / 2 < mid) o.saved = true;   // only brushed coming down, past its middle
+        else if (t - o.hitAt >= SAVE_MS) { dead = true; deadAt = t; soundPlay(SFX_G_CRASH); return true; }
+      }
       if (!o.cleared && o.x + o.w < rx0) { o.cleared = true; score++; coins += o.coin; soundPlay(SFX_G_POINT); }
       if (o.x + o.w < -10) o.on = false;
     }

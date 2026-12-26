@@ -59,7 +59,21 @@ static void trimFringe(uint8_t *data, int w, int h, int frames, const bool *pale
   }
 }
 
-bool Sprite::parse(uint8_t *b, size_t size) {
+// 1 + the lowest painted row in any frame
+static uint8_t baseRow(const uint8_t *data, int w, int h, int frames) {
+  int base = 1;
+  for (int f = 0; f < frames; f++) {
+    const uint8_t *fr = data + (uint32_t)f * w * h;
+    for (int r = h - 1; r >= base; r--) {
+      bool any = false;
+      for (int c = 0; c < w && !any; c++) any = fr[r * w + c] != 0xFF;
+      if (any) { base = r + 1; break; }
+    }
+  }
+  return (uint8_t)base;
+}
+
+bool Sprite::parse(uint8_t *b, size_t size, bool trim) {
   unload();
   blob = b;
   if (size < 7 || memcmp(b, "TPK2", 4) != 0) { unload(); return false; }
@@ -84,21 +98,89 @@ bool Sprite::parse(uint8_t *b, size_t size) {
       a.ms[k] = ms ? ms : 100;  // 0 would freeze the animation
     }
     a.data = p;
-    if (palCount < 0xFE) trimFringe(b + (p - b), w, h, nf, pale);  // 0xFE marks pixels while peeling
+    if (trim && palCount < 0xFE) trimFringe(b + (p - b), w, h, nf, pale);  // 0xFE marks pixels while peeling
     p += (uint32_t)w * h * nf;
-    a.base = 1;  // the lowest painted row in any frame
-    for (uint8_t f = 0; f < nf; f++) {
-      const uint8_t *fr = a.data + (uint32_t)f * w * h;
-      for (int r = h - 1; r >= a.base; r--) {
-        bool any = false;
-        for (int c = 0; c < w && !any; c++) any = fr[r * w + c] != 0xFF;
-        if (any) { a.base = r + 1; break; }
-      }
-    }
+    a.base = baseRow(a.data, w, h, nf);
   }
   loaded = acts[ACT_IDLE].frames > 0;  // a pet needs at least its standing pose
   if (!loaded) unload();
   return loaded;
+}
+
+// ---- a part at a time: 1 reading, 2 peeling the rims
+void SpriteLoader::stop() {
+  if (f) hal_fclose(f);
+  if (blob) hal_file_free(blob);
+  f = nullptr; blob = nullptr; phase = 0;
+}
+bool SpriteLoader::begin(int16_t d, uint8_t st, uint32_t want) {
+  stop();
+  if (d < 1 || d > 999 || st > 2) return false;
+  char path[32];
+  snprintf(path, sizeof path, "/animals/%c%03d.bin", "cjp"[st], d);
+  f = hal_fopen(path);
+  if (!f && st != 2) { snprintf(path, sizeof path, "/animals/p%03d.bin", d); f = hal_fopen(path); }
+  uint8_t head[7];
+  if (!f || hal_fread(f, head, 7) != 7 || memcmp(head, "TPK2", 4)) { stop(); return false; }
+  uint32_t end = hal_fsize(f), pos = 7 + (head[5] | head[6] << 8) * 2;
+  bool swap = drawnFacingLeft(d, st);   // its walks are the wrong way round, as in load
+  parts[0] = {0, pos};
+  nParts = 1; size = pos;
+  int found = 0;
+  for (int i = 0; i < head[4] && nParts < ACT_COUNT; i++) {
+    uint8_t h[4];
+    if (!hal_fseek(f, pos) || hal_fread(f, h, 4) != 4) { stop(); return false; }
+    uint32_t bytes = 4 + h[3] * 2u + (uint32_t)h[1] * h[2] * h[3];
+    if (bytes > end - pos) { stop(); return false; }
+    int id = swap && h[0] == ACT_WALKL ? ACT_WALKR : swap && h[0] == ACT_WALKR ? ACT_WALKL : h[0];
+    if (id < ACT_COUNT && (want >> id & 1)) { parts[nParts++] = {pos, bytes}; size += bytes; found++; }
+    pos += bytes;
+  }
+  blob = found ? (uint8_t *)hal_big_alloc(size) : nullptr;
+  if (!blob) { stop(); return false; }
+  dex = d; stage = st;
+  at = done = 0; part = 0; act = frame = 0;
+  phase = hal_fseek(f, 0) ? 1 : 0;
+  if (!phase) stop();
+  return phase != 0;
+}
+int SpriteLoader::step(Sprite &out) {
+  if (phase == 1) {
+    const Part &p = parts[part];
+    int n = p.bytes - done > 8192 ? 8192 : (int)(p.bytes - done);
+    if (n && hal_fread(f, blob + at, n) != n) { stop(); return -1; }
+    at += n; done += n;
+    if (done < p.bytes) return 0;
+    done = 0;
+    if (++part < nParts) {
+      if (!hal_fseek(f, parts[part].from)) { stop(); return -1; }
+      return 0;
+    }
+    hal_fclose(f); f = nullptr;
+    blob[4] = (uint8_t)(nParts - 1);
+    uint8_t *b = blob;
+    blob = nullptr;   // the sprite's now
+    if (!out.parse(b, size, false)) { stop(); return -1; }
+    out.loaded = false;   // not to be drawn yet
+    phase = 2;
+    return 0;
+  }
+  if (phase != 2) return -1;
+  while (act < ACT_COUNT && frame >= out.acts[act].frames) { act++; frame = 0; }
+  if (act < ACT_COUNT) {   // one frame's rim
+    SpriteAct &a = out.acts[act];
+    bool pale[256];
+    for (int i = 0; i < 256; i++) pale[i] = i < out.palCount && isPale(out.pal[i]);
+    uint8_t *px = const_cast<uint8_t *>(a.data) + (uint32_t)frame * a.w * a.h;
+    if (out.palCount < 0xFE) trimFringe(px, a.w, a.h, 1, pale);
+    if (++frame == a.frames) a.base = baseRow(a.data, a.w, a.h, a.frames);
+    return 0;
+  }
+  out.dex = dex; out.stage = stage;
+  if (drawnFacingLeft(dex, stage)) { SpriteAct t = out.acts[ACT_WALKL]; out.acts[ACT_WALKL] = out.acts[ACT_WALKR]; out.acts[ACT_WALKR] = t; }
+  out.loaded = true;
+  phase = 0;
+  return 1;
 }
 
 void Sprite::unload() {

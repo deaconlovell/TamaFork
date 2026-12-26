@@ -992,7 +992,7 @@ Two tiers per game, applied to the session's **base coins** after any in-game mu
 
 ### 16.3 Score vs coins
 The session score is the ranking metric. Coins are the reward. **[CHANGED: decision 144]** The quick games (Quick Maths, Clock Game,
-Shadow Shift, Get In Shape, Cube Count) pay 1 coin a point; Sword Shoot, Oh Flip, Flip the Frog and Running Man 1 for every other
+Shadow Shift, Get In Shape, Cube Count) pay 1 coin a point; Sword Shoot 1 for each coin its swords take (decision 147); Oh Flip, Flip the Frog and Running Man 1 for every other
 point (the 1st, 3rd, 5th ...); Train Turn 1 a round, and its leaderboard ranks its points.
 
 ### 16.4 Storage
@@ -1018,8 +1018,8 @@ Clock Game. **Deferred (not in the pool):** Simon Says, Mini Jumps. Tamanimals h
 
 **1. Sword Shoot**: a circle spins at a constant speed in the centre with coins evenly spaced around its rim. Swords fire from a
 fixed point at the bottom, aimed at the centre. **Click = fire.** The sword sticks into the rim wherever it is at the moment of
-the click. A placed sword collects the nearest coin. **The game ends when a sword hits an existing sword.**
-Score = swords placed. Coins = 1 for every other sword. Potential: high. Assets: background, circle, sword, coin.
+the click. A placed sword collects the nearest coin within about 35 degrees either side **[CHANGED: decision 147]**. **The game ends when a sword hits an existing sword.**
+Score = swords placed. Coins = the coins taken (four on the wheel, refilled when all are gone). Potential: high. Assets: background, circle, sword, coin.
 
 **2. Oh Flip**: an endless bouncer with one button. The character bounces automatically. **Hold click = rotate in the air;
 release = stop rotating.** It must land upright. A successful landing = +1 coin and another bounce. A failed landing ends the game.
@@ -1052,15 +1052,16 @@ piece slots in; a wrong one shakes and **takes a point off** (not below 0) **[CH
 **A 60 s session: complete as many as possible.** Coins = 1 per completed shape **[CHANGED: Doc 4's
 seconds-remaining bonus is dropped because the session always runs the full 60 s]**. Score = shapes completed, less wrong pieces.
 
-**7. Quick Maths**: one equation with 3–4 choices. Types: 2-digit addition, 2-digit subtraction, 1-digit multiplication.
-**Rotate + click.** Correct = flash; wrong = shake; either way the next question loads. 60 s. Score = correct answers. Coins = 1 per correct answer.
+**7. Quick Maths**: one equation with 3–4 choices. Plus, minus and times, at a level picked on
+its first screen **[CHANGED: decision 147]**: single digits (1 point and coin each) or double digits (2 of each).
+**Rotate + click.** Correct = flash; wrong = shake; either way the next question loads. 60 s. Score and coins as above.
 Drawn in code as a candy classroom: the sum on a blackboard, the answers as four gumdrop buttons; a right answer bursts
 into stars.
 
 **8. Running Man** **[CHANGED: Ber renamed Dino Run]**: an endless side-scroller at a constant speed. Obstacles come from the right, each with a coin above it at jump
 height. **Click = jump**, and clearing an obstacle collects its coin. A collision ends the game ("Cringe!"). Score = obstacles cleared.
 Coins = 1 for every other one, floating over it. Assets: background, run frames, jump, dead, small and large obstacles, coin. The runner is the pet at **half
-size**; the jump rises fast and falls faster, and a press up to 0.15 s before landing jumps again on landing **[CHANGED: Ber]**.
+size**; the jump is floaty and forgiving, and a press up to 0.3 s before landing jumps again on landing **[CHANGED: decision 147]**.
 **Art (Ber picked option B, 2026-12-10):** a PixelLab candy desert panorama (far scenery drifts slowly, the sand moves with
 the runner; it loops by alternating with its mirror image) and five PixelLab obstacles in two sizes: hurdle, cone, rock,
 cactus, gumdrop (`tools/art/make_run.py`).
@@ -1219,6 +1220,9 @@ An on-device archive of every pet that has completed a cycle, plus a species com
 - **BUILT (decision 91):** a paw-print spot in the Library opens it. Instead of a thumbnail on every row, the picked pet stands
   on a stage above the list (overlays and mood face included); rows show name, species, dates and overlay badges. On the
   Species tab, click opens the newest pet of a raised species.
+
+- **[CHANGED: decision 146]** My Pets is a parade over Shadow Shift's stage: turning brings each pet into the spotlight with a card,
+  click opens its overview, and left alone they walk on.
 
 ### 19.2 Pet overview (scrolls with the encoder)
 1. **Header:** name, species, cycle dates (e.g. "Dec 3 – Jan 1"), the final adult sprite **with overlays and

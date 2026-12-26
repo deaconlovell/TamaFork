@@ -249,7 +249,7 @@ static float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : 
 // Every frame of an action is worked out once (and kept for the last few actions). A frame whose
 // head jumps away from the rest (a tear drop lying on it, say) takes the steady frames' spots.
 struct ActSpots { int16_t dex = -1; uint8_t stage = 0, act = 0, n = 0; WearSpots sp[24]; bool ok[24]; };
-static ActSpots actCache[4];
+static ActSpots actCache[6];   // enough for everyone on the Bestiary's stage at once
 static int actNext = 0;
 
 static bool steadySpots(const Sprite &s, uint8_t a, uint8_t f, bool mirrored, WearSpots &out) {
@@ -260,7 +260,7 @@ static bool steadySpots(const Sprite &s, uint8_t a, uint8_t f, bool mirrored, We
     if (k.dex == s.dex && k.stage == s.stage && k.act == a) c = &k;
   if (!c) {
     c = &actCache[actNext];
-    actNext = (actNext + 1) % 4;
+    actNext = (actNext + 1) % 6;
     c->dex = s.dex; c->stage = s.stage; c->act = a;
     c->n = act.frames < 24 ? act.frames : 24;
     for (int i = 0; i < c->n; i++) c->ok[i] = wearSpots(s, a, (uint8_t)i, false, c->sp[i]);

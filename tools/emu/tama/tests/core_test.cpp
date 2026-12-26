@@ -1072,6 +1072,42 @@ static void testCarnival() {
   uint32_t before = walletCoins();
   carnivalPlay(G_MATHS);
   run(100); shot("25e-maths-pre");
+  // two levels: single digits a point each, double digits two
+  Game *mg = gameGet(G_MATHS);
+  CHECK(mg->levels() == 2 && mg->level() == 0);
+  for (int l = 1; l >= 0; l--) {
+    turn(1);
+    CHECK(mg->level() == l);
+    if (l) { run(100); shot("25e2-maths-double"); }
+    mg->score = mg->coins = 0;
+    mg->start(0);
+    int right = 0;
+    for (int k = 0; k < 60; k++) {
+      int was = mg->score;
+      mg->input(EV_CLICK, 1000 * k + 1);
+      if (mg->score > was) { right++; CHECK(mg->score - was == 1 + l); }
+      if (l && k == 3) { mg->draw(hal_canvas(), 1000 * k + 2); shot("25e3-maths-double-play"); }
+      mg->update(1000 * k + 500 < 59000 ? 1000 * k + 500 : 59000);
+    }
+    CHECK(right > 0 && mg->score == right * (1 + l) && mg->coins == mg->score);
+  }
+  uint8_t kept = 9;
+  CHECK(hal_load("mathslvl", &kept, 1) == 1 && kept == 0);
+  // Sword Shoot: careless throws still pay about a coin for every other sword
+  Game *sg = gameGet(G_SWORD);
+  int swords = 0, took = 0;
+  for (int k = 0; k < 400; k++) {
+    sg->score = sg->coins = 0; sg->over = false;
+    uint32_t t = 0;
+    sg->start(t);
+    while (!sg->over && t < 200000) {
+      sg->input(EV_CLICK, t);
+      for (uint32_t end = t + 200 + hal_random(1500); t < end && !sg->over; ) { t += 20; sg->update(t); }
+    }
+    swords += sg->score; took += sg->coins;
+  }
+  printf("sword shoot: %.1f swords and %.1f coins a careless game\n", swords / 400.0, took / 400.0);
+  CHECK(took * 100 > swords * 35 && took * 100 < swords * 85);
   press(BTN_PUSH);
   run(500); shot("25f-maths");
   for (int i = 0; i < 6; i++) { turn(i % 3); press(BTN_PUSH); run(600); }
@@ -1145,7 +1181,7 @@ static void testCarnival() {
   run(7000);                                                     // the round runs out, or the piece was wrong
   CHECK(gameGet(G_TRAIN)->over);
   // Train Turn pays one coin a round, whatever the points; the endless games one for every other point
-  CHECK(gameGet(G_SWORD)->coins == (gameGet(G_SWORD)->score + 1) / 2 && gameGet(G_FLIP)->coins == (gameGet(G_FLIP)->score + 1) / 2);
+  CHECK(gameGet(G_SWORD)->coins <= gameGet(G_SWORD)->score && gameGet(G_FLIP)->coins == (gameGet(G_FLIP)->score + 1) / 2);
   CHECK(gameGet(G_FROG)->coins == (gameGet(G_FROG)->score + 1) / 2 && gameGet(G_DINO)->coins <= (gameGet(G_DINO)->score + 1) / 2);
   bool round1 = false;
   for (int tries = 0; tries < 60 && !round1; tries++) {   // guess the piece until a train gets through
@@ -1688,9 +1724,27 @@ static void testBestiaryScreens() {
   CHECK(app_top() == scrBestiary);
   run(400);
   shot("27h-bestiary-pets");
-  turn(1);
-  run(400);
-  shot("27i-bestiary-past");
+  CHECK(scrBestiary->tourSel() == -1);                     // the parade, by itself
+  std::vector<uint16_t> pic(hal_canvas().getFramebuffer(), hal_canvas().getFramebuffer() + SCREEN_W * SCREEN_H);
+  run(3000);
+  shot("27h2-parade");
+  CHECK(memcmp(pic.data(), hal_canvas().getFramebuffer(), pic.size() * 2));   // it walks on
+  press(BTN_PUSH);                                          // a click stops the nearest
+  CHECK(app_top() == scrBestiary && scrBestiary->tourSel() >= 0);
+  int first = scrBestiary->tourSel();
+  run(1500); shot("27i-bestiary-past");
+  for (int k = 1; k <= 3; k++) {                            // round all three, either way
+    turn(1); run(200); if (k == 1) shot("27i2-spinning");
+    run(1500);
+    CHECK(scrBestiary->tourSel() == (first + k) % 3);
+    char nm[24]; snprintf(nm, sizeof nm, "27i%d-spotlight", 2 + k); shot(nm);
+  }
+  turn(-1); run(1500);
+  CHECK(scrBestiary->tourSel() == (first + 2) % 3);
+  run(9000);
+  CHECK(scrBestiary->tourSel() >= 0);
+  run(3500);                                                // left alone, they walk on
+  CHECK(scrBestiary->tourSel() == -1);
   press(BTN_B);
   run(400);
   shot("27j-bestiary-species");
@@ -1698,8 +1752,11 @@ static void testBestiaryScreens() {
   for (int i = 0; i < dex - 1; i++) emu.clicks += 1;
   run(400);
   shot("27k-bestiary-species-raised");
-  press(BTN_B);                    // back to My Pets, the second pet still picked
-  turn(1);                         // the first pet
+  press(BTN_B);                    // back to My Pets, the parade
+  turn(1);
+  for (int k = 0; k < 3 && scrBestiary->tourSel() != 2; k++) turn(1);
+  CHECK(scrBestiary->tourSel() == 2);   // the first pet, the last in line
+  run(1500);
   press(BTN_PUSH);
   CHECK(app_top() != scrBestiary);
   run(300);
@@ -3779,6 +3836,60 @@ static void testRoomFit() {
     for (int k = 0; k < LIGHT_COUNT; k++) { roomDrawFull(g, (Light)k, RK_LIVING); shot(NAME[k]); }
   itemsReset();
   app_home(); run(300);
+}
+
+// The Bestiary's parade: loading part of a creature a little at a time gives the same pictures as loading it
+// whole, and a long parade keeps everyone moving.
+static void testParade() {
+  emu.sdPath = "sdcard";
+  for (int d : {1, 2, 41, 100, 171, 385})
+    for (int st = 0; st < 3; st++) {
+      Sprite a, b;
+      SpriteLoader ld;
+      bool have = a.load((int16_t)d, (uint8_t)st);
+      CHECK(ld.begin((int16_t)d, (uint8_t)st, 1u << ACT_IDLE | 1u << ACT_WALKR) == have);
+      if (!have) continue;
+      int r, n = 0;
+      while (!(r = ld.step(b))) { CHECK(!b.loaded); n++; }
+      CHECK(r == 1 && n > 10 && b.loaded && b.dex == d && b.stage == st && !ld.busy());
+      CHECK(!b.has(ACT_SLEEP));
+      for (int act : {ACT_IDLE, ACT_WALKR}) {
+        const SpriteAct &p = a.acts[act], &q = b.acts[act];
+        CHECK(p.w == q.w && p.h == q.h && p.frames == q.frames && p.base == q.base && !memcmp(p.ms, q.ms, p.frames * 2));
+        CHECK(!p.frames || !memcmp(p.data, q.data, (size_t)p.w * p.h * p.frames));
+      }
+      a.unload(); b.unload();
+    }
+  Sprite x;
+  SpriteLoader half;                                           // left half-way: nothing kept
+  if (half.begin(1, 2, 1u << ACT_IDLE)) { half.step(x); half.stop(); CHECK(!half.busy() && !x.loaded); }
+  CHECK(!half.begin(998, 2, 1u << ACT_IDLE));
+  // fourteen pets moved out, one being raised
+  bestiaryClearAll();
+  static const char *const NAMES[] = {"Mochi", "Biscuit", "Pip", "Luna", "WWWWWWWW", "Bo", "Ziggy"};
+  for (int i = 0; i < 14; i++) {
+    BestiaryPet p = {NAMES[i % 7], 1 + i * 23, petBornDay() - 30 * (14 - i), 30};
+    CHECK(bestiaryFile(p) > 0);
+  }
+  app_home(); run(300);
+  app_push(scrBestiary); run(9000);
+  shot("27v-long-parade");
+  for (int k = 0; k < 40; k++) {
+    int was = scrBestiary->tourSel();
+    turn(k < 20 ? 1 : -1); run(60);
+    CHECK(was < 0 || scrBestiary->tourSel() == (was + (k < 20 ? 1 : 14)) % 15);
+  }
+  run(2500); shot("27w-long-spotlight");
+  // a spun spotlight with no creatures on the card still works
+  std::string sd = emu.sdPath;
+  app_pop();
+  emu.sdPath = "no-such-card";
+  app_push(scrBestiary); run(2000); shot("27x-parade-no-card");
+  turn(2); run(1500); press(BTN_PUSH);
+  CHECK(app_top() != scrBestiary);
+  emu.sdPath = sd;
+  app_home(); run(300);
+  bestiaryClearAll();
 }
 
 static void testMakeRoom() {
@@ -6005,6 +6116,7 @@ int main(int argc, char **argv) {
   testTours();
   testBoardFinds();
   testRoomFit();
+  testParade();
   testMakeRoom();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);

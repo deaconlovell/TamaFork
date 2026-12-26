@@ -29,6 +29,12 @@ struct Game {
   bool over = false;
   int score = 0;
   int coins = 0;      // base coins, before the highscore bonuses (few on purpose: decision 144)
+  // Levels to pick on its first screen by turning (Quick Maths); remembered.
+  virtual int levels() const { return 0; }
+  virtual int level() const { return 0; }
+  virtual void setLevel(int l) { (void)l; }
+  virtual const char *levelName(int l) const { (void)l; return ""; }
+  virtual const char *levelNote(int l) const { (void)l; return ""; }
   virtual int per() const { return 1; }   // points to a coin, said on the results
 };
 Game *gameGet(GameID id);

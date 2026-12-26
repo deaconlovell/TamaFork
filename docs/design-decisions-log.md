@@ -473,3 +473,21 @@ reading page itself stays as it was.
 - **Saved for each thing** (its own save, `roomfit`, so the inventory's layout didn't change): put away and back, it is as it was.
   In a different spot it keeps its size and tilt but starts from that spot's own place. The fresh start clears it.
 - **Quick to turn:** a click recomposes only the rows the thing and its light touch, not the whole room (0.3 s on the board).
+
+146. **The Bestiary opens on a parade** (Ber). My Pets is no longer a list: the pet being raised, then every past pet, newest first,
+walk across Shadow Shift's stage with their names under them, wearing what they moved out in, round and round.
+- **Turning** spins them through the spotlight one at a time: the pet stands big in the middle in its usual mood, with its overlays,
+  the others dimmed either side, and a card with its name, species, dates, mood and badges. **Click** opens its whole overview. A click
+  while they walk stops the nearest. After 12 seconds alone they walk on. B is still Species; coming in always starts on the parade.
+- **Loading:** only the standing, walking and mood pictures of the pets on the stage (six at most) are read, a little each frame
+  (`SpriteLoader`), so a long parade neither stalls nor fills the memory. A pet with no walking picture hops along.
+
+147. **Kinder games, and two levels of Quick Maths** (Ber).
+- **Sword Shoot:** a sword takes the nearest coin up to about 35 degrees away on either side, every time (before, only every other sword
+  took one, however near). Each coin taken is a coin, and shows "+1". Four coins on the wheel, not eight, so careless play still pays
+  about what it did.
+- **Running Man:** jumps are higher and floatier (0.51 s in the air, not 0.45). Only the middle of the pet and of the obstacle can touch,
+  feet may dip 6 px below its top, a jump up to 0.08 s after touching one still saves it, and a press up to 0.3 s before landing counts.
+  The time to click for one obstacle went from about 0 to 0.14 s (the widest could hardly be cleared at all) to nearly 0.5 s.
+- **Quick Maths:** turn on its first screen to pick single digits (a point and a coin for each right answer) or double digits (two of
+  each; times is a two-digit number by a one-digit one). The choice is remembered. Both share one leaderboard.

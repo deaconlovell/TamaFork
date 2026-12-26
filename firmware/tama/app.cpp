@@ -267,7 +267,7 @@ static bool deanDrawn = false;   // he is on the canvas now
 static void drawTop(Canvas &g) {
   Screen *top = app_top();
   // inside a room opened from the dollhouse, its menus sit over the room, dimmed
-  backdropOn = depth > 1 && stack[0] == scrFloorPlan && stack[1]->houseRoom() >= 0 && !zoomBusy();
+  backdropOn = depth > 1 && stack[0] == scrFloorPlan && stack[1]->houseRoom() >= 0 && !zoomBusy() && !top->coversScreen();
   if (!backdropOn && !top->coversScreen()) g.fillScreen(col::BLACK);  // (8 ms on the board: skip it when we can)
   if (backdropOn) drawBackdrop(g, stack[1]->houseRoom(), top->backdropDim());
   textCheckBegin();

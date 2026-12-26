@@ -1,6 +1,7 @@
 // Quick Maths (spec 17.3 #7): 60 seconds of sums. Each has four answers: turn to pick one,
 // click to answer. Right = a green flash, wrong = a shake; either way the next one comes.
-// A coin for each right answer.
+// Two levels, picked before starting (decision 147): single digits, a point and a coin for each right
+// answer, or double digits, two of each.
 #include "games.h"
 #include "sound.h"
 #include <stdio.h>
@@ -17,20 +18,36 @@ struct MathsGame : Game {
   uint32_t fbAt = 0;
   bool fbRight = false, fb = false;
   int lastSec = -1;
-  MathsGame() : Game("Quick Maths", "correct", "Turn to pick, click to answer") {}
+  MathsGame() : Game("Quick Maths", "points", "Turn to pick, click to answer") {}
+  int8_t lvl = -1;           // 0 single digits, 1 double; -1 not read yet
+  int levels() const override { return 2; }
+  int level() const override {
+    uint8_t v = 0;
+    if (lvl < 0) const_cast<MathsGame *>(this)->lvl = hal_load("mathslvl", &v, 1) == 1 && v == 1 ? 1 : 0;
+    return lvl;
+  }
+  void setLevel(int l) override {
+    lvl = l ? 1 : 0;
+    uint8_t v = (uint8_t)lvl;
+    hal_save("mathslvl", &v, 1);
+  }
+  const char *levelName(int l) const override { return l ? "Double digits" : "Single digits"; }
+  const char *levelNote(int l) const override { return l ? "2 points for each right answer" : "1 point for each right answer"; }
 
   void next() {
     int kind = hal_random(3);
-    if (kind == 0) { a = 10 + hal_random(90); b = 10 + hal_random(90); op = '+'; answer = a + b; }
+    bool two = level() == 1;
+    auto number = [two] { return two ? 10 + hal_random(90) : 1 + hal_random(9); };
+    if (kind == 0) { a = number(); b = number(); op = '+'; answer = a + b; }
     else if (kind == 1) {
-      a = 10 + hal_random(90); b = 10 + hal_random(90);
+      a = number(); b = number();
       if (b > a) { int t = a; a = b; b = t; }
       op = '-'; answer = a - b;
-    } else { a = 2 + hal_random(8); b = 2 + hal_random(8); op = 'x'; answer = a * b; }
+    } else { a = two ? number() : 2 + hal_random(8); b = 2 + hal_random(8); op = 'x'; answer = a * b; }
     // three near misses, all different and not below zero
     // (sums: off by one, two or ten; times: one row out, or off by one or two)
     const int OFF[] = {1, -1, 2, -2, 10, -10, 9, 11, -9, -11, 3, -3};
-    const int XOFF[] = {a, -a, b, -b, 1, -1, 2, -2};
+    const int XOFF[] = {two ? 10 : a, two ? -10 : -a, b, -b, 1, -1, 2, -2};
     int n = 0;
     choices[n++] = answer;
     while (n < 4) {
@@ -60,7 +77,7 @@ struct MathsGame : Game {
     else if (e == EV_CCW) sel = (sel + 3) % 4;
     else if (e == EV_CLICK) {
       fbRight = choices[sel] == answer;
-      if (fbRight) { score++; coins++; }
+      if (fbRight) { int won = level() == 1 ? 2 : 1; score += won; coins += won; }
       soundPlay(fbRight ? SFX_G_RIGHT : SFX_G_WRONG);
       fb = true;
       fbAt = t;

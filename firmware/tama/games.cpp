@@ -264,6 +264,8 @@ struct GameScreen : Screen {
       case PRE:
         if (e == EV_CLICK) { begin(); return true; }
         if (e == EV_A) { app_pop(); return true; }
+        if ((e == EV_CW || e == EV_CCW) && game->levels())
+          game->setLevel((game->level() + (e == EV_CW ? 1 : game->levels() - 1)) % game->levels());
         return true;
       case PLAY:
         // the knob acts the moment it goes down: waiting for the release felt slow (Ber)
@@ -336,6 +338,17 @@ struct GameScreen : Screen {
     if (pbs >= 0) snprintf(buf, sizeof buf, "%s's best: %d", petName(), pbs);
     else snprintf(buf, sizeof buf, "%s hasn't played yet", petName());
     textCentre(g, 200, 1, 0x8A2A, buf);
+    if (game->levels()) {   // turn to pick how hard
+      int l = game->level(), cx = SCREEN_W / 2, w = 150;
+      panel(g, cx - w / 2, 233, w, 20, col::GOLD, col::WHITE);
+      textMid(g, cx, 243, 1, PLUM, game->levelName(l));
+      g.fillTriangle(cx - w / 2 - 12, 243, cx - w / 2 - 5, 237, cx - w / 2 - 5, 249, col::GOLD);
+      g.fillTriangle(cx + w / 2 + 11, 243, cx + w / 2 + 4, 237, cx + w / 2 + 4, 249, col::GOLD);
+      textCentre(g, 259, 1, col::WHITE, game->levelNote(l));
+      textCentreOutlined(g, 274, 2, col::GOLD, PLUM, "Click to start");
+      drawKeys(g, "turn", "level", "click", "start", "A", "back");
+      return;
+    }
     textCentre(g, 244, 1, col::WHITE, game->hint);
     textCentreOutlined(g, 268, 2, col::GOLD, PLUM, "Click to start");
     drawKeys(g, "click", "start", "A", "back");

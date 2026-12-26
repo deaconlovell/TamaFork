@@ -996,13 +996,13 @@
   "steps": [
    {
     "id": "bestiary-1",
-    "shot": "27h-bestiary-pets",
+    "shot": "27h2-parade",
     "face": "smile",
     "spot": [
      8,
      50,
      232,
-     146
+     222
     ],
     "top": false,
     "key": "turn",

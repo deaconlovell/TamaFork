@@ -1,11 +1,13 @@
 // The Bestiary in the Library (spec 19) and the end-of-cycle goodbye (spec 11.6).
 //
-//   My Pets: the pet being raised ("In progress"), then every pet that moved out, newest first.
-//            The one picked stands on the stage at the top, with its overlays and its mood.
+//   My Pets: a parade over Shadow Shift's stage (decision 146): the pet being raised leads, then every
+//            pet that moved out, newest first. Turning spins them through the spotlight one at a time, with
+//            a card; click opens that one's overview. Left alone, they walk on.
 //   Species: every creature: raised ones by name, with who was raised; the rest as silhouettes.
 //   Pet overview: scrolls; B flips the mood chart to check-ins a week; click: compare.
 //   Compare: two pets side by side; turn picks the other pet; the better number is gold.
 //   Farewell: a pet that moved out says goodbye at the next screen-on, then the egg hatches.
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "app.h"
@@ -545,23 +547,229 @@ static bool petListAt(int i, BestiaryEntry &e, int &id) {
   return true;
 }
 
+// ---- My Pets: the parade
+struct Parade {
+  static const int GAP = 100, EDGE_X = 55, MID = SCREEN_W / 2, SLOTS = 6;
+  static const uint32_t REST_MS = 12000;   // left alone this long in the spotlight, they walk on
+  static constexpr float WALK = 26;         // pixels a second
+  // a pet with its pictures loaded (only those on the stage or about to walk on)
+  struct Slot { int id = -1; bool ready = false, failed = false; Sprite s; int16_t wear[4]; } slots[SLOTS];
+  SpriteLoader loader;
+  int loading = -1;          // the slot being filled
+  float phase = 0, target = 0, spot = 0;   // how far they've walked; where to stop; 0 parade .. 1 spotlight
+  bool picked = false;       // someone is in the spotlight
+  int sel = 0;
+  uint32_t last = 0, turnedAt = 0;
+
+  void clear() {
+    loader.stop();
+    loading = -1;
+    for (auto &s : slots) { s.s.unload(); s.id = -1; s.ready = s.failed = false; }
+  }
+  void begin() {
+    clear();
+    phase = target = -60;     // the leader is already on
+    spot = 0; picked = false; sel = 0;
+    last = hal_millis();
+  }
+  static int loop(int n) { int l = n * GAP, m = SCREEN_W + 2 * EDGE_X; return l > m ? l : m; }
+  // where pet i stands with the parade at ph: from just off the left to just off the right, then (a long
+  // parade) waiting its turn, up to loop - EDGE_X, where it comes back on at the left
+  static float xAt(int i, int n, float ph) {
+    float l = (float)loop(n), x = fmodf(MID + ph - i * GAP + EDGE_X, l);
+    return (x < 0 ? x + l : x) - EDGE_X;
+  }
+  int nearest(int n) const {
+    int b = 0;
+    for (int i = 1; i < n; i++) if (fabsf(xAt(i, n, phase) - MID) < fabsf(xAt(b, n, phase) - MID)) b = i;
+    return b;
+  }
+  // dir 0: just stop at the nearest
+  void turn(int dir, int n) {
+    if (!n) return;
+    turnedAt = hal_millis();
+    if (!picked) {
+      picked = true;
+      sel = nearest(n);
+      target = phase + MID - xAt(sel, n, phase);
+      return;
+    }
+    if (n < 2 || !dir) return;
+    int was = sel;
+    sel = (sel + dir + n) % n;
+    bool round = dir > 0 ? sel < was : sel > was;
+    target += dir * (round ? loop(n) - (n - 1) * GAP : GAP);
+  }
+  bool moving() const { return !picked || fabsf(target - phase) > 0.5f; }
+
+  Slot *slotOf(int id) { for (auto &s : slots) if (s.id == id) return &s; return nullptr; }
+  static bool usesLive(int id) { return id == 0 && petSprite().loaded; }
+  // how soon a pet is needed, small first; 9999: not for a while
+  float need(int i, int n) const {
+    float x = xAt(i, n, picked ? target : phase), l = (float)loop(n);
+    if (x > l - EDGE_X - GAP && x > SCREEN_W + EDGE_X - 1) return MID + EDGE_X + (l - EDGE_X - x);   // next on
+    if (x >= SCREEN_W + EDGE_X) return 9999;
+    return fabsf(x - MID);
+  }
+  void load(int n) {
+    if (loading < 0) {   // who next?
+      int best = -1, bestId = 0;
+      float bestNeed = 9000;
+      BestiaryEntry e, be;
+      int id;
+      for (int i = 0; i < n; i++) {
+        float d = need(i, n);
+        if (d >= bestNeed || !petListAt(i, e, id) || usesLive(id) || slotOf(id)) continue;
+        best = i; bestId = id; bestNeed = d; be = e;
+      }
+      if (best < 0) return;
+      int into = -1;
+      float worst = bestNeed;
+      for (int k = 0; k < SLOTS; k++) {
+        if (slots[k].id < 0) { into = k; break; }
+        float d = 9999;
+        for (int i = 0; i < n; i++) if (petListAt(i, e, id) && id == slots[k].id) d = need(i, n);
+        if (d > worst) { worst = d; into = k; }
+      }
+      if (into < 0) return;
+      Slot &s = slots[into];
+      s.s.unload();
+      s.id = bestId; s.ready = s.failed = false;
+      memset(s.wear, 0, sizeof s.wear);
+      if (bestId && bestiarySummary(bestId, sumB)) { s.wear[0] = sumB.head; s.wear[1] = sumB.eyes; s.wear[2] = sumB.neck; s.wear[3] = sumB.held; }
+      uint32_t acts = 1u << ACT_IDLE | 1u << ACT_WALKR;
+      if (bestId && be.mood < MOOD_COUNT) acts |= 1u << moodAction((PetMood)be.mood);
+      if (loader.begin(be.species, bestId ? 2 : (uint8_t)petStage(), acts)) loading = into;
+      else s.failed = true;
+      return;
+    }
+    uint32_t t = hal_millis();
+    int r;
+    do r = loader.step(slots[loading].s); while (!r && hal_millis() - t < 8);   // a little each frame
+    if (!r) return;
+    slots[loading].ready = r > 0;
+    slots[loading].failed = r < 0;
+    if (r < 0) slots[loading].s.unload();
+    loading = -1;
+  }
+  void tick(uint32_t now, int n) {
+    uint32_t ms = now - last;
+    last = now;
+    if (ms > 1000) { turnedAt = now; ms = 0; }   // back from a pet's overview
+    if (ms > 200) ms = 200;
+    if (!n) return;
+    if (sel >= n) sel = 0;
+    if (picked && now - turnedAt > REST_MS) picked = false;
+    if (picked) {
+      float d = target - phase, v = fabsf(d) * 7 > 70 ? fabsf(d) * 7 : 70, go = v * ms / 1000;
+      phase = fabsf(d) <= go ? target : phase + (d < 0 ? -go : go);
+    } else phase += WALK * ms / 1000;
+    float ds = ms / 350.0f;
+    spot = picked ? (spot + ds > 1 ? 1 : spot + ds) : (spot - ds < 0 ? 0 : spot - ds);
+    float l = (float)loop(n);
+    if (phase > 4 * l) { phase -= 4 * l; target -= 4 * l; }
+    if (phase < -4 * l) { phase += 4 * l; target += 4 * l; }
+    load(n);
+  }
+
+  static void shadow(Canvas &g, int cx, int cy, int rx) {
+    uint16_t *fb = g.getFramebuffer();
+    for (int y = -4; y <= 4; y++) {
+      int w = (int)(rx * sqrtf(1 - y * y / 20.0f));
+      for (int x = cx - w; x <= cx + w; x++)
+        if (x >= 0 && x < SCREEN_W) { uint16_t &p = fb[(cy + y) * SCREEN_W + x]; p = mix565(p, 0x1004); }
+    }
+  }
+  void pet(Canvas &g, int i, int n, uint32_t now) {
+    float x = xAt(i, n, phase);
+    if (x >= SCREEN_W + EDGE_X) return;
+    BestiaryEntry e;
+    int id;
+    if (!petListAt(i, e, id)) return;
+    float c = 1 - fabsf(x - MID) / GAP;
+    c = c < 0 ? 0 : c;
+    int cx = (int)lroundf(x), feet = 264 - (int)(50 * spot);
+    const Slot *sl = slotOf(id);
+    const Sprite *s = usesLive(id) ? &petSprite() : sl && sl->ready ? &sl->s : nullptr;
+    if (!s) {   // still in the wings, or no picture for it
+      shadow(g, cx, feet, 18);
+      if (sl && sl->failed) { g.fillCircle(cx, feet - 24, 22, 0xFD20); if (cx > 24 && cx < SCREEN_W - 24) textMid(g, cx, feet - 24, 2, col::WHITE, "?"); }
+      else for (int k = -1; k <= 1; k++) g.fillCircle(cx + k * 11, feet - 9 - (k ? 0 : 5), 8, 0x8B94);
+    } else {
+      bool still = !moving(), mine = still && i == sel;
+      uint8_t a = still ? ACT_IDLE : ACT_WALKR;
+      if (mine && id && e.mood < MOOD_COUNT) a = moodAction((PetMood)e.mood);
+      if (!s->has(a)) {
+        a = ACT_IDLE;
+        if (!still) feet -= (int)(5 * fabsf(sinf((now + id * 130) * 0.009f)));   // no walk of its own: it hops along
+      }
+      float sc = 0.72f + spot * (0.42f * c - 0.1f);
+      const SpriteAct &act = s->acts[a];
+      if (act.base * sc > 136) sc = 136.0f / act.base;
+      bool flip = spriteFacesLeft(*s, a);   // they all face the way they walk
+      uint32_t t = now + (uint32_t)id * 130;   // not all in step
+      uint8_t f = s->frameAt(a, t);
+      int tint = 256 - (int)(spot * (1 - c) * 130);
+      shadow(g, cx, 264 - (int)(50 * spot), (int)(34 * sc));
+      OverlayPlace p = {s, a, f, cx, feet, flip ? -sc : sc};
+      int nOv = mine && id ? e.nOverlays : 0;
+      for (int k = 0; k < nOv; k++) overlayBehind(g, p, e.overlay[k], t);
+      spriteTint(tint, tint, tint);
+      spriteDrawScaled(g, *s, a, f, cx, feet, p.scale, 0, 0, SCREEN_W, SCREEN_H);
+      spriteTint(256, 256, 256);
+      if (id && sl) wearShowItems(sl->wear[0], sl->wear[1], sl->wear[2], sl->wear[3]);
+      wearDraw(g, *s, a, f, cx, feet, flip, tint, tint, tint, sc);
+      wearShowItems(-1, -1, -1);
+      for (int k = 0; k < nOv; k++) overlayFront(g, p, e.overlay[k], t);
+    }
+    if (spot < 0.05f) {   // its name, once there's room for all of it; the one being raised in gold
+      int w = textW(e.name, 1), tx = cx - w / 2;
+      if (tx > 2 && tx + w < SCREEN_W - 2) textOutlined(g, tx, 275, 1, id ? col::WHITE : col::GOLD, INK, e.name);
+    }
+  }
+  void card(Canvas &g) {
+    BestiaryEntry e;
+    int id;
+    if (spot < 0.1f || !petListAt(sel, e, id)) return;
+    int y = 300 - (int)(76 * spot);
+    paperCard(g, 8, y, SCREEN_W - 16, 68);
+    if (spot < 0.6f) return;
+    int x = 18;
+    if (e.mood < MOOD_COUNT) { drawCkIcon(g, CKI_FACE0 + e.mood, 34, y + 34); x = 58; }
+    textAt(g, x, y + 9, 2, INK, e.name);
+    for (int k = 0; k < e.nOverlays && id; k++) overlayBadge(g, e.overlay[k], SCREEN_W - 24 - k * 14, y + 16, 5);
+    textFit(g, x, y + 32, INK_SOFT, speciesName(e.species), SCREEN_W - 18 - x, false, true);
+    char d[24], buf[48];
+    datesOf(e, id == 0, d, sizeof d);
+    snprintf(buf, sizeof buf, id ? "%s, %d days" : "%s, day %d", d, e.days);
+    textFit(g, x, y + 48, INK, buf, SCREEN_W - 18 - x, false, true);
+  }
+  void draw(Canvas &g, int n, uint32_t now) {
+    gameBg(g, GBG_SHADOW, (int)(41 * spot), 0);   // Shadow Shift's stage, lifted for the spotlight as it is there
+    if (!n) { textCentreOutlined(g, 150, 1, col::WHITE, INK, "No pets yet"); return; }
+    int front = picked || spot > 0 ? nearest(n) : -1;
+    for (int i = 0; i < n; i++) if (i != front) pet(g, i, n, now);
+    if (front >= 0) pet(g, front, n, now);
+    card(g);
+  }
+};
+
 struct BestiaryScreen : Screen {
   const char *music() const override { return "bestiary"; }
   static const int ROWS_Y = HUD_H + 130, ROW_H = 36, ROWS = 4, STAGE_H = 96;
   int tab = 0;                       // 0 My Pets, 1 Species
-  int sel[2] = {0, 0}, top[2] = {0, 0};
-  int shown = -1;                    // the row whose pet is on the stage
+  int sel = 0, top = 0;              // the species
+  int shown = -1;                    // the row whose creature is on the stage
   uint32_t movedAt = 0, t0 = 0;
   PetStage stage;
-  BestiaryEntry cur;
-  int curId = 0;
-  bool hasCur = false;
+  Parade parade;
   // the species tab: how many of each were raised, and the count raised
   static uint8_t raised[SPECIES_COUNT + 1];
   int nRaised = 0;
   BestiaryScreen() : Screen("Bestiary") {}
 
-  int count() const { return tab == 0 ? petListCount() : SPECIES_COUNT; }
+  bool coversScreen() const override { return tab == 0; }
+  int tourSel() override { return parade.picked ? parade.sel : -1; }
   void tally() {
     memset(raised, 0, sizeof raised);
     BestiaryEntry e;
@@ -574,40 +782,50 @@ struct BestiaryScreen : Screen {
   void enter() override {
     refreshLive();
     tally();
-    for (int t = 0; t < 2; t++) { if (sel[t] >= (t ? SPECIES_COUNT : petListCount())) sel[t] = top[t] = 0; }
+    tab = 0;             // always the parade first (Ber)
     shown = -1;
     movedAt = 0;
     t0 = hal_millis();
+    parade.begin();
   }
-  void leave() override { stage.unload(); }
-  void moved() { movedAt = hal_millis(); }
+  void leave() override { stage.unload(); parade.clear(); }
+  void open(int i) {
+    BestiaryEntry e;
+    int id;
+    if (petListAt(i, e, id)) { overviewScreen.open(id); app_push(&overviewScreen); }
+  }
   bool event(Ev e) override {
-    int n = count();
-    int &s = sel[tab], &tp = top[tab];
-    if ((e == EV_CW || e == EV_CCW) && n) {
-      s = (s + (e == EV_CW ? 1 : n - 1)) % n;
-      if (s < tp) tp = s;
-      if (s >= tp + ROWS) tp = s - ROWS + 1;
-      moved();
+    if (e == EV_A) { app_pop(); return true; }
+    if (e == EV_B) {
+      tab ^= 1;
+      if (tab) parade.clear(); else { stage.unload(); parade.begin(); }
+      shown = -1;
+      movedAt = hal_millis();
       return true;
     }
-    if (e == EV_B) { tab ^= 1; shown = -1; moved(); return true; }
-    if (e == EV_CLICK) {
-      if (tab == 0 && n) {
+    bool turned = e == EV_CW || e == EV_CCW;
+    if (tab == 0) {
+      if (turned) parade.turn(e == EV_CW ? 1 : -1, petListCount());
+      else if (e != EV_CLICK) return false;
+      else if (parade.picked && petListCount()) open(parade.sel);
+      else parade.turn(0, petListCount());   // stops whoever is nearest the spotlight
+      return true;
+    }
+    if (turned) {
+      sel = (sel + (e == EV_CW ? 1 : SPECIES_COUNT - 1)) % SPECIES_COUNT;
+      if (sel < top) top = sel;
+      if (sel >= top + ROWS) top = sel - ROWS + 1;
+      movedAt = hal_millis();
+      return true;
+    }
+    if (e == EV_CLICK) {   // a raised species: its newest pet
+      for (int i = 0; i < petListCount(); i++) {
         BestiaryEntry en;
         int id;
-        if (petListAt(s, en, id)) { overviewScreen.open(id); app_push(&overviewScreen); }
-      } else if (tab == 1) {   // a raised species: its newest pet
-        int d = s + 1;
-        for (int i = 0; i < petListCount(); i++) {
-          BestiaryEntry en;
-          int id;
-          if (petListAt(i, en, id) && en.species == d) { overviewScreen.open(id); app_push(&overviewScreen); break; }
-        }
+        if (petListAt(i, en, id) && en.species == sel + 1) { open(i); break; }
       }
       return true;
     }
-    if (e == EV_A) { app_pop(); return true; }
     return false;
   }
   bool animate(uint32_t now) override { (void)now; return true; }
@@ -623,83 +841,56 @@ struct BestiaryScreen : Screen {
     }
   }
   void draw(Canvas &g) override {
-    if (!app_backdrop()) g.fillScreen(0x4A2B);
     uint32_t now = hal_millis();
     int y = HUD_H + 4;
+    if (tab == 0) {
+      int n = petListCount();
+      parade.tick(now, n);
+      parade.draw(g, n, now);
+      drawTabs(g, y);
+      if (!n) drawKeys(g, "B", "species", "A", "back");
+      else if (parade.picked) drawKeys(g, "turn", "spin", "click", "stats", "B", "species", "A", "back");
+      else drawKeys(g, "turn", "spotlight", "B", "species", "A", "back");
+      return;
+    }
+    if (!app_backdrop()) g.fillScreen(0x4A2B);
     drawTabs(g, y);
     y += 26;
-    // the stage: the picked pet (once the knob rests, so a fast turn doesn't load every creature on the way)
+    // the stage: the picked creature (once the knob rests, so a fast turn doesn't load every one on the way)
     stageBox(g, 10, y, SCREEN_W - 20, STAGE_H);
-    int n = count();
-    int s = sel[tab];
-    bool settle = now - movedAt > 220;
-    if (settle) shown = s;
+    if (now - movedAt > 220) shown = sel;
     char buf[48];
-    if (tab == 0) {
-      BestiaryEntry e;
-      int id = 0;
-      if (shown >= 0 && n && petListAt(shown, e, id)) {
-        bool live = id == 0;
-        stage.draw(g, e.species, live ? petStage() : 2, live ? ACT_IDLE : ACT_WALKR, SCREEN_W / 2, y + STAGE_H - 16, 0.7f,
-                   live ? nullptr : e.overlay, live ? 0 : e.nOverlays, nullptr, false, now - t0);
-        if (!live && e.mood < MOOD_COUNT) drawCkIcon(g, CKI_FACE0 + e.mood, SCREEN_W - 36, y + 22);
-      }
-      if (!n) textCentre(g, y + 44, 1, INK, "No pets yet");
-    } else {
-      int d = (shown >= 0 ? shown : s) + 1;
-      if (shown >= 0) stage.draw(g, d, 2, ACT_IDLE, SCREEN_W / 2, y + STAGE_H - 16, 0.7f, nullptr, 0, nullptr, !raised[d], now - t0);
-      snprintf(buf, sizeof buf, "Raised %d / %d", nRaised, SPECIES_COUNT);
-      textOutlined(g, 18, y + 10, 1, col::WHITE, INK, buf);
-    }
+    int sd = (shown >= 0 ? shown : sel) + 1;
+    if (shown >= 0) stage.draw(g, sd, 2, ACT_IDLE, SCREEN_W / 2, y + STAGE_H - 16, 0.7f, nullptr, 0, nullptr, !raised[sd], now - t0);
+    snprintf(buf, sizeof buf, "Raised %d / %d", nRaised, SPECIES_COUNT);
+    textOutlined(g, 18, y + 10, 1, col::WHITE, INK, buf);
     // the rows
     y = ROWS_Y;
     for (int r = 0; r < ROWS; r++) {
-      int i = top[tab] + r;
-      if (i >= n) break;
-      int ry = y + r * ROW_H;
-      bool on = i == s;
+      int i = top + r;
+      if (i >= SPECIES_COUNT) break;
+      int ry = y + r * ROW_H, d = i + 1;
+      bool on = i == sel;
       g.fillRoundRect(10, ry, SCREEN_W - 20, ROW_H - 3, 7, on ? EDGE : 0x7A8D);
       g.fillRoundRect(12, ry + 2, SCREEN_W - 24, ROW_H - 7, 6, on ? HILITE : ROW);
-      if (tab == 0) {
-        BestiaryEntry e;
-        int id;
-        if (!petListAt(i, e, id)) continue;
-        textFit(g, 20, ry + 8, INK, e.name, SCREEN_W - 44 - e.nOverlays * 12, false, on);
-        if (id == 0) snprintf(buf, sizeof buf, "%s, in progress", speciesName(e.species));
-        else {
-          char d[24];
-          datesOf(e, false, d, sizeof d);
-          snprintf(buf, sizeof buf, "%s, %s", speciesName(e.species), d);
+      snprintf(buf, sizeof buf, "#%03d %s", d, raised[d] ? speciesName(d) : "???");
+      textAt(g, 20, ry + 8, 1, raised[d] ? INK : INK_SOFT, buf);
+      if (raised[d]) {   // who was raised
+        buf[0] = 0;
+        size_t len = 0;
+        for (int k = 0; k < petListCount() && len < 30; k++) {
+          BestiaryEntry e;
+          int id;
+          if (!petListAt(k, e, id) || e.species != d) continue;
+          len += snprintf(buf + len, sizeof buf - len, "%s%s", len ? ", " : "", e.name);
         }
         textFit(g, 20, ry + 21, INK_SOFT, buf, SCREEN_W - 44, false, on);
-        if (id)
-          for (int k = 0; k < e.nOverlays; k++) overlayBadge(g, e.overlay[k], SCREEN_W - 26 - k * 12, ry + 9, 4);
-      } else {
-        int d = i + 1;
-        snprintf(buf, sizeof buf, "#%03d %s", d, raised[d] ? speciesName(d) : "???");
-        textAt(g, 20, ry + 8, 1, raised[d] ? INK : INK_SOFT, buf);
-        if (raised[d]) {   // who was raised
-          buf[0] = 0;
-          size_t len = 0;
-          for (int k = 0; k < petListCount() && len < 30; k++) {
-            BestiaryEntry e;
-            int id;
-            if (!petListAt(k, e, id) || e.species != d) continue;
-            len += snprintf(buf + len, sizeof buf - len, "%s%s", len ? ", " : "", e.name);
-          }
-          textFit(g, 20, ry + 21, INK_SOFT, buf, SCREEN_W - 44, false, on);
-        } else textAt(g, 20, ry + 21, 1, INK_SOFT, "Not raised yet");
-      }
+      } else textAt(g, 20, ry + 21, 1, INK_SOFT, "Not raised yet");
     }
-    if (n > ROWS) {   // where we are in the list
-      int bh = ROWS * ROW_H - 4, th = bh * ROWS / n;
-      if (th < 8) th = 8;
-      int ty = ROWS_Y + (bh - th) * top[tab] / (n - ROWS);
-      g.fillRoundRect(SCREEN_W - 7, ROWS_Y, 4, bh, 2, 0x4208);
-      g.fillRoundRect(SCREEN_W - 7, ty, 4, th, 2, HILITE);
-    }
-    bool canOpen = tab == 0 ? n > 0 : raised[s + 1] != 0;
-    drawKeys(g, "turn", "pick", "click", canOpen ? "open" : "-", "B", tab ? "my pets" : "species", "A", "back");
+    int bh = ROWS * ROW_H - 4, th = 8, ty = ROWS_Y + (bh - th) * top / (SPECIES_COUNT - ROWS);   // where we are in the list
+    g.fillRoundRect(SCREEN_W - 7, ROWS_Y, 4, bh, 2, 0x4208);
+    g.fillRoundRect(SCREEN_W - 7, ty, 4, th, 2, HILITE);
+    drawKeys(g, "turn", "pick", "click", raised[sel + 1] ? "open" : "-", "B", "my pets", "A", "back");
   }
 } bestiaryScreen;
 uint8_t BestiaryScreen::raised[SPECIES_COUNT + 1];

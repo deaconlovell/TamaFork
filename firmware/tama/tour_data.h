@@ -165,7 +165,7 @@ static const TourLine LINES_JUKEBOX[] = {
    "Hold the knob to flip between the record and the cards."},
 };
 static const TourLine LINES_BESTIARY[] = {
-  {DF_SMILE, false, 8, 50, 232, 146, "Turn to look through",
+  {DF_SMILE, false, 8, 50, 232, 222, "Turn to look through",
    "Welcome to the bestiary! Every pet you raise gets a page here, so none are forgotten!"},
   {DF_TALK, false, 6, 20, 234, 48, "Press B to switch",
    "B shows every creature there is. How many can you meet?"},
