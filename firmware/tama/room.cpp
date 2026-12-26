@@ -6,6 +6,7 @@
 #include "market_data.h"
 #include "room_patterns.h"
 #include "weather_fx.h"
+#include <math.h>
 #include <string.h>
 
 // ---------------------------------------------------------------- light
@@ -63,19 +64,30 @@ static const uint16_t *floorPattern(int i) { return i >= ROOM_FLOORS ? PATTERN_F
 static const int16_t SPOT_AT[5][2] = {{116, 156}, {26, 272}, {170, 272}, {194, 106}, {120, 268}};
 static const int SPOT_RUG_K = 4;   // the rug: under all the furniture
 static int16_t spotArt[5] = {-1, -1, -1, -1, -1};
-static int decorGen = 0;  // part of each cache's key: a change recomposes the Living Room
+static int32_t decorGen = 0;  // part of each cache's key: a change recomposes the Living Room
 void roomDecor(int spot, int art) {
   if (spot < 0 || spot >= 5) return;
   if (art >= MARKET_ARTS) art = -1;
   if (spotArt[spot] == art) return;
   spotArt[spot] = (int16_t)art;
-  decorGen = (decorGen + 1) & 63;
+  decorGen++;
 }
 static uint8_t furnitureMask = 0x0F;
 void roomFurniture(uint8_t mask) {
   if (mask == furnitureMask) return;
   furnitureMask = mask;
-  decorGen = (decorGen + 1) & 63;
+  decorGen++;
+}
+// How far each of the Living Room's things is moved, sized and tilted from its own place (decision 145):
+// the spots above, then the four furniture pieces.
+struct SpotFit { int16_t dx, dy; int8_t size, tilt; };
+static SpotFit spotFit[ROOM_SPOTS];
+void roomFit(int spot, int dx, int dy, int size, int tilt) {
+  if (spot < 0 || spot >= ROOM_SPOTS) return;
+  SpotFit &f = spotFit[spot];
+  if (f.dx == dx && f.dy == dy && f.size == size && f.tilt == tilt) return;
+  f = {(int16_t)dx, (int16_t)dy, (int8_t)size, (int8_t)tilt};
+  decorGen++;
 }
 // Is the room's built-in piece i drawn? The Living Room's are bought; every other room keeps its own.
 static bool pieceShown(RoomKind kind, int i) { return kind != RK_LIVING || ((furnitureMask >> i) & 1); }
@@ -96,7 +108,7 @@ void roomHousePaint(int siding, int roof, int gate) {
     int s = v[k] < 0 || v[k] >= PAINT_STYLES ? 0 : v[k];
     if (paintStyle[k] != s) { paintStyle[k] = (uint8_t)s; changed = true; }
   }
-  if (changed) decorGen = (decorGen + 1) & 63;   // the floor plan's key holds decorGen
+  if (changed) decorGen++;   // the floor plan's key holds decorGen
 }
 uint16_t roomPaintColour(int part, int style) {
   if (part < 0 || part >= PAINT_PARTS || style < 0 || style >= PAINT_STYLES) return 0;
@@ -193,30 +205,134 @@ static const int EXTRA = 24;               // floor rows below the room, for the
 static const int CACHE_H = ROOM_H + EXTRA;
 // Each room is composed once into its own buffer and reused until its style or light changes.
 static uint16_t *caches[ROOM_KINDS];
-static int cacheKeys[ROOM_KINDS] = {-1, -1, -1, -1, -1, -1};
-static int partKeys[ROOM_KINDS] = {-1, -1, -1, -1, -1, -1}, partRows[ROOM_KINDS];  // composed ahead, part-way
+static int64_t cacheKeys[ROOM_KINDS] = {-1, -1, -1, -1, -1, -1};
+static int64_t partKeys[ROOM_KINDS] = {-1, -1, -1, -1, -1, -1}, partRows[ROOM_KINDS];  // composed ahead, part-way
+
+// ---- The Living Room's things, worked out once per change: where each one is, and how a screen
+// pixel leads back into its picture.
+// The lamps: where the light comes from in the picture, the rows that shine, how far it reaches
+// (squashed a little up and down) and its colour.
+struct LampLook { int16_t art; int8_t gx, gy; int8_t top, bottom; int16_t reach; uint8_t r, g, b; };
+static const LampLook LAMPS[] = {
+  {ART_FURN_LAMP, 18, 16, 0, 30, 92, 255, 180, 90},    // Standing Lamp: warm
+  {ART_FLOOR_LAMP, 14, 12, 0, 25, 80, 255, 150, 120},  // Floor Lamp: stained glass, rosy
+  {ART_LAVA_LAMP, 9, 18, 5, 28, 64, 255, 80, 170},     // Lava Lamp: pink
+};
+struct Placed {
+  const uint16_t *px;            // null: nothing there
+  int w, h, x0, y0, x1, y1;      // the picture's size, and the box it fills in the room (x1, y1 past the end)
+  bool plain;                    // as painted: no size or tilt
+  int32_t a, b;                  // back into the picture: 16.16 cos and sin over the size
+  int cx2, cy2;                  // its middle, in half pixels
+  const LampLook *lamp;
+  int lx, ly, reach;             // a lamp's light, in the room
+};
+static Placed placed[ROOM_SPOTS];
+static int32_t placedGen = -1;
+
+// A spot's picture and its middle before any adjusting (half pixels); false if it is empty.
+static bool spotPicture(int s, const uint16_t *&px, int &w, int &h, int &cx2, int &cy2, int &art) {
+  if (s < 5) {
+    art = spotArt[s];
+    if (art < 0) return false;
+    const MarketArt &m = MARKET_ART[art];
+    px = m.px; w = m.w; h = m.h;
+    cx2 = (SPOT_AT[s][0] - w / 2) * 2 + w;
+    cy2 = (SPOT_AT[s][1] - h) * 2 + h;
+    return true;
+  }
+  int i = s - 5;
+  if (!pieceShown(RK_LIVING, i)) return false;
+  const RoomDecor &d = ROOM_LOOKS[RK_LIVING].decor[i];
+  static const int16_t ART[4] = {ART_FURN_LAMP, ART_FURN_TV, ART_FURN_SOFA, ART_FURN_PLANT};
+  art = ART[i];
+  px = d.px; w = d.w; h = d.h;
+  cx2 = d.x * 2 + w; cy2 = d.y * 2 + h;
+  return true;
+}
+
+static void placeAll() {
+  if (placedGen == decorGen) return;
+  placedGen = decorGen;
+  for (int s = 0; s < ROOM_SPOTS; s++) {
+    Placed &p = placed[s];
+    const SpotFit &f = spotFit[s];
+    int art;
+    p.px = nullptr; p.lamp = nullptr;
+    if (!spotPicture(s, p.px, p.w, p.h, p.cx2, p.cy2, art)) { p.px = nullptr; continue; }
+    float sc = (10 + f.size) / 10.0f, t = f.tilt * 5 * 3.14159265f / 180.0f, cs = cosf(t), sn = sinf(t);
+    p.cx2 += f.dx * 2;
+    p.cy2 += f.dy * 2;
+    // things that stand on the floor grow up from it; pictures and rugs grow from their middle
+    if (s != 0 && s != 3 && s != SPOT_RUG_K) p.cy2 -= (int)lroundf(p.h * (sc - 1));
+    p.plain = !f.size && !f.tilt;
+    p.a = (int32_t)lroundf(cs / sc * 65536); p.b = (int32_t)lroundf(sn / sc * 65536);
+    if (p.plain) {
+      p.x0 = (p.cx2 - p.w) / 2; p.y0 = (p.cy2 - p.h) / 2;
+      p.x1 = p.x0 + p.w; p.y1 = p.y0 + p.h;
+    } else {
+      float hw = (fabsf(cs) * p.w + fabsf(sn) * p.h) * sc / 2, hh = (fabsf(sn) * p.w + fabsf(cs) * p.h) * sc / 2;
+      p.x0 = (int)floorf(p.cx2 / 2.0f - hw); p.x1 = (int)ceilf(p.cx2 / 2.0f + hw);
+      p.y0 = (int)floorf(p.cy2 / 2.0f - hh); p.y1 = (int)ceilf(p.cy2 / 2.0f + hh);
+    }
+    for (const LampLook &l : LAMPS) if (l.art == art) p.lamp = &l;
+    if (p.lamp) {   // the light moves, tilts and grows with its lamp
+      float u = (p.lamp->gx - p.w / 2.0f) * sc, v = (p.lamp->gy - p.h / 2.0f) * sc;
+      p.lx = (int)lroundf(p.cx2 / 2.0f + u * cs - v * sn);
+      p.ly = (int)lroundf(p.cy2 / 2.0f + u * sn + v * cs);
+      p.reach = (int)lroundf(p.lamp->reach * sc);
+    }
+  }
+}
+
+// Its colour at (x, y) of the room, or ROOM_WIN_KEY; `glowing` for a lamp's shining part.
+static inline uint16_t placedAt(const Placed &p, int x, int y, bool &glowing) {
+  if (!p.px || x < p.x0 || y < p.y0 || x >= p.x1 || y >= p.y1) return ROOM_WIN_KEY;
+  int u, v;
+  if (p.plain) { u = x - p.x0; v = y - p.y0; }
+  else {
+    int32_t dx = 2 * x + 1 - p.cx2, dy = 2 * y + 1 - p.cy2;   // half pixels
+    u = (int)((dx * p.a + dy * p.b + p.w * 65536) >> 17);
+    v = (int)((dy * p.a - dx * p.b + p.h * 65536) >> 17);
+    if (u < 0 || v < 0 || u >= p.w || v >= p.h) return ROOM_WIN_KEY;
+  }
+  uint16_t c = p.px[v * p.w + u];
+  if (c != ROOM_WIN_KEY) glowing = p.lamp && v >= p.lamp->top && v < p.lamp->bottom;
+  return c;
+}
+
+bool roomSpotMiddle(int spot, int &x, int &y) {
+  const uint16_t *px;
+  int w, h, art;
+  if (spot < 0 || spot >= ROOM_SPOTS || !spotPicture(spot, px, w, h, x, y, art)) return false;
+  x /= 2; y /= 2;
+  return true;
+}
+bool roomSpotBox(int spot, Rect16 &r) {
+  if (spot < 0 || spot >= ROOM_SPOTS) return false;
+  placeAll();
+  const Placed &p = placed[spot];
+  if (!p.px) return false;
+  r = {(int16_t)p.x0, (int16_t)p.y0, (int16_t)(p.x1 - p.x0), (int16_t)(p.y1 - p.y0)};
+  return true;
+}
 
 // The furniture's colour at (x, y), or ROOM_WIN_KEY if there is none. `glowing` = part of a
 // lamp's shade, which shines rather than taking the room's light.
 static uint16_t decorAt(RoomKind kind, int x, int y, bool &glowing) {
   glowing = false;
   if (kind >= ROOM_KINDS) return ROOM_WIN_KEY;
-  auto spotPx = [&](int k) -> uint16_t {   // a bought thing's colour at (x, y), or MARKET_KEY
-    if (spotArt[k] < 0) return MARKET_KEY;
-    const MarketArt &m = MARKET_ART[spotArt[k]];
-    int u = x - (SPOT_AT[k][0] - m.w / 2), v = y - (SPOT_AT[k][1] - m.h);
-    if (u < 0 || v < 0 || u >= m.w || v >= m.h) return MARKET_KEY;
-    return m.px[v * m.w + u];
-  };
-  if (kind == RK_LIVING)  // what was bought, in front of the furniture (but the rug)
-    for (int k = 0; k < 5; k++) {
-      if (k == SPOT_RUG_K) continue;
-      uint16_t c = spotPx(k);
-      if (c != MARKET_KEY) return c;
+  if (kind == RK_LIVING) {   // the front-most first: floor things, furniture, the wall's, the rug
+    static const uint8_t FRONT[ROOM_SPOTS] = {1, 2, 8, 7, 6, 5, 0, 3, SPOT_RUG_K};
+    placeAll();
+    for (uint8_t s : FRONT) {
+      uint16_t c = placedAt(placed[s], x, y, glowing);
+      if (c != ROOM_WIN_KEY) return c;
     }
+    return ROOM_WIN_KEY;
+  }
   const RoomLook &look = ROOM_LOOKS[kind];
   for (int i = look.count - 1; i >= 0; i--) {  // the front-most first
-    if (!pieceShown(kind, i)) continue;
     const RoomDecor &d = look.decor[i];
     int u = x - d.x, v = y - d.y;
     if (u < 0 || v < 0 || u >= d.w || v >= d.h) continue;
@@ -224,10 +340,6 @@ static uint16_t decorAt(RoomKind kind, int x, int y, bool &glowing) {
     if (c == ROOM_WIN_KEY) continue;
     glowing = d.gx >= 0 && v < d.gy + 14;
     return c;
-  }
-  if (kind == RK_LIVING) {
-    uint16_t c = spotPx(SPOT_RUG_K);
-    if (c != MARKET_KEY) return c;
   }
   return ROOM_WIN_KEY;
 }
@@ -291,6 +403,18 @@ static void compose(Light l, RoomKind kind, int y0, int y1, uint16_t *dst, int d
   for (int v = 0; v < ROOM_WIN_H; v++)
     for (int u = 0; u < ROOM_WIN_W; u++)
       if (glassAt(u, v)) { if (v < gTop) gTop = v; if (v > gBot) gBot = v; }
+  // the lit lamps
+  struct Light1 { int x, y, R, r, g, b; } lamps[ROOM_SPOTS];
+  int nLamps = 0;
+  if (l != LIGHT_DAY && kind == RK_LIVING) {
+    placeAll();
+    for (const Placed &p : placed)
+      if (p.px && p.lamp) lamps[nLamps++] = {p.lx, p.ly, p.reach, p.lamp->r, p.lamp->g, p.lamp->b};
+  } else if (l != LIGHT_DAY) {
+    for (int i = 0; i < look.count && nLamps < ROOM_SPOTS; i++)
+      if (look.decor[i].gx >= 0)
+        lamps[nLamps++] = {look.decor[i].x + look.decor[i].gx, look.decor[i].y + look.decor[i].gy, 92, 255, 180, 90};
+  }
   const int patchTop = ROOM_FLOOR_Y + 4, patchH = 34;
   const int floorH = ROOM_H - ROOM_FLOOR_Y;
   for (int y = y0; y < y1; y++) {
@@ -328,17 +452,14 @@ static void compose(Light l, RoomKind kind, int y0, int y1, uint16_t *dst, int d
           }
         }
         // a lit lamp warms the room around it at night (and a little at dusk)
-        if (l != LIGHT_DAY)
-          for (int i = 0; i < look.count; i++) {
-            const RoomDecor &dc = look.decor[i];
-            if (dc.gx < 0 || !pieceShown(kind, i)) continue;
-            int dx = x - (dc.x + dc.gx), dy = (y - (dc.y + dc.gy)) * 3 / 2, R = 92;
-            int dd = dx * dx + dy * dy;
-            if (dd >= R * R) continue;
-            int f = 256 - dd * 256 / (R * R);           // 256 at the lamp, 0 at the edge
-            int a = f * f / 256 * (l == LIGHT_NIGHT ? 170 : 60) / 256;
-            r += 255 * a / 256; g += 180 * a / 256; b += 90 * a / 256;
-          }
+        for (int i = 0; i < nLamps; i++) {
+          const Light1 &o = lamps[i];
+          int dx = x - o.x, dy = (y - o.y) * 3 / 2, dd = dx * dx + dy * dy;
+          if (dd >= o.R * o.R) continue;
+          int f = 256 - dd * 256 / (o.R * o.R);         // 256 at the lamp, 0 at the edge
+          int a = f * f / 256 * (l == LIGHT_NIGHT ? 170 : 60) / 256;
+          r += o.r * a / 256; g += o.g * a / 256; b += o.b * a / 256;
+        }
         c = pack(r, g, b);
       }
       dst[(y - dstY0) * ROOM_W + x] = c;
@@ -346,8 +467,8 @@ static void compose(Light l, RoomKind kind, int y0, int y1, uint16_t *dst, int d
   }
 }
 
-static int roomKey(RoomKind kind, Light l) {
-  return ((((kind * 32 + wallpaper) * 32 + flooring) * 4 + l) * 64 + (kind == RK_LIVING ? decorGen : 0)) * 3 + skyClassNow();
+static int64_t roomKey(RoomKind kind, Light l) {
+  return (((int64_t)((kind * 32 + wallpaper) * 32 + flooring) * 4 + l) * (1LL << 32) + (kind == RK_LIVING ? decorGen : 0)) * 3 + skyClassNow();
 }
 
 // A room's buffer, up to date (what is left of it composed now); null if out of memory.
@@ -355,7 +476,7 @@ static uint16_t *roomBuf(RoomKind kind, Light l) {
   if (kind >= ROOM_KINDS) kind = RK_HOME;
   if (!caches[kind]) caches[kind] = (uint16_t *)hal_big_alloc(ROOM_W * CACHE_H * sizeof(uint16_t));
   if (!caches[kind]) return nullptr;
-  int key = roomKey(kind, l);
+  int64_t key = roomKey(kind, l);
   if (cacheKeys[kind] != key) {
     int from = partKeys[kind] == key ? partRows[kind] : 0;
     compose(l, kind, from, CACHE_H, caches[kind], 0);
@@ -369,7 +490,7 @@ static uint16_t *roomBuf(RoomKind kind, Light l) {
 static bool roomStep(RoomKind kind, Light l) {
   if (!caches[kind]) caches[kind] = (uint16_t *)hal_big_alloc(ROOM_W * CACHE_H * sizeof(uint16_t));
   if (!caches[kind]) return true;  // no memory: it is composed when needed, if ever
-  int key = roomKey(kind, l);
+  int64_t key = roomKey(kind, l);
   if (cacheKeys[kind] == key) return true;
   if (partKeys[kind] != key) { partKeys[kind] = key; partRows[kind] = 0; }
   int y1 = partRows[kind] + 60 < CACHE_H ? partRows[kind] + 60 : CACHE_H;
@@ -439,8 +560,9 @@ Rect16 houseCrop() { return {12, 136, SLOT_W * SCALE, SLOT_H * SCALE}; }  // wai
 
 static uint16_t *house = nullptr;
 static uint16_t *scratch = nullptr;   // one miniature's band of its room, at full size
-static int houseKey = -1;             // what the finished house shows
-static int buildKey = -1, buildStep = 0;   // the one being built, and its next step
+static int64_t houseKey = -1;             // what the finished house shows
+static int64_t buildKey = -1;
+static int buildStep = 0;   // the one being built, and its next step
 static const int BUILD_STEPS = 7;     // the house, then each room
 
 static inline uint16_t shade(uint16_t c, const LightLook &k, int mul) {  // the room's light, times mul/256
@@ -527,8 +649,8 @@ static void buildHouse(Light l, int shift, int step) {
     }
 }
 
-static int houseKeyFor(Light l, int shift) {
-  return ((((wallpaper * 32 + flooring) * 4 + l) * 64 + decorGen) * 1024 + (shift & 1023)) * 3 + skyClassNow();  // Home's look shows in its window
+static int64_t houseKeyFor(Light l, int shift) {
+  return ((((int64_t)(wallpaper * 32 + flooring) * 4 + l) * (1LL << 32) + decorGen) * 1024 + (shift & 1023)) * 3 + skyClassNow();  // Home's look shows in its window
 }
 
 static bool houseBuffers() {
@@ -539,7 +661,7 @@ static bool houseBuffers() {
 
 // One step of bringing the house up to date; true when it is.
 static bool houseStep(Light l, int shift) {
-  int key = houseKeyFor(l, shift);
+  int64_t key = houseKeyFor(l, shift);
   if (key == houseKey) return true;
   if (key != buildKey) { buildKey = key; buildStep = 0; }
   houseKey = -1;   // the buffer is changing: it no longer holds a finished house

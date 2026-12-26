@@ -27,6 +27,13 @@ void roomStyle(int wallpaper, int floor);   // colourways (indices into the list
 void roomDecor(int spot, int art);
 // Which of the Living Room's big pieces are set out: bit 0 lamp, 1 TV, 2 sofa, 3 plant (bought, decision 128).
 void roomFurniture(uint8_t mask);
+// Moving, sizing and tilting them (decision 145). Spots as in items.h: 0..4 as roomDecor (3 the wall's
+// right, 4 the rug), then the four pieces. dx, dy in pixels, size in 10% steps, tilt in 5 degree steps.
+const int ROOM_SPOTS = 9;
+void roomFit(int spot, int dx, int dy, int size, int tilt);
+struct Rect16 { int16_t x, y, w, h; };
+bool roomSpotBox(int spot, Rect16 &r);           // the box it fills now, in room coordinates; false if empty
+bool roomSpotMiddle(int spot, int &x, int &y);   // its middle before any adjusting; false if empty
 // House paint (the Market's paint shelf): the cottage's siding, roof (and ledges) and front gate.
 // Style 0 is each one's own colour.
 enum PaintPart : uint8_t { PAINT_SIDING, PAINT_ROOF, PAINT_GATE, PAINT_PARTS };
@@ -50,7 +57,6 @@ void lightSpriteTint(Light l, int &r, int &g, int &b);
 // ---- The floor plan as a dollhouse: glassy red behind a tan brick house whose openings show
 // live miniatures of each room. Rooms 0..5 in floor-plan order (Bedroom, Bathroom, Kitchen, Attic,
 // Living Room, Library); 6 is the front of the ground floor with the door.
-struct Rect16 { int16_t x, y, w, h; };
 Rect16 houseSlot(int i);     // a room's opening, in screen coordinates
 Rect16 houseCrop();          // the part of a room (room coordinates) its miniature shows
 // Draws screen rows 20..295. Rebuilt only when the light or `shift` (the glass's shine) changes.

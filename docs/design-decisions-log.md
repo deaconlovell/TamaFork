@@ -462,3 +462,13 @@ reading page itself stays as it was.
 - **Coins:** every game pays about half or less of what it did. 1 a point in the quick games (they paid 2 or 3), 1 for every other
   point in Sword Shoot, Oh Flip, Flip the Frog and Running Man, and 1 a round in Train Turn (it paid up to 13). Records add 25% and
   50%, not 50% and 100%. Scores and leaderboards count as before; coins already earned are kept.
+
+145. **Every Living Room lamp glows, and everything in the room can be adjusted** (Ber).
+- **Glow:** the Floor Lamp (rosy) and the Lava Lamp (pink) now light the room around them at dusk and night, as the Standing Lamp
+  (warm) did. Their shades shine at night, and the light moves, tilts and grows with its lamp. New lamps go in `LAMPS` in `room.cpp`.
+- **Adjusting:** in Decorate, B on a filled spot opens Adjust, with the wardrobe's four controls: across, up/down (2 px a click),
+  size (40% to 160%) and tilt. Click switches, B goes to the next thing, a long click puts it back. It covers furniture, floor
+  things, wall things and the rug. Anything can go anywhere in the room, but its middle can't leave it. Things that stand on the
+  floor grow up from it; wall things and rugs grow from their middle.
+- **Saved for each thing** (its own save, `roomfit`, so the inventory's layout didn't change): put away and back, it is as it was.
+  In a different spot it keeps its size and tilt but starts from that spot's own place. The fresh start clears it.

@@ -218,6 +218,26 @@ static const char *KEY = "items";
 static const uint8_t VERSION = 7;
 static Inventory inv;
 
+// how each room thing was adjusted: its own save, so the inventory's layout stays as it is
+struct RoomFitRow { uint8_t id, spot; int8_t v[FIT_AXES]; };
+struct RoomFits { uint8_t version; RoomFitRow row[64]; };   // id 0 = free
+static const char *FIT_KEY = "roomfit";
+static RoomFits fits;
+static void saveFits() { hal_save(FIT_KEY, &fits, sizeof fits); }
+static void clearFits() { memset(&fits, 0, sizeof fits); fits.version = 1; }
+static RoomFitRow *fitRow(int id, bool add) {
+  if (!id) return nullptr;
+  RoomFitRow *open = nullptr;
+  for (auto &r : fits.row) {
+    if (r.id == id) return &r;
+    if (!r.id && !open) open = &r;
+  }
+  if (!add || !open) return nullptr;
+  memset(open, 0, sizeof *open);
+  open->id = (uint8_t)id;
+  return open;
+}
+
 static bool petItem(const Item &it) { return itemIsWorn(it.kind); }
 static bool has(int id) { return id > 0 && id < 256 && ((inv.owned[id >> 5] >> (id & 31)) & 1); }
 static void own(int id, bool on = true) {
@@ -321,6 +341,9 @@ void itemsApplyRoom() {
   for (int s = 0; s < SPOT_COUNT; s++) {
     const Item *it = itemById(inv.spot[s]);
     roomDecor(s, it ? it->art : -1);
+    const RoomFitRow *f = fitRow(inv.spot[s], false);
+    if (f) roomFit(s, f->v[FIT_X] * ROOM_FIT_PX, f->v[FIT_Y] * ROOM_FIT_PX, f->v[FIT_SIZE], f->v[FIT_ROT]);
+    else roomFit(s, 0, 0, 0, 0);
   }
   uint8_t furniture = 0;   // which of the room's big pieces are set out
   for (int k = 0; k < SPOT_COUNT - SPOT_FURNITURE; k++) {
@@ -335,13 +358,14 @@ void itemsApplyRoom() {
 void itemsBegin() {
   bool ok = hal_load(KEY, &inv, sizeof inv) == sizeof inv;
   if ((!ok || inv.version != VERSION) && !upgrade()) fresh();
+  if (hal_load(FIT_KEY, &fits, sizeof fits) != sizeof fits || fits.version != 1) clearFits();
   itemsApplyRoom();
   int n = 0;
   for (auto &it : ITEMS) n += itemOwned(it.id);
   hal_log("[items] %d owned\n", n);
 }
 
-void itemsReset() { fresh(); save(); itemsApplyRoom(); }
+void itemsReset() { fresh(); save(); clearFits(); saveFits(); itemsApplyRoom(); }
 const Inventory &inventory() { return inv; }
 
 bool itemOwned(int id) { return itemById(id) && has(id); }
@@ -382,6 +406,8 @@ bool itemPlace(DecorSpot s, int id) {
     if (id && inv.spot[k] == id) inv.spot[k] = 0;  // it moves
   inv.spot[s] = (uint8_t)id;
   save();
+  RoomFitRow *f = fitRow(id, false);
+  if (f && f->spot != s) { f->spot = s; f->v[FIT_X] = f->v[FIT_Y] = 0; saveFits(); }
   itemsApplyRoom();
   return true;
 }
@@ -438,6 +464,33 @@ void itemFitReset(ItemKind slot) {
   if (!itemIsWorn(slot)) return;
   memset(inv.fit[slot], 0, sizeof inv.fit[slot]);
   save();
+}
+
+int itemRoomFit(DecorSpot s, FitAxis a) {
+  if (s >= SPOT_COUNT || a >= FIT_AXES) return 0;
+  const RoomFitRow *f = fitRow(inv.spot[s], false);
+  return f ? f->v[a] : 0;
+}
+void itemSetRoomFit(DecorSpot s, FitAxis a, int v) {
+  int mx, my;
+  if (s >= SPOT_COUNT || a >= FIT_AXES || !roomSpotMiddle(s, mx, my)) return;
+  RoomFitRow *f = fitRow(inv.spot[s], true);
+  if (!f) return;
+  int lo = -itemFitLimit(a), hi = -lo;
+  if (a == FIT_X) { lo = -(mx - 8) / ROOM_FIT_PX; hi = (SCREEN_W - 8 - mx) / ROOM_FIT_PX; }
+  if (a == FIT_Y) { lo = -(my - 40) / ROOM_FIT_PX; hi = (roomHeight() - 8 - my) / ROOM_FIT_PX; }
+  if (a == FIT_ROT) v = ((v + 36) % 72 + 72) % 72 - 36;
+  f->spot = s;
+  f->v[a] = (int8_t)(v < lo ? lo : v > hi ? hi : v);
+  saveFits();
+  itemsApplyRoom();
+}
+void itemRoomFitReset(DecorSpot s) {
+  RoomFitRow *f = s < SPOT_COUNT ? fitRow(inv.spot[s], false) : nullptr;
+  if (!f) return;
+  memset(f, 0, sizeof *f);
+  saveFits();
+  itemsApplyRoom();
 }
 
 void itemsNewPet() {

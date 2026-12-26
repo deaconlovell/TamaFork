@@ -3658,6 +3658,112 @@ static void testBgm() {
 
 // Decision 144: the jukebox's lists and the rooms' pictures are given back when something needs a big
 // buffer, never from under the jukebox or the song playing, and are read again when next wanted.
+// The Living Room's lamps glow, and everything in it can be moved, sized and tilted (decision 145)
+static int roomBright(int x, int y) {   // a room pixel as it is on the canvas (the room drawn from row 0)
+  uint16_t c = hal_canvas().getFramebuffer()[y * SCREEN_W + x];
+  return ((c >> 11) << 3) + (((c >> 5) & 63) << 2) + ((c & 31) << 3);
+}
+static void testRoomFit() {
+  Canvas &g = hal_canvas();
+  itemsReset();
+  walletEarn(9000, "test");
+  // each lamp lights the wall or floor beside it at dusk and night, not by day
+  static const struct { int id; DecorSpot spot; int x, y; } LAMP[] = {
+    {68, SPOT_LAMP, 60, 150}, {134, SPOT_FLOOR_R, 196, 226}, {137, SPOT_FLOOR_L, 52, 246}, {134, SPOT_FLOOR_L, 52, 226}};
+  for (auto &l : LAMP) {
+    itemBuy(l.id);
+    for (int k = 0; k < LIGHT_COUNT; k++) {
+      CHECK(itemPlace(l.spot, 0));
+      roomDraw(g, 0, (Light)k, RK_LIVING);
+      int off = roomBright(l.x, l.y);
+      CHECK(itemPlace(l.spot, l.id));
+      roomDraw(g, 0, (Light)k, RK_LIVING);
+      int on = roomBright(l.x, l.y);
+      CHECK(k == LIGHT_DAY ? on == off : on > off + (k == LIGHT_NIGHT ? 40 : 10));
+    }
+    itemPlace(l.spot, 0);
+  }
+  // the light goes with its lamp
+  itemPlace(SPOT_FLOOR_L, 134);
+  roomDraw(g, 0, LIGHT_NIGHT, RK_LIVING);
+  int before = roomBright(150, 226);
+  itemSetRoomFit(SPOT_FLOOR_L, FIT_X, 50);
+  roomDraw(g, 0, LIGHT_NIGHT, RK_LIVING);
+  CHECK(roomBright(150, 226) > before + 40);
+  itemPlace(SPOT_FLOOR_L, 0);
+  // every kind of thing: size, tilt and place, seen in the box it fills
+  static const struct { int id; DecorSpot spot; } ALL[] = {{66, SPOT_SOFA}, {67, SPOT_TV}, {68, SPOT_LAMP}, {69, SPOT_PLANT},
+    {40, SPOT_WALL}, {48, SPOT_WALL_R}, {142, SPOT_FLOOR_L}, {44, SPOT_FLOOR_R}, {51, SPOT_RUG}};
+  for (auto &a : ALL) {
+    itemBuy(a.id);
+    CHECK(itemPlace(a.spot, a.id));
+    Rect16 r, q;
+    CHECK(roomSpotBox(a.spot, r) && !itemRoomFit(a.spot, FIT_SIZE));
+    itemSetRoomFit(a.spot, FIT_SIZE, 5);
+    CHECK(roomSpotBox(a.spot, q) && abs(q.w - r.w * 3 / 2) <= 2 && abs(q.h - r.h * 3 / 2) <= 2);
+    bool stands = a.spot != SPOT_WALL && a.spot != SPOT_WALL_R && a.spot != SPOT_RUG;
+    if (stands) CHECK(abs(q.y + q.h - r.y - r.h) <= 1);      // it grows up from the floor
+    itemSetRoomFit(a.spot, FIT_SIZE, 99);
+    CHECK(itemRoomFit(a.spot, FIT_SIZE) == itemFitLimit(FIT_SIZE));
+    itemSetRoomFit(a.spot, FIT_SIZE, 0);
+    itemSetRoomFit(a.spot, FIT_ROT, 18);                       // on its side
+    CHECK(roomSpotBox(a.spot, q) && abs(q.w - r.h) <= 2 && abs(q.h - r.w) <= 2);
+    itemSetRoomFit(a.spot, FIT_ROT, 0);
+    for (int d = -1; d <= 1; d += 2) {                          // never lost off the edge
+      itemSetRoomFit(a.spot, FIT_X, 120 * d); itemSetRoomFit(a.spot, FIT_Y, 120 * d);
+      CHECK(roomSpotBox(a.spot, q) && q.x + q.w > 8 && q.x < SCREEN_W - 8 && q.y + q.h > 8 && q.y < roomHeight() - 8);
+      roomDraw(g, 0, LIGHT_DAY, RK_LIVING);
+    }
+    itemRoomFitReset(a.spot);
+    CHECK(roomSpotBox(a.spot, q) && !memcmp(&q, &r, sizeof q));
+  }
+  // kept for each thing: over a restart, put away and back; a new spot keeps the size, not the place
+  itemSetRoomFit(SPOT_FLOOR_L, FIT_SIZE, 2);
+  itemSetRoomFit(SPOT_FLOOR_L, FIT_X, 7);
+  itemsBegin();
+  CHECK(itemRoomFit(SPOT_FLOOR_L, FIT_SIZE) == 2 && itemRoomFit(SPOT_FLOOR_L, FIT_X) == 7);
+  itemPlace(SPOT_FLOOR_L, 0);
+  CHECK(!itemRoomFit(SPOT_FLOOR_L, FIT_SIZE));
+  itemPlace(SPOT_FLOOR_L, 142);
+  CHECK(itemRoomFit(SPOT_FLOOR_L, FIT_SIZE) == 2 && itemRoomFit(SPOT_FLOOR_L, FIT_X) == 7);
+  itemPlace(SPOT_FLOOR_R, 142);
+  CHECK(itemRoomFit(SPOT_FLOOR_R, FIT_SIZE) == 2 && !itemRoomFit(SPOT_FLOOR_R, FIT_X));
+  // by hand, from Decorate
+  itemsReset();
+  walletEarn(3000, "test");
+  itemBuy(134); itemPlace(SPOT_FLOOR_L, 134);
+  itemBuy(137); itemPlace(SPOT_FLOOR_R, 137);
+  itemBuy(68); itemPlace(SPOT_LAMP, 68);
+  itemBuy(66); itemPlace(SPOT_SOFA, 66);
+  itemBuy(48); itemPlace(SPOT_WALL_R, 48);
+  app_home(); run(300);
+  app_push(scrDecorate); run(100);
+  press(BTN_B);
+  CHECK(app_top() == scrDecorate);                             // nothing on the wall's middle to adjust
+  turn(4); run(100); shot("26m-decorate-sofa");
+  press(BTN_B);
+  CHECK(app_top() == scrRoomFit);
+  turn(-10); press(BTN_PUSH); turn(3); press(BTN_PUSH); turn(3); press(BTN_PUSH); turn(1);
+  CHECK(itemRoomFit(SPOT_SOFA, FIT_X) == -10 && itemRoomFit(SPOT_SOFA, FIT_Y) == -3);
+  CHECK(itemRoomFit(SPOT_SOFA, FIT_SIZE) == 3 && itemRoomFit(SPOT_SOFA, FIT_ROT) == 1);
+  run(100); shot("26m2-adjust-sofa");
+  longPress();
+  CHECK(!itemRoomFit(SPOT_SOFA, FIT_X) && !itemRoomFit(SPOT_SOFA, FIT_SIZE) && !itemRoomFit(SPOT_SOFA, FIT_ROT));
+  press(BTN_B);                                                // the next thing: the plant corner is empty
+  press(BTN_PUSH); press(BTN_PUSH); turn(4);
+  CHECK(itemRoomFit(SPOT_FLOOR_L, FIT_SIZE) == 4);
+  press(BTN_B); press(BTN_B);                                  // the Lava Lamp, then round to the wall
+  run(100); shot("26m3-adjust-wall");
+  press(BTN_A);
+  CHECK(app_top() == scrDecorate);
+  press(BTN_A);
+  static const char *const NAME[LIGHT_COUNT] = {"26n-lamps-day", "26n2-lamps-dusk", "26n3-lamps-night"};
+  if (!shots.empty())
+    for (int k = 0; k < LIGHT_COUNT; k++) { roomDrawFull(g, (Light)k, RK_LIVING); shot(NAME[k]); }
+  itemsReset();
+  app_home(); run(300);
+}
+
 static void testMakeRoom() {
   emu = EmuState();
   emu.manualTime = true;
@@ -5881,6 +5987,7 @@ int main(int argc, char **argv) {
   testBatLog();
   testTours();
   testBoardFinds();
+  testRoomFit();
   testMakeRoom();
   if (films) testFilms();
   printf("%d checks, %d failed\n", checks, fails);

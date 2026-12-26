@@ -594,6 +594,17 @@ struct PickScreen : Screen {
 } pickScreen;
 
 // ---------------------------------------------------------------- adjusting the fit by hand
+// The four things turning can do, in a row: the chosen one gold.
+static void axisTiles(Canvas &g, int y, int axis, const char v[FIT_AXES][12]) {
+  static const char *const NAME[FIT_AXES] = {"Across", "Up/down", "Size", "Tilt"};
+  for (int a = 0; a < FIT_AXES; a++) {
+    int x = 12 + a * 55;
+    bool on = a == axis;
+    panel(g, x, y, 52, 30, on ? GOLD_ROW : CREAM, on ? INK : STALL_BLUE);
+    textAt(g, x + 26 - textW(NAME[a], 1) / 2, y + 5, 1, on ? INK : col::GREY, NAME[a]);
+    textAt(g, x + 26 - textW(v[a], 1) / 2, y + 17, 1, PLUM, v[a]);
+  }
+}
 // Turn moves the accessory, click picks what turning does (across, up/down, size, tilt),
 // B goes to the next thing worn, a long click puts it back where it was worked out. Saved as it changes.
 struct FitScreen : Screen {
@@ -642,13 +653,9 @@ struct FitScreen : Screen {
       textBox(g, 48, 218, SCREEN_W - 18 - kw - 6 - 48, 1, PLUM, it->name, true);
       textRight(g, SCREEN_W - 18, 218, 1, col::GREY, itemKindName((ItemKind)slot));
     }
-    static const char *const NAME[FIT_AXES] = {"Across", "Up/down", "Size", "Tilt"};
+    char vals[FIT_AXES][12];
     for (int a = 0; a < FIT_AXES; a++) {
-      int x = 12 + a * 55, y = 238;
-      bool on = a == axis;
-      panel(g, x, y, 52, 30, on ? GOLD_ROW : CREAM, on ? INK : STALL_BLUE);
-      textAt(g, x + 26 - textW(NAME[a], 1) / 2, y + 5, 1, on ? INK : col::GREY, NAME[a]);
-      char v[12];
+      char (&v)[12] = vals[a];
       int n = itemFit((ItemKind)slot, (FitAxis)a);
       if (a == FIT_Y) n = -n;   // shown as on screen: + is right and up
       if ((a == FIT_X || a == FIT_ROT) && petSprite().loaded && spriteFacesLeft(petSprite(), ACT_IDLE)) n = -n;
@@ -656,8 +663,8 @@ struct FitScreen : Screen {
       if (a == FIT_SIZE) snprintf(v, sizeof v, "%d%%", 100 + 10 * n);
       else if (n) snprintf(v, sizeof v, "%+d", n);
       else snprintf(v, sizeof v, "auto");
-      textAt(g, x + 26 - textW(v, 1) / 2, y + 17, 1, PLUM, v);
     }
+    axisTiles(g, 238, axis, vals);
     textCentre(g, 274, 1, col::GREY, "Hold click: back to automatic");
     drawKeys(g, "turn", "move", "click", "switch", "B", "next", "A", "done");
   }
@@ -703,15 +710,69 @@ struct WardrobeScreen : Screen {
 } wardrobeScreen;
 
 // ---------------------------------------------------------------- Living Room: Decorate
+// left to right along the wall, then the floor
+static constexpr DecorSpot SPOT_ORDER[SPOT_COUNT] = {SPOT_WALL, SPOT_WALL_R, SPOT_LAMP, SPOT_TV, SPOT_SOFA,
+                                                     SPOT_PLANT, SPOT_FLOOR_L, SPOT_FLOOR_R, SPOT_RUG};
+static Light roomLight() { return app_time_ok() ? lightAt(app_now()) : LIGHT_DAY; }
+
+// Adjust fit for the room's things (decision 145), worked like the wardrobe's: turn changes it, click
+// picks what turning does, B goes to the next thing set out, a long click puts it back. Saved as it changes.
+struct RoomFitScreen : Screen {
+  int at = 0, axis = FIT_X;   // at: into SPOT_ORDER
+  RoomFitScreen() : Screen("Adjust") {}
+  bool coversScreen() const override { return true; }
+  bool zoomable() const override { return false; }
+  // the first filled spot from `from` on; false if the room is empty
+  bool open(int from) {
+    for (int k = 0; k < SPOT_COUNT; k++) {
+      int s = (from + k) % SPOT_COUNT;
+      if (inventory().spot[SPOT_ORDER[s]]) { at = s; axis = FIT_X; return true; }
+    }
+    return false;
+  }
+  bool event(Ev e) override {
+    DecorSpot s = SPOT_ORDER[at];
+    if (e == EV_CW || e == EV_CCW) {
+      int d = (e == EV_CW) == (axis != FIT_Y) ? 1 : -1;   // turning right lifts it
+      itemSetRoomFit(s, (FitAxis)axis, itemRoomFit(s, (FitAxis)axis) + d);
+    } else if (e == EV_CLICK) axis = (axis + 1) % FIT_AXES;
+    else if (e == EV_LONG_CLICK) itemRoomFitReset(s);
+    else if (e == EV_B) open(at + 1);
+    else if (e == EV_A) app_pop();
+    return true;
+  }
+  void draw(Canvas &g) override {
+    DecorSpot s = SPOT_ORDER[at];
+    const Item *it = itemById(inventory().spot[s]);
+    roomDraw(g, HUD_H, roomLight());
+    // the panel keeps out of its way: at the bottom for things high on the wall, else at the top
+    Rect16 r = {0, 0, 0, 0};
+    roomSpotBox(s, r);
+    int y = r.y + r.h / 2 < 130 ? 214 : HUD_H + 4;
+    panel(g, 8, y, SCREEN_W - 16, 72, CREAM, STALL_BLUE);
+    if (it) textBox(g, 18, y + 7, SCREEN_W - 36, 1, PLUM, it->name, true);
+    char v[FIT_AXES][12];
+    for (int a = 0; a < FIT_AXES; a++) {
+      int n = itemRoomFit(s, (FitAxis)a);
+      if (a == FIT_X) n *= ROOM_FIT_PX;
+      if (a == FIT_Y) n *= -ROOM_FIT_PX;   // shown as on screen: + is right and up
+      if (a == FIT_ROT) n *= 5;            // degrees, + = clockwise
+      if (a == FIT_SIZE) snprintf(v[a], sizeof v[a], "%d%%", 100 + 10 * n);
+      else snprintf(v[a], sizeof v[a], n ? "%+d" : "%d", n);
+    }
+    axisTiles(g, y + 21, axis, v);
+    textCentre(g, y + 57, 1, col::GREY, "Hold click: put it back");
+    drawKeys(g, "turn", "move", "click", "switch", "B", "next", "A", "done");
+  }
+} roomFitScreen;
+
 // The room as it is, with its spots and furniture places, the wallpaper and the flooring to choose.
 struct DecorateScreen : Screen {
   const char *music() const override { return "decorate"; }
   int sel = 0;   // the spots, then wallpaper, then flooring
   static const int N = SPOT_COUNT + 2;
-  // left to right along the wall, then the floor
-  static constexpr DecorSpot ORDER[SPOT_COUNT] = {SPOT_WALL, SPOT_WALL_R, SPOT_LAMP, SPOT_TV, SPOT_SOFA,
-                                                  SPOT_PLANT, SPOT_FLOOR_L, SPOT_FLOOR_R, SPOT_RUG};
   DecorateScreen() : Screen("Decorate") {}
+  bool adjustable() const { return sel < SPOT_COUNT && inventory().spot[SPOT_ORDER[sel]]; }
   bool coversScreen() const override { return true; }
   void enter() override { sel = 0; }
   bool event(Ev e) override {
@@ -720,10 +781,11 @@ struct DecorateScreen : Screen {
     if (e == EV_CCW) { sel = (sel + N - 1) % N; return true; }
     if (e == EV_A) { app_pop(); return true; }
     if (e == EV_CLICK) {
-      if (sel < SPOT_COUNT) pickScreen.open(PickScreen::SPOT, ORDER[sel]);
+      if (sel < SPOT_COUNT) pickScreen.open(PickScreen::SPOT, SPOT_ORDER[sel]);
       else pickScreen.open(sel == SPOT_COUNT ? PickScreen::WALLPAPER : PickScreen::FLOOR, 0);
       app_push(&pickScreen);
     }
+    if (e == EV_B && adjustable() && roomFitScreen.open(sel)) app_push(&roomFitScreen);
     return true;
   }
   bool animate(uint32_t now) override {
@@ -732,28 +794,35 @@ struct DecorateScreen : Screen {
     return false;
   }
   void draw(Canvas &g) override {
-    Light light = app_time_ok() ? lightAt(app_now()) : LIGHT_DAY;
-    roomDraw(g, HUD_H, light);
+    roomDraw(g, HUD_H, roomLight());
     // a bobbing marker over the chosen place
     static const int16_t AT[N][2] = {{116, 104}, {194, 54}, {26, 126}, {78, 146}, {200, 160}, {220, 200},
                                      {26, 222}, {170, 222}, {120, 214}, {150, 40}, {96, 262}};
     int bob = (int)((hal_millis() / 120) % 6);
     bob = bob < 3 ? bob : 6 - bob;
-    int x = AT[sel][0], y = AT[sel][1] + HUD_H + bob * 2;
+    int x = AT[sel][0], y = AT[sel][1];
+    Rect16 r;
+    if (adjustable() && roomSpotBox(SPOT_ORDER[sel], r)) {   // it may have been moved
+      bool moved = false;
+      for (int a = 0; a < FIT_AXES; a++) moved |= itemRoomFit(SPOT_ORDER[sel], (FitAxis)a) != 0;
+      if (moved) { x = r.x + r.w / 2; y = r.y - 14 < 40 ? 40 : r.y - 14; }
+    }
+    y += HUD_H + bob * 2;
     g.fillTriangle(x - 11, y - 2, x + 11, y - 2, x, y + 12, INK);
     g.fillTriangle(x - 8, y, x + 8, y, x, y + 9, col::GOLD);
     const Inventory &v = inventory();
-    const char *what = sel < SPOT_COUNT ? spotName(ORDER[sel]) : sel == SPOT_COUNT ? "Wallpaper" : "Flooring";
-    int id = sel < SPOT_COUNT ? v.spot[ORDER[sel]] : sel == SPOT_COUNT ? v.wallpaper : v.floor;
+    const char *what = sel < SPOT_COUNT ? spotName(SPOT_ORDER[sel]) : sel == SPOT_COUNT ? "Wallpaper" : "Flooring";
+    int id = sel < SPOT_COUNT ? v.spot[SPOT_ORDER[sel]] : sel == SPOT_COUNT ? v.wallpaper : v.floor;
     const Item *it = itemById(id);
     panel(g, 20, HUD_H + 6, SCREEN_W - 40, 44, CREAM, STALL_BLUE);
     textCentre(g, HUD_H + 13, 1, col::GREY, what);
     textCentre(g, HUD_H + 28, 1, PLUM, it ? it->name : "[ empty ]");
-    drawKeys(g, "turn", "pick", "click", "change", "A", "back");
+    if (adjustable()) drawKeys(g, "turn", "pick", "click", "change", "B", "adjust", "A", "back");
+    else drawKeys(g, "turn", "pick", "click", "change", "A", "back");
   }
 } decorateScreen;
 
 Screen *scrMarket = &marketScreen, *scrShelf = &shelfScreen, *scrTry = &tryScreen, *scrTill = &tillScreen;
-Screen *scrPick = &pickScreen, *scrFit = &fitScreen;
+Screen *scrPick = &pickScreen, *scrFit = &fitScreen, *scrRoomFit = &roomFitScreen;
 Screen *scrWardrobe = &wardrobeScreen;
 Screen *scrDecorate = &decorateScreen;

@@ -74,6 +74,13 @@ void itemTakeOff(ItemKind slot);       // IK_HEAD .. IK_HELD
 bool itemFits(int id, DecorSpot s);
 bool itemPlace(DecorSpot s, int id);
 const char *spotName(DecorSpot s);
+// Adjusting what stands in a spot (decision 145), with the same four axes: 2 pixel steps across and
+// down, size in 10% steps, tilt in 5 degree steps. Kept for each thing, so it is as it was when it is
+// put out again; in another spot its size and tilt stay, but it starts from that spot's own place.
+const int ROOM_FIT_PX = 2;
+int itemRoomFit(DecorSpot s, FitAxis a);
+void itemSetRoomFit(DecorSpot s, FitAxis a, int v);   // clamped: its middle stays in the room
+void itemRoomFitReset(DecorSpot s);
 int itemWorn(ItemKind slot);           // item id or 0
 void itemsNewPet();                    // a new pet: its accessories are gone
 

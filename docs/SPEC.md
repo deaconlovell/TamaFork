@@ -1182,6 +1182,8 @@ per-archetype anchor points (Tamanimals already draws hats on its species, so re
 - One item per slot. Placing a new item swaps the old one out (it stays owned).
 - **[TBD]** A room-management screen to choose which owned decor goes in each slot (deferred in Doc 5). Suggested: Attic →
   "Decorate" or Market → "My Room".
+- **[ADDED: decision 145]** In Decorate, B on a filled spot adjusts what is there: across, up/down, size and tilt, as in the
+  wardrobe's Adjust fit, saved for each thing. The Standing Lamp, Floor Lamp and Lava Lamp glow at dusk and night.
 - Wallpaper and flooring are each a single choice. Wallpaper is 240 × (content height minus the floor strip); flooring is 240 × the floor-strip height.
 - The room shown on Home is the "home room". **[TBD]** whether other rooms (Kitchen, Bathroom, …) get their own fixed backgrounds
   (suggested: yes, fixed art per room; decor and wallpaper apply to Home only).
