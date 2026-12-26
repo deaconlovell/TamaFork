@@ -484,8 +484,8 @@ walk across Shadow Shift's stage with their names under them, wearing what they 
 
 147. **Kinder games, and two levels of Quick Maths** (Ber).
 - **Sword Shoot:** a sword takes the nearest coin up to about 35 degrees away on either side, every time (before, only every other sword
-  took one, however near). Each coin taken is a coin, and shows "+1". Four coins on the wheel, not eight, so careless play still pays
-  about what it did.
+  took one, however near). Each coin taken is a coin, and shows "+1". Four coins on the wheel, not eight, so careless play pays
+  only a little more than it did (2.6 coins a game, not about 2.2).
 - **Running Man:** jumps are higher and floatier (0.51 s in the air, not 0.45). Only the middle of the pet and of the obstacle can touch,
   feet may dip 6 px below its top, a jump up to 0.08 s after touching one still saves it, and a press up to 0.3 s before landing counts.
   The time to click for one obstacle went from about 0 to 0.14 s (the widest could hardly be cleared at all) to nearly 0.5 s.
